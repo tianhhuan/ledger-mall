@@ -1,0 +1,7 @@
+target/
+contracts/generated/
+.env
+.env.it
+.idea/
+*.iml
+*.log

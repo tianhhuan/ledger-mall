@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>io.ledgermall</groupId>
+    <artifactId>ledger-mall</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+  </parent>
+
+  <artifactId>mall-extension</artifactId>
+
+  <dependencies>
+    <dependency>
+      <groupId>io.ledgermall</groupId>
+      <artifactId>mall-core</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.adminplatform</groupId>
+      <artifactId>core-api</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.adminplatform</groupId>
+      <artifactId>core-infra</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.adminplatform</groupId>
+      <artifactId>core-security</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.adminplatform</groupId>
+      <artifactId>core-persistence</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.adminplatform</groupId>
+      <artifactId>core-http</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.mindrot</groupId>
+      <artifactId>jbcrypt</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.slf4j</groupId>
+      <artifactId>slf4j-api</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+      </plugin>
+    </plugins>
+  </build>
+</project>

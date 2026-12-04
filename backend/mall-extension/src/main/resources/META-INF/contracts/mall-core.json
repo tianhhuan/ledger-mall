@@ -1,0 +1,400 @@
+{
+  "paths" : {
+    "/api/v1/mall/auth/register" : {
+      "post" : {
+        "operationId" : "mallRegisterMember",
+        "x-extension" : true,
+        "security" : [ ],
+        "requestBody" : {
+          "required" : true,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MallMemberRegisterRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallMemberView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/auth/login" : {
+      "post" : {
+        "operationId" : "mallLoginMember",
+        "x-extension" : true,
+        "security" : [ ],
+        "requestBody" : {
+          "required" : true,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MallMemberLoginRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "headers" : {
+              "Cache-Control" : {
+                "schema" : {
+                  "type" : "string",
+                  "const" : "no-store"
+                }
+              }
+            },
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallMemberLoginResponse"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/auth/logout" : {
+      "post" : {
+        "operationId" : "mallLogoutMember",
+        "x-extension" : true,
+        "security" : [ {
+          "mallBearerAuth" : [ ]
+        } ],
+        "responses" : {
+          "200" : {
+            "headers" : {
+              "Cache-Control" : {
+                "schema" : {
+                  "type" : "string",
+                  "const" : "no-store"
+                }
+              }
+            },
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallLogoutResponse"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/members/me" : {
+      "get" : {
+        "operationId" : "mallGetCurrentMember",
+        "x-extension" : true,
+        "security" : [ {
+          "mallBearerAuth" : [ ]
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallMemberView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/admin/members" : {
+      "get" : {
+        "operationId" : "mallListMembers",
+        "x-extension" : true,
+        "x-permission" : "mall:member:read",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "$ref" : "#/components/parameters/Page"
+        }, {
+          "$ref" : "#/components/parameters/PageSize"
+        }, {
+          "name" : "status",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "$ref" : "#/components/schemas/MallMemberStatus"
+          }
+        }, {
+          "name" : "mobile",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 32
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallMemberPage"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/admin/members/{id}/status" : {
+      "post" : {
+        "operationId" : "mallUpdateMemberStatus",
+        "x-extension" : true,
+        "x-permission" : "mall:member:write",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/Id"
+          }
+        } ],
+        "requestBody" : {
+          "required" : true,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MallMemberStatusUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallMemberView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    }
+  },
+  "components" : {
+    "securitySchemes" : {
+      "mallBearerAuth" : {
+        "type" : "http",
+        "scheme" : "bearer",
+        "bearerFormat" : "JWT"
+      }
+    },
+    "schemas" : {
+      "MallChannel" : {
+        "type" : "string",
+        "enum" : [ "H5", "WEAPP", "APP", "ADMIN_PLATFORM", "MERCHANT_PORTAL", "API" ]
+      },
+      "MallMemberStatus" : {
+        "type" : "string",
+        "enum" : [ "ACTIVE", "FROZEN", "DISABLED" ]
+      },
+      "MallMemberRegisterRequest" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "mobile", "password" ],
+        "properties" : {
+          "mobile" : {
+            "type" : "string",
+            "pattern" : "^1[3-9][0-9]{9}$",
+            "maxLength" : 32
+          },
+          "password" : {
+            "type" : "string",
+            "minLength" : 6,
+            "maxLength" : 72
+          },
+          "nickname" : {
+            "type" : "string",
+            "maxLength" : 100
+          },
+          "channel" : {
+            "$ref" : "#/components/schemas/MallChannel"
+          }
+        }
+      },
+      "MallMemberLoginRequest" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "mobile", "password" ],
+        "properties" : {
+          "mobile" : {
+            "type" : "string",
+            "maxLength" : 32
+          },
+          "password" : {
+            "type" : "string",
+            "minLength" : 1,
+            "maxLength" : 72
+          },
+          "channel" : {
+            "$ref" : "#/components/schemas/MallChannel"
+          }
+        }
+      },
+      "MallMemberStatusUpdateRequest" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "status" ],
+        "properties" : {
+          "status" : {
+            "$ref" : "#/components/schemas/MallMemberStatus"
+          }
+        }
+      },
+      "MallMemberView" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "id", "tenantId", "memberNo", "mobile", "nickname", "status", "registerChannel", "tokenVersion", "version", "createdAt", "updatedAt" ],
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "tenantId" : {
+            "type" : "string",
+            "maxLength" : 64
+          },
+          "memberNo" : {
+            "type" : "string",
+            "maxLength" : 64
+          },
+          "mobile" : {
+            "type" : "string",
+            "maxLength" : 32
+          },
+          "nickname" : {
+            "type" : "string",
+            "maxLength" : 100
+          },
+          "avatarUrl" : {
+            "type" : [ "string", "null" ],
+            "maxLength" : 512
+          },
+          "status" : {
+            "$ref" : "#/components/schemas/MallMemberStatus"
+          },
+          "registerChannel" : {
+            "$ref" : "#/components/schemas/MallChannel"
+          },
+          "ledgerAccountNo" : {
+            "type" : [ "string", "null" ],
+            "maxLength" : 64
+          },
+          "tokenVersion" : {
+            "type" : "integer",
+            "minimum" : 1
+          },
+          "lastLoginAt" : {
+            "type" : [ "string", "null" ],
+            "format" : "date-time",
+            "pattern" : "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
+          },
+          "version" : {
+            "type" : "integer",
+            "minimum" : 1
+          },
+          "createdAt" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          },
+          "updatedAt" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          }
+        }
+      },
+      "MallMemberLoginResponse" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "tokenType", "accessToken", "expiresIn", "member" ],
+        "properties" : {
+          "tokenType" : {
+            "type" : "string",
+            "const" : "Bearer"
+          },
+          "accessToken" : {
+            "type" : "string"
+          },
+          "expiresIn" : {
+            "type" : "integer",
+            "minimum" : 1
+          },
+          "member" : {
+            "$ref" : "#/components/schemas/MallMemberView"
+          }
+        }
+      },
+      "MallLogoutResponse" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "loggedOut" ],
+        "properties" : {
+          "loggedOut" : {
+            "type" : "boolean",
+            "const" : true
+          }
+        }
+      },
+      "MallMemberPage" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "items", "total", "page", "pageSize" ],
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/MallMemberView"
+            }
+          },
+          "total" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "page" : {
+            "$ref" : "#/components/schemas/PageNumber"
+          },
+          "pageSize" : {
+            "$ref" : "#/components/schemas/PageSize"
+          }
+        }
+      }
+    }
+  }
+}
