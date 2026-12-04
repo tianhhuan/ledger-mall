@@ -1,0 +1,608 @@
+package io.ledgermall.core.internal;
+
+import io.ledgermall.core.command.ListOrdersQuery;
+import io.ledgermall.core.command.OrderLineInput;
+import io.ledgermall.core.model.ItemType;
+import io.ledgermall.core.model.MallOrder;
+import io.ledgermall.core.model.OrderItem;
+import io.ledgermall.core.model.OrderPromoAllocation;
+import io.ledgermall.core.model.OrderStatus;
+import io.ledgermall.core.model.PageResult;
+import io.ledgermall.core.model.PayOrder;
+import io.ledgermall.core.model.PayOrderStatus;
+import io.ledgermall.core.service.SqlMerchantGuard.SqlFilterClause;
+import io.ledgermall.core.spi.PromoAllocationStrategy.FundingParty;
+import io.vertx.core.Future;
+import io.vertx.sqlclient.Row;
+import io.vertx.sqlclient.SqlClient;
+import io.vertx.sqlclient.SqlConnection;
+import io.vertx.sqlclient.Tuple;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import static io.ledgermall.core.internal.MallSql.*;
+
+final class OrderRepository {
+    private static final String PAY_ORDER_COLUMNS = """
+            id, tenant_id, pay_order_no, idempotency_key, member_id, currency,
+            goods_amount_cents, shipping_amount_cents, total_discount_cents,
+            platform_discount_cents, merchant_discount_cents, pay_amount_cents,
+            pay_channel, gateway_trade_no, ledger_hold_id, ledger_tx_id, coupon_no,
+            status, expires_at, paid_at, closed_at, close_reason,
+            version, created_at, updated_at
+            """;
+
+    private static final String ORDER_COLUMNS = """
+            id, tenant_id, order_no, pay_order_id, pay_order_no, member_id, merchant_id,
+            goods_amount_cents, shipping_amount_cents, total_discount_cents,
+            platform_discount_cents, merchant_discount_cents, payable_amount_cents,
+            refunded_amount_cents, status, receiver_name, receiver_mobile,
+            receiver_address, buyer_remark, pay_ledger_tx_id, settlement_ledger_tx_id,
+            paid_at, completed_at, closed_at, close_reason, version, created_at, updated_at
+            """;
+
+    private static final String ORDER_ITEM_COLUMNS = """
+            id, tenant_id, order_id, order_no, pay_order_no, merchant_id, spu_id, sku_id,
+            spu_title, sku_name, spec_snapshot_json, item_type, warehouse_code,
+            unit_price_cents, quantity, line_subtotal_cents, total_discount_cents,
+            platform_discount_cents, merchant_discount_cents, payable_amount_cents,
+            refunded_qty, refunded_amount_cents, created_at
+            """;
+
+    private static final String PROMO_ALLOC_COLUMNS = """
+            id, tenant_id, pay_order_no, order_no, order_item_id, merchant_id,
+            promo_type, promo_id, coupon_no, funding_party, platform_share_bps,
+            total_discount_cents, platform_bear_cents, merchant_bear_cents, created_at
+            """;
+
+    record SkuSnapshot(long skuId, long spuId, long merchantId, String spuTitle, String skuName,
+                       Map<String, Object> spec, ItemType itemType, String warehouseCode,
+                       long salePriceCents, String skuStatus, String saleStatus, String auditStatus) {}
+
+    Future<String> findMemberStatus(SqlClient client, String tenantId, long memberId) {
+        return first(client, "SELECT status FROM mall_member WHERE tenant_id = ? AND id = ?", tenantId, memberId)
+                .map(row -> row == null ? null : row.getString("status"));
+    }
+
+    Future<List<OrderLineInput>> findSelectedCartLines(SqlClient client, String tenantId, long memberId) {
+        return query(client, """
+                SELECT sku_id, quantity
+                FROM mall_cart_item
+                WHERE tenant_id = ? AND member_id = ? AND selected = 1
+                ORDER BY sku_id ASC
+                """, tenantId, memberId)
+                .map(rs -> rows(rs, row -> new OrderLineInput(row.getLong("sku_id"), row.getInteger("quantity"))));
+    }
+
+    Future<Map<Long, SkuSnapshot>> findSkuSnapshots(SqlClient client, String tenantId, List<Long> skuIds) {
+        if (skuIds.isEmpty()) {
+            return Future.succeededFuture(Map.of());
+        }
+        String marks = String.join(",", Collections.nCopies(skuIds.size(), "?"));
+        var params = new ArrayList<Object>(skuIds.size() + 1);
+        params.add(tenantId);
+        params.addAll(skuIds);
+        return client.preparedQuery("""
+                SELECT k.id AS sku_id, k.spu_id, k.merchant_id, p.title AS spu_title, k.sku_name,
+                       k.spec_json, p.item_type, k.warehouse_code, k.sale_price_cents,
+                       k.status AS sku_status, p.sale_status, p.audit_status
+                FROM mall_sku k
+                JOIN mall_spu p ON p.id = k.spu_id AND p.tenant_id = k.tenant_id
+                WHERE k.tenant_id = ? AND k.id IN (%s)
+                """.formatted(marks)).execute(Tuple.from(params)).map(rs -> {
+            var map = new LinkedHashMap<Long, SkuSnapshot>();
+            for (Row row : rs) {
+                var snap = new SkuSnapshot(
+                        row.getLong("sku_id"),
+                        row.getLong("spu_id"),
+                        row.getLong("merchant_id"),
+                        row.getString("spu_title"),
+                        row.getString("sku_name"),
+                        jsonMap(row, "spec_json"),
+                        ItemType.valueOf(row.getString("item_type")),
+                        row.getString("warehouse_code"),
+                        row.getLong("sale_price_cents"),
+                        row.getString("sku_status"),
+                        row.getString("sale_status"),
+                        row.getString("audit_status"));
+                map.put(snap.skuId(), snap);
+            }
+            return map;
+        });
+    }
+
+    Future<PayOrder> insertPayOrder(SqlConnection conn, String tenantId, String payOrderNo, String idempotencyKey,
+                                    long memberId, String currency, long goodsAmountCents,
+                                    long shippingAmountCents, long totalDiscountCents,
+                                    long platformDiscountCents, long merchantDiscountCents,
+                                    long payAmountCents, String payChannel, String couponNo, Instant expiresAt) {
+        var now = now();
+        return query(conn, """
+                INSERT INTO mall_pay_order
+                    (tenant_id, pay_order_no, idempotency_key, member_id, currency,
+                     goods_amount_cents, shipping_amount_cents, total_discount_cents,
+                     platform_discount_cents, merchant_discount_cents, pay_amount_cents,
+                     pay_channel, coupon_no, status, expires_at, version, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'UNPAID', ?, 1, ?, ?)
+                """, tenantId, payOrderNo, idempotencyKey, memberId, currency,
+                goodsAmountCents, shippingAmountCents, totalDiscountCents,
+                platformDiscountCents, merchantDiscountCents, payAmountCents,
+                payChannel, couponNo, utc(expiresAt), now, now)
+                .compose(res -> findPayOrderById(conn, tenantId, insertedId(res)));
+    }
+
+    Future<PayOrder> findPayOrderById(SqlClient client, String tenantId, long id) {
+        return first(client, "SELECT " + PAY_ORDER_COLUMNS + " FROM mall_pay_order WHERE tenant_id = ? AND id = ?",
+                tenantId, id).map(row -> row == null ? null : mapPayOrder(row));
+    }
+
+    Future<PayOrder> findPayOrderByNo(SqlClient client, String tenantId, String payOrderNo) {
+        return first(client, "SELECT " + PAY_ORDER_COLUMNS
+                        + " FROM mall_pay_order WHERE tenant_id = ? AND pay_order_no = ?",
+                tenantId, payOrderNo).map(row -> row == null ? null : mapPayOrder(row));
+    }
+
+    Future<PayOrder> lockPayOrderByNo(SqlConnection conn, String tenantId, String payOrderNo) {
+        return first(conn, "SELECT " + PAY_ORDER_COLUMNS
+                        + " FROM mall_pay_order WHERE tenant_id = ? AND pay_order_no = ? FOR UPDATE",
+                tenantId, payOrderNo).map(row -> row == null ? null : mapPayOrder(row));
+    }
+
+    Future<PayOrder> findPayOrderByIdempotencyKey(SqlClient client, String tenantId, long memberId,
+                                                  String idempotencyKey) {
+        return first(client, "SELECT " + PAY_ORDER_COLUMNS
+                        + " FROM mall_pay_order WHERE tenant_id = ? AND member_id = ? AND idempotency_key = ?",
+                tenantId, memberId, idempotencyKey).map(row -> row == null ? null : mapPayOrder(row));
+    }
+
+    Future<Integer> lockUserCoupon(SqlConnection conn, String tenantId, long memberId, long couponId,
+                                   String payOrderNo) {
+        return query(conn, """
+                UPDATE mall_user_coupon
+                SET status = 'LOCKED',
+                    locked_pay_order_no = ?,
+                    locked_at = UTC_TIMESTAMP(3),
+                    version = version + 1,
+                    updated_at = UTC_TIMESTAMP(3)
+                WHERE id = ? AND tenant_id = ? AND member_id = ? AND status = 'AVAILABLE'
+                  AND valid_from <= UTC_TIMESTAMP(3) AND valid_to >= UTC_TIMESTAMP(3)
+                """, payOrderNo, couponId, tenantId, memberId).map(res -> res.rowCount());
+    }
+
+    Future<Void> markCouponUsed(SqlConnection conn, String tenantId, String payOrderNo) {
+        return query(conn, """
+                UPDATE mall_user_coupon
+                SET status = 'USED',
+                    used_pay_order_no = ?,
+                    used_at = UTC_TIMESTAMP(3),
+                    version = version + 1,
+                    updated_at = UTC_TIMESTAMP(3)
+                WHERE tenant_id = ? AND locked_pay_order_no = ? AND status = 'LOCKED'
+                """, payOrderNo, tenantId, payOrderNo).mapEmpty();
+    }
+
+    Future<Void> releaseLockedCoupon(SqlConnection conn, String tenantId, String payOrderNo) {
+        return query(conn, """
+                UPDATE mall_user_coupon
+                SET status = CASE WHEN valid_to >= UTC_TIMESTAMP(3) THEN 'AVAILABLE' ELSE 'EXPIRED' END,
+                    locked_pay_order_no = NULL,
+                    locked_at = NULL,
+                    version = version + 1,
+                    updated_at = UTC_TIMESTAMP(3)
+                WHERE tenant_id = ? AND locked_pay_order_no = ? AND status = 'LOCKED'
+                """, tenantId, payOrderNo).mapEmpty();
+    }
+
+    Future<Void> updatePayOrderLedgerHold(SqlConnection conn, String tenantId, long payOrderId, String ledgerHoldId) {
+        return query(conn, """
+                UPDATE mall_pay_order
+                SET ledger_hold_id = ?, version = version + 1, updated_at = UTC_TIMESTAMP(3)
+                WHERE tenant_id = ? AND id = ?
+                """, ledgerHoldId, tenantId, payOrderId).mapEmpty();
+    }
+
+    Future<Void> markPayOrderPaid(SqlConnection conn, String tenantId, long payOrderId, String gatewayTradeNo) {
+        return query(conn, """
+                UPDATE mall_pay_order
+                SET status = 'PAID',
+                    gateway_trade_no = COALESCE(?, gateway_trade_no),
+                    paid_at = UTC_TIMESTAMP(3),
+                    version = version + 1,
+                    updated_at = UTC_TIMESTAMP(3)
+                WHERE tenant_id = ? AND id = ?
+                """, gatewayTradeNo, tenantId, payOrderId).mapEmpty();
+    }
+
+    Future<Void> updatePayOrderLedgerTx(SqlConnection conn, String tenantId, long payOrderId, long ledgerTxId) {
+        return query(conn, """
+                UPDATE mall_pay_order
+                SET ledger_tx_id = ?, updated_at = UTC_TIMESTAMP(3)
+                WHERE tenant_id = ? AND id = ?
+                """, ledgerTxId, tenantId, payOrderId).mapEmpty();
+    }
+
+    Future<Void> markPayOrderClosed(SqlConnection conn, String tenantId, long payOrderId, String closeReason) {
+        return query(conn, """
+                UPDATE mall_pay_order
+                SET status = 'CLOSED',
+                    closed_at = UTC_TIMESTAMP(3),
+                    close_reason = ?,
+                    version = version + 1,
+                    updated_at = UTC_TIMESTAMP(3)
+                WHERE tenant_id = ? AND id = ?
+                """, closeReason, tenantId, payOrderId).mapEmpty();
+    }
+
+    Future<MallOrder> insertOrder(SqlConnection conn, String tenantId, String orderNo, long payOrderId,
+                                  String payOrderNo, long memberId, long merchantId,
+                                  long goodsAmountCents, long shippingAmountCents, long totalDiscountCents,
+                                  long platformDiscountCents, long merchantDiscountCents,
+                                  long payableAmountCents, String receiverName, String receiverMobile,
+                                  String receiverAddress, String buyerRemark) {
+        var now = now();
+        return query(conn, """
+                INSERT INTO mall_order
+                    (tenant_id, order_no, pay_order_id, pay_order_no, member_id, merchant_id,
+                     goods_amount_cents, shipping_amount_cents, total_discount_cents,
+                     platform_discount_cents, merchant_discount_cents, payable_amount_cents,
+                     refunded_amount_cents, status, receiver_name, receiver_mobile,
+                     receiver_address, buyer_remark, version, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'PENDING_PAYMENT', ?, ?, ?, ?, 1, ?, ?)
+                """, tenantId, orderNo, payOrderId, payOrderNo, memberId, merchantId,
+                goodsAmountCents, shippingAmountCents, totalDiscountCents,
+                platformDiscountCents, merchantDiscountCents, payableAmountCents,
+                receiverName, receiverMobile, receiverAddress, buyerRemark, now, now)
+                .compose(res -> findOrderById(conn, tenantId, insertedId(res)));
+    }
+
+    Future<OrderItem> insertOrderItem(SqlConnection conn, String tenantId, long orderId, String orderNo,
+                                      String payOrderNo, long merchantId, long spuId, long skuId,
+                                      String spuTitle, String skuName, Map<String, Object> specSnapshot,
+                                      ItemType itemType, String warehouseCode, long unitPriceCents,
+                                      int quantity, long lineSubtotalCents, long totalDiscountCents,
+                                      long platformDiscountCents, long merchantDiscountCents,
+                                      long payableAmountCents) {
+        var now = now();
+        return query(conn, """
+                INSERT INTO mall_order_item
+                    (tenant_id, order_id, order_no, pay_order_no, merchant_id, spu_id, sku_id,
+                     spu_title, sku_name, spec_snapshot_json, item_type, warehouse_code,
+                     unit_price_cents, quantity, line_subtotal_cents, total_discount_cents,
+                     platform_discount_cents, merchant_discount_cents, payable_amount_cents,
+                     refunded_qty, refunded_amount_cents, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?)
+                """, tenantId, orderId, orderNo, payOrderNo, merchantId, spuId, skuId,
+                spuTitle, skuName, encodeJson(specSnapshot == null ? Map.of() : specSnapshot),
+                itemType.name(), warehouseCode, unitPriceCents, quantity, lineSubtotalCents,
+                totalDiscountCents, platformDiscountCents, merchantDiscountCents, payableAmountCents, now)
+                .compose(res -> findOrderItemById(conn, tenantId, insertedId(res)));
+    }
+
+    Future<OrderPromoAllocation> insertPromoAllocation(SqlConnection conn, String tenantId, String payOrderNo,
+                                                       String orderNo, long orderItemId, long merchantId,
+                                                       String promoType, long promoId, String couponNo,
+                                                       FundingParty fundingParty, int platformShareBps,
+                                                       long totalDiscountCents, long platformBearCents,
+                                                       long merchantBearCents) {
+        var now = now();
+        return query(conn, """
+                INSERT INTO mall_order_promo_allocation
+                    (tenant_id, pay_order_no, order_no, order_item_id, merchant_id, promo_type,
+                     promo_id, coupon_no, funding_party, platform_share_bps,
+                     total_discount_cents, platform_bear_cents, merchant_bear_cents, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, tenantId, payOrderNo, orderNo, orderItemId, merchantId, promoType,
+                promoId, couponNo, fundingParty.name(), platformShareBps,
+                totalDiscountCents, platformBearCents, merchantBearCents, now)
+                .compose(res -> findPromoAllocationById(conn, tenantId, insertedId(res)));
+    }
+
+    Future<Void> deleteCartItems(SqlConnection conn, String tenantId, long memberId, List<Long> skuIds) {
+        if (skuIds.isEmpty()) {
+            return Future.succeededFuture();
+        }
+        String marks = String.join(",", Collections.nCopies(skuIds.size(), "?"));
+        var params = new ArrayList<Object>(skuIds.size() + 2);
+        params.add(tenantId);
+        params.add(memberId);
+        params.addAll(skuIds);
+        return conn.preparedQuery("DELETE FROM mall_cart_item WHERE tenant_id = ? AND member_id = ? AND sku_id IN ("
+                + marks + ")").execute(Tuple.from(params)).mapEmpty();
+    }
+
+    Future<MallOrder> findOrderById(SqlClient client, String tenantId, long id) {
+        return first(client, "SELECT " + ORDER_COLUMNS + " FROM mall_order WHERE tenant_id = ? AND id = ?",
+                tenantId, id).map(row -> row == null ? null : mapOrder(row));
+    }
+
+    Future<MallOrder> findOrderByNo(SqlClient client, String tenantId, String orderNo) {
+        return first(client, "SELECT " + ORDER_COLUMNS + " FROM mall_order WHERE tenant_id = ? AND order_no = ?",
+                tenantId, orderNo).map(row -> row == null ? null : mapOrder(row));
+    }
+
+    Future<MallOrder> lockOrderByNo(SqlConnection conn, String tenantId, String orderNo) {
+        return first(conn, "SELECT " + ORDER_COLUMNS + " FROM mall_order WHERE tenant_id = ? AND order_no = ? FOR UPDATE",
+                tenantId, orderNo).map(row -> row == null ? null : mapOrder(row));
+    }
+
+    Future<List<MallOrder>> findOrdersByPayOrderNo(SqlClient client, String tenantId, String payOrderNo) {
+        return query(client, "SELECT " + ORDER_COLUMNS
+                        + " FROM mall_order WHERE tenant_id = ? AND pay_order_no = ? ORDER BY id ASC",
+                tenantId, payOrderNo).map(rs -> rows(rs, OrderRepository::mapOrder));
+    }
+
+    Future<List<MallOrder>> lockOrdersByPayOrderNo(SqlConnection conn, String tenantId, String payOrderNo) {
+        return query(conn, "SELECT " + ORDER_COLUMNS
+                        + " FROM mall_order WHERE tenant_id = ? AND pay_order_no = ? ORDER BY id ASC FOR UPDATE",
+                tenantId, payOrderNo).map(rs -> rows(rs, OrderRepository::mapOrder));
+    }
+
+    Future<Void> markOrdersPaid(SqlConnection conn, String tenantId, String payOrderNo) {
+        return query(conn, """
+                UPDATE mall_order
+                SET status = 'PAID',
+                    paid_at = UTC_TIMESTAMP(3),
+                    version = version + 1,
+                    updated_at = UTC_TIMESTAMP(3)
+                WHERE tenant_id = ? AND pay_order_no = ? AND status = 'PENDING_PAYMENT'
+                """, tenantId, payOrderNo).mapEmpty();
+    }
+
+    Future<Void> updateOrderPayLedgerTx(SqlConnection conn, String tenantId, long orderId, long payLedgerTxId) {
+        return query(conn, """
+                UPDATE mall_order
+                SET pay_ledger_tx_id = ?, updated_at = UTC_TIMESTAMP(3)
+                WHERE tenant_id = ? AND id = ?
+                """, payLedgerTxId, tenantId, orderId).mapEmpty();
+    }
+
+    Future<Void> markOrdersClosed(SqlConnection conn, String tenantId, String payOrderNo, String closeReason) {
+        return query(conn, """
+                UPDATE mall_order
+                SET status = 'CLOSED',
+                    closed_at = UTC_TIMESTAMP(3),
+                    close_reason = ?,
+                    version = version + 1,
+                    updated_at = UTC_TIMESTAMP(3)
+                WHERE tenant_id = ? AND pay_order_no = ? AND status = 'PENDING_PAYMENT'
+                """, closeReason, tenantId, payOrderNo).mapEmpty();
+    }
+
+    Future<Void> markOrderCompleted(SqlConnection conn, String tenantId, long orderId, Long settlementLedgerTxId) {
+        return query(conn, """
+                UPDATE mall_order
+                SET status = 'COMPLETED',
+                    settlement_ledger_tx_id = ?,
+                    completed_at = UTC_TIMESTAMP(3),
+                    version = version + 1,
+                    updated_at = UTC_TIMESTAMP(3)
+                WHERE tenant_id = ? AND id = ?
+                """, settlementLedgerTxId, tenantId, orderId).mapEmpty();
+    }
+
+    Future<OrderItem> findOrderItemById(SqlClient client, String tenantId, long id) {
+        return first(client, "SELECT " + ORDER_ITEM_COLUMNS + " FROM mall_order_item WHERE tenant_id = ? AND id = ?",
+                tenantId, id).map(row -> row == null ? null : mapOrderItem(row));
+    }
+
+    Future<List<OrderItem>> findItemsByOrderId(SqlClient client, String tenantId, long orderId) {
+        return query(client, "SELECT " + ORDER_ITEM_COLUMNS
+                        + " FROM mall_order_item WHERE tenant_id = ? AND order_id = ? ORDER BY id ASC",
+                tenantId, orderId).map(rs -> rows(rs, OrderRepository::mapOrderItem));
+    }
+
+    Future<Map<Long, List<OrderItem>>> findItemsByOrderIds(SqlClient client, String tenantId, List<Long> orderIds) {
+        if (orderIds.isEmpty()) {
+            return Future.succeededFuture(Map.of());
+        }
+        String marks = String.join(",", Collections.nCopies(orderIds.size(), "?"));
+        var params = new ArrayList<Object>(orderIds.size() + 1);
+        params.add(tenantId);
+        params.addAll(orderIds);
+        return client.preparedQuery("SELECT " + ORDER_ITEM_COLUMNS
+                        + " FROM mall_order_item WHERE tenant_id = ? AND order_id IN (" + marks + ") ORDER BY id ASC")
+                .execute(Tuple.from(params)).map(rs -> {
+                    var grouped = new LinkedHashMap<Long, List<OrderItem>>();
+                    for (Row row : rs) {
+                        OrderItem item = mapOrderItem(row);
+                        grouped.computeIfAbsent(item.orderId(), ignored -> new ArrayList<>()).add(item);
+                    }
+                    return grouped;
+                });
+    }
+
+    Future<OrderPromoAllocation> findPromoAllocationById(SqlClient client, String tenantId, long id) {
+        return first(client, "SELECT " + PROMO_ALLOC_COLUMNS
+                        + " FROM mall_order_promo_allocation WHERE tenant_id = ? AND id = ?",
+                tenantId, id).map(row -> row == null ? null : mapPromoAllocation(row));
+    }
+
+    Future<List<OrderPromoAllocation>> findPromosByOrderNo(SqlClient client, String tenantId, String orderNo) {
+        return query(client, "SELECT " + PROMO_ALLOC_COLUMNS
+                        + " FROM mall_order_promo_allocation WHERE tenant_id = ? AND order_no = ? ORDER BY id ASC",
+                tenantId, orderNo).map(rs -> rows(rs, OrderRepository::mapPromoAllocation));
+    }
+
+    Future<Map<String, List<OrderPromoAllocation>>> findPromosByPayOrderNo(SqlClient client, String tenantId,
+                                                                            String payOrderNo) {
+        return query(client, "SELECT " + PROMO_ALLOC_COLUMNS
+                        + " FROM mall_order_promo_allocation WHERE tenant_id = ? AND pay_order_no = ? ORDER BY id ASC",
+                tenantId, payOrderNo).map(rs -> {
+            var grouped = new LinkedHashMap<String, List<OrderPromoAllocation>>();
+            for (Row row : rs) {
+                OrderPromoAllocation alloc = mapPromoAllocation(row);
+                grouped.computeIfAbsent(alloc.orderNo(), ignored -> new ArrayList<>()).add(alloc);
+            }
+            return grouped;
+        });
+    }
+
+    Future<PageResult<MallOrder>> listMemberOrders(SqlClient client, String tenantId, long memberId,
+                                                   ListOrdersQuery query) {
+        var where = new StringBuilder(" WHERE tenant_id = ? AND member_id = ?");
+        var params = new ArrayList<Object>();
+        params.add(tenantId);
+        params.add(memberId);
+        appendOrderFilters(where, params, query);
+        return executeOrderPage(client, where.toString(), params, query);
+    }
+
+    Future<PageResult<MallOrder>> listAdminOrders(SqlClient client, String tenantId, SqlFilterClause scopeFilter,
+                                                  ListOrdersQuery query) {
+        var where = new StringBuilder(" WHERE tenant_id = ?").append(scopeFilter.sqlFragment());
+        var params = new ArrayList<Object>();
+        params.add(tenantId);
+        params.addAll(scopeFilter.params());
+        if (query.merchantId() != null) {
+            where.append(" AND merchant_id = ?");
+            params.add(query.merchantId());
+        }
+        appendOrderFilters(where, params, query);
+        return executeOrderPage(client, where.toString(), params, query);
+    }
+
+    private static void appendOrderFilters(StringBuilder where, List<Object> params, ListOrdersQuery query) {
+        if (query.status() != null) {
+            where.append(" AND status = ?");
+            params.add(query.status().name());
+        }
+        if (query.orderNo() != null && !query.orderNo().isBlank()) {
+            where.append(" AND order_no = ?");
+            params.add(query.orderNo().strip());
+        }
+        if (query.payOrderNo() != null && !query.payOrderNo().isBlank()) {
+            where.append(" AND pay_order_no = ?");
+            params.add(query.payOrderNo().strip());
+        }
+    }
+
+    private static Future<PageResult<MallOrder>> executeOrderPage(SqlClient client, String where, List<Object> params,
+                                                                  ListOrdersQuery query) {
+        String countSql = "SELECT COUNT(*) FROM mall_order" + where;
+        int offset = (query.page() - 1) * query.pageSize();
+        var dataParams = new ArrayList<Object>(params);
+        dataParams.add(query.pageSize());
+        dataParams.add(offset);
+        String dataSql = "SELECT " + ORDER_COLUMNS + " FROM mall_order" + where + " ORDER BY id DESC LIMIT ? OFFSET ?";
+        return client.preparedQuery(countSql).execute(Tuple.from(params)).compose(countRs -> {
+            long total = countRs.iterator().next().getLong(0);
+            if (total == 0) {
+                return Future.succeededFuture(new PageResult<>(List.of(), 0L, query.page(), query.pageSize()));
+            }
+            return client.preparedQuery(dataSql).execute(Tuple.from(dataParams))
+                    .map(rs -> new PageResult<>(rows(rs, OrderRepository::mapOrder),
+                            total, query.page(), query.pageSize()));
+        });
+    }
+
+    private static PayOrder mapPayOrder(Row row) {
+        return new PayOrder(
+                row.getLong("id"),
+                row.getString("tenant_id"),
+                row.getString("pay_order_no"),
+                row.getString("idempotency_key"),
+                row.getLong("member_id"),
+                row.getString("currency"),
+                row.getLong("goods_amount_cents"),
+                row.getLong("shipping_amount_cents"),
+                row.getLong("total_discount_cents"),
+                row.getLong("platform_discount_cents"),
+                row.getLong("merchant_discount_cents"),
+                row.getLong("pay_amount_cents"),
+                row.getString("pay_channel"),
+                row.getString("gateway_trade_no"),
+                row.getString("ledger_hold_id"),
+                row.getLong("ledger_tx_id"),
+                row.getString("coupon_no"),
+                PayOrderStatus.valueOf(row.getString("status")),
+                instant(row, "expires_at"),
+                instant(row, "paid_at"),
+                instant(row, "closed_at"),
+                row.getString("close_reason"),
+                row.getLong("version"),
+                instant(row, "created_at"),
+                instant(row, "updated_at"));
+    }
+
+    private static MallOrder mapOrder(Row row) {
+        return new MallOrder(
+                row.getLong("id"),
+                row.getString("tenant_id"),
+                row.getString("order_no"),
+                row.getLong("pay_order_id"),
+                row.getString("pay_order_no"),
+                row.getLong("member_id"),
+                row.getLong("merchant_id"),
+                row.getLong("goods_amount_cents"),
+                row.getLong("shipping_amount_cents"),
+                row.getLong("total_discount_cents"),
+                row.getLong("platform_discount_cents"),
+                row.getLong("merchant_discount_cents"),
+                row.getLong("payable_amount_cents"),
+                row.getLong("refunded_amount_cents"),
+                OrderStatus.valueOf(row.getString("status")),
+                row.getString("receiver_name"),
+                row.getString("receiver_mobile"),
+                row.getString("receiver_address"),
+                row.getString("buyer_remark"),
+                row.getLong("pay_ledger_tx_id"),
+                row.getLong("settlement_ledger_tx_id"),
+                instant(row, "paid_at"),
+                instant(row, "completed_at"),
+                instant(row, "closed_at"),
+                row.getString("close_reason"),
+                row.getLong("version"),
+                instant(row, "created_at"),
+                instant(row, "updated_at"));
+    }
+
+    private static OrderItem mapOrderItem(Row row) {
+        return new OrderItem(
+                row.getLong("id"),
+                row.getString("tenant_id"),
+                row.getLong("order_id"),
+                row.getString("order_no"),
+                row.getString("pay_order_no"),
+                row.getLong("merchant_id"),
+                row.getLong("spu_id"),
+                row.getLong("sku_id"),
+                row.getString("spu_title"),
+                row.getString("sku_name"),
+                jsonMap(row, "spec_snapshot_json"),
+                ItemType.valueOf(row.getString("item_type")),
+                row.getString("warehouse_code"),
+                row.getLong("unit_price_cents"),
+                row.getInteger("quantity"),
+                row.getLong("line_subtotal_cents"),
+                row.getLong("total_discount_cents"),
+                row.getLong("platform_discount_cents"),
+                row.getLong("merchant_discount_cents"),
+                row.getLong("payable_amount_cents"),
+                row.getInteger("refunded_qty"),
+                row.getLong("refunded_amount_cents"),
+                instant(row, "created_at"));
+    }
+
+    private static OrderPromoAllocation mapPromoAllocation(Row row) {
+        return new OrderPromoAllocation(
+                row.getLong("id"),
+                row.getString("tenant_id"),
+                row.getString("pay_order_no"),
+                row.getString("order_no"),
+                row.getLong("order_item_id"),
+                row.getLong("merchant_id"),
+                row.getString("promo_type"),
+                row.getLong("promo_id"),
+                row.getString("coupon_no"),
+                FundingParty.valueOf(row.getString("funding_party")),
+                row.getInteger("platform_share_bps"),
+                row.getLong("total_discount_cents"),
+                row.getLong("platform_bear_cents"),
+                row.getLong("merchant_bear_cents"),
+                instant(row, "created_at"));
+    }
+}

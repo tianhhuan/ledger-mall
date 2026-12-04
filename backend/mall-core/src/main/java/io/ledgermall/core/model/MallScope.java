@@ -45,6 +45,10 @@ public record MallScope(String tenantId, Long merchantId, MallChannel channel, L
         return new MallScope(DEFAULT_TENANT, null, MallChannel.H5, null);
     }
 
+    public static MallScope system(String tenantId) {
+        return new MallScope(tenantId, null, MallChannel.SYSTEM, null);
+    }
+
     public boolean isAdminPlatform() {
         return channel == MallChannel.ADMIN_PLATFORM;
     }

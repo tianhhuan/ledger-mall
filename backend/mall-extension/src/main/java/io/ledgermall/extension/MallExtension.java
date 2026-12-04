@@ -6,13 +6,23 @@ import io.adminplatform.api.ModuleDescriptor;
 import io.adminplatform.api.OutboxPublishRequest;
 import io.adminplatform.infra.BizIdGenerator;
 import io.adminplatform.persistence.OutboxRepository;
+import io.ledger.core.LedgerFacade;
+import io.ledgermall.core.internal.DefaultOrderService;
+import io.ledgermall.core.service.CartService;
+import io.ledgermall.core.service.CategoryService;
+import io.ledgermall.core.service.CouponService;
+import io.ledgermall.core.service.InventoryService;
 import io.ledgermall.core.service.MemberService;
+import io.ledgermall.core.service.OrderService;
+import io.ledgermall.core.service.ProductService;
 import io.ledgermall.core.service.SqlMerchantGuard;
 import io.ledgermall.core.spi.GovernancePolicy;
+import io.ledgermall.core.spi.MallLedgerPort;
 import io.ledgermall.core.spi.MallOutboxPort;
 import io.ledgermall.core.spi.MerchantScopePolicy;
 import io.ledgermall.core.spi.OrderSplitStrategy;
 import io.ledgermall.core.spi.PasswordHasher;
+import io.ledgermall.core.spi.PaymentGatewayRegistry;
 import io.ledgermall.core.spi.PromoAllocationStrategy;
 import io.ledgermall.core.spi.SettlementStrategy;
 import io.vertx.core.Future;
@@ -29,7 +39,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * LedgerGate extension bridging mall-core domain services and SPIs to HTTP, security, and outbox infrastructure.
+ * LedgerGate extension bridging mall-core domain services and SPIs to HTTP, security, ledger, and outbox infrastructure.
  */
 public final class MallExtension implements AdminExtension {
     private static final Logger LOG = LoggerFactory.getLogger(MallExtension.class);
@@ -38,13 +48,15 @@ public final class MallExtension implements AdminExtension {
     private static final String REDIS_PREFIX_KEY = "REDIS_KEY_PREFIX";
     private static final String BCRYPT_COST_KEY = "APP_MODULE_MALL_BCRYPT_COST";
     private static final String JWT_TTL_SECONDS_KEY = "APP_MODULE_MALL_JWT_TTL_SECONDS";
+    private static final String PAYMENT_SECRET_KEY = "APP_MODULE_MALL_PAYMENT_SECRET";
+    private static final String LEDGER_CODE_KEY = "APP_MODULE_MALL_LEDGER_CODE";
 
     private MallHttpHandlers httpHandlers;
 
     @Override
     public ModuleDescriptor descriptor() {
         return new ModuleDescriptor("mall", "LedgerMall Core", "0.1.0",
-                "Multi-channel e-commerce core extension", List.of("core"));
+                "Multi-channel e-commerce core extension", List.of("core", "ledger"));
     }
 
     @Override
@@ -62,6 +74,9 @@ public final class MallExtension implements AdminExtension {
         Vertx vertx = context.requireService(Vertx.class);
         Redis redis = context.requireService(Redis.class);
         OutboxRepository outboxRepository = context.requireService(OutboxRepository.class);
+        LedgerFacade ledgerFacade = context.getService(LedgerFacade.class)
+                .orElseThrow(() -> new IllegalStateException(
+                        "LedgerFacade is required; enable LedgerAdminExtension (APP_LEDGER_EXTENSION_ENABLED=true)"));
 
         int bcryptCost = context.setting(BCRYPT_COST_KEY)
                 .map(Integer::parseInt)
@@ -77,6 +92,15 @@ public final class MallExtension implements AdminExtension {
                         topic, bizKey, new JsonObject(payloadJson), availableAt,
                         OutboxPublishRequest.DEFAULT_MAX_RETRIES, null));
         context.registerService(MallOutboxPort.class, outboxPort);
+
+        String ledgerCodeOverride = resolveSetting(context, LEDGER_CODE_KEY);
+        MallLedgerPort ledgerPort = new LedgerGateMallLedgerPort(ledgerFacade, ledgerCodeOverride);
+        context.registerService(MallLedgerPort.class, ledgerPort);
+
+        String paymentSecret = resolveSetting(context, PAYMENT_SECRET_KEY);
+        var mockGateway = new MockPaymentGateway(paymentSecret);
+        PaymentGatewayRegistry gatewayRegistry = PaymentGatewayRegistry.of(List.of(mockGateway));
+        context.registerService(PaymentGatewayRegistry.class, gatewayRegistry);
 
         String mallJwtSecret = resolveSetting(context, MALL_JWT_SECRET_KEY);
         String baseJwtSecret = resolveSetting(context, BASE_JWT_SECRET_KEY);
@@ -96,20 +120,50 @@ public final class MallExtension implements AdminExtension {
         context.requireService(Redis.class);
         PasswordHasher passwordHasher = context.requireService(PasswordHasher.class);
         MallRealmAuthenticator authenticator = context.requireService(MallRealmAuthenticator.class);
+        MallOutboxPort outboxPort = context.requireService(MallOutboxPort.class);
+        MallLedgerPort ledgerPort = context.requireService(MallLedgerPort.class);
+        PaymentGatewayRegistry paymentGatewayRegistry = context.requireService(PaymentGatewayRegistry.class);
 
         MerchantScopePolicy scopePolicy = context.requireService(MerchantScopePolicy.class);
-        context.requireService(OrderSplitStrategy.class);
-        context.requireService(PromoAllocationStrategy.class);
-        context.requireService(SettlementStrategy.class);
-        context.requireService(GovernancePolicy.class);
+        OrderSplitStrategy orderSplitStrategy = context.requireService(OrderSplitStrategy.class);
+        PromoAllocationStrategy promoAllocationStrategy = context.requireService(PromoAllocationStrategy.class);
+        SettlementStrategy settlementStrategy = context.requireService(SettlementStrategy.class);
+        GovernancePolicy governancePolicy = context.requireService(GovernancePolicy.class);
 
         var merchantGuard = new SqlMerchantGuard(scopePolicy);
         context.registerService(SqlMerchantGuard.class, merchantGuard);
 
-        var memberService = MemberService.create(pool, passwordHasher, new BizIdGenerator());
+        var idGenerator = new BizIdGenerator();
+        var memberService = MemberService.create(pool, passwordHasher, idGenerator);
         context.registerService(MemberService.class, memberService);
 
-        this.httpHandlers = new MallHttpHandlers(memberService, authenticator);
+        var categoryService = CategoryService.create(pool);
+        context.registerService(CategoryService.class, categoryService);
+
+        var productService = ProductService.create(pool, scopePolicy, governancePolicy);
+        context.registerService(ProductService.class, productService);
+
+        var inventoryService = InventoryService.create(pool, scopePolicy);
+        context.registerService(InventoryService.class, inventoryService);
+
+        var cartService = CartService.create(pool);
+        context.registerService(CartService.class, cartService);
+
+        var couponService = CouponService.create(pool, scopePolicy, idGenerator);
+        context.registerService(CouponService.class, couponService);
+
+        var orderService = OrderService.create(
+                pool, inventoryService, scopePolicy, governancePolicy,
+                orderSplitStrategy, promoAllocationStrategy, settlementStrategy,
+                paymentGatewayRegistry, ledgerPort, outboxPort, idGenerator);
+        context.registerService(OrderService.class, orderService);
+
+        context.registerOutboxHandler(DefaultOrderService.TOPIC_ORDER_TIMEOUT_CLOSE,
+                new MallOrderTimeoutOutboxHandler(orderService));
+
+        this.httpHandlers = new MallHttpHandlers(
+                memberService, categoryService, productService, inventoryService,
+                cartService, couponService, orderService, authenticator);
         LOG.info("MallExtension initialized with scopePolicy={} and {} contract handlers",
                 scopePolicy.getClass().getSimpleName(), httpHandlers.handlers().size());
     }

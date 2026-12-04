@@ -1,6 +1,7 @@
 package io.ledgermall.itests;
 
 import io.adminplatform.bootstrap.PlatformApplication;
+import io.adminplatform.extension.ledger.LedgerAdminExtension;
 import io.adminplatform.runtime.AppConfig;
 import io.ledgermall.b2b2c.MallB2b2cExtension;
 import io.ledgermall.b2c.MallB2cExtension;
@@ -21,10 +22,11 @@ final class MallAssemblyExclusionTest {
 
     @Test
     void assemblingBothB2cAndB2b2cFailsFastOnExclusiveService() {
-        AppConfig config = baseConfig(MALL_SECRET);
+        AppConfig config = baseConfig(MALL_SECRET, true);
         ExecutionException err = assertThrows(ExecutionException.class, () ->
                 PlatformApplication.start(config, List.of(
-                                new MallB2cExtension(), new MallB2b2cExtension(), new MallExtension()))
+                                new LedgerAdminExtension(), new MallB2cExtension(),
+                                new MallB2b2cExtension(), new MallExtension()))
                         .toCompletionStage().toCompletableFuture().get(10, TimeUnit.SECONDS));
         assertInstanceOf(IllegalStateException.class, err.getCause());
         assertTrue(err.getCause().getMessage().contains("Exclusive extension service already registered"));
@@ -32,12 +34,21 @@ final class MallAssemblyExclusionTest {
 
     @Test
     void assemblingMallWithoutStrategyProviderFailsFastOnRequireService() {
-        AppConfig config = baseConfig(MALL_SECRET);
+        AppConfig config = baseConfig(MALL_SECRET, true);
         ExecutionException err = assertThrows(ExecutionException.class, () ->
-                PlatformApplication.start(config, List.of(new MallExtension()))
+                PlatformApplication.start(config, List.of(new LedgerAdminExtension(), new MallExtension()))
                         .toCompletionStage().toCompletableFuture().get(10, TimeUnit.SECONDS));
         assertInstanceOf(IllegalStateException.class, err.getCause());
         assertTrue(err.getCause().getMessage().contains("Required extension service is missing"));
+    }
+
+    @Test
+    void assemblingMallWithoutLedgerExtensionFailsFastOnDependency() {
+        AppConfig config = baseConfig(MALL_SECRET, false);
+        IllegalStateException err = assertThrows(IllegalStateException.class, () ->
+                PlatformApplication.start(config, List.of(
+                        new LedgerAdminExtension(), new MallB2cExtension(), new MallExtension())));
+        assertTrue(err.getMessage().contains("requires enabled module 'ledger'"));
     }
 
     @Test
@@ -57,7 +68,7 @@ final class MallAssemblyExclusionTest {
         }
     }
 
-    private static AppConfig baseConfig(String mallSecret) {
+    private static AppConfig baseConfig(String mallSecret, boolean ledgerEnabled) {
         return AppConfig.from(Map.of(
                 "MYSQL_HOST", "127.0.0.1",
                 "MYSQL_DATABASE", "unused",
@@ -65,6 +76,7 @@ final class MallAssemblyExclusionTest {
                 "MYSQL_PASSWORD", "unused",
                 "REDIS_URL", "redis://127.0.0.1:6379/15",
                 "APP_JWT_SECRET", BASE_SECRET,
-                "APP_MODULE_MALL_JWT_SECRET", mallSecret));
+                "APP_MODULE_MALL_JWT_SECRET", mallSecret,
+                "APP_LEDGER_EXTENSION_ENABLED", Boolean.toString(ledgerEnabled)));
     }
 }

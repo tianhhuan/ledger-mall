@@ -1,0 +1,1214 @@
+package io.ledgermall.core.internal;
+
+import io.adminplatform.infra.BizIdGenerator;
+import io.ledgermall.core.command.ConfirmInventoryCommand;
+import io.ledgermall.core.command.ListOrdersQuery;
+import io.ledgermall.core.command.OrderLineInput;
+import io.ledgermall.core.command.PlaceOrderCommand;
+import io.ledgermall.core.command.PreviewOrderCommand;
+import io.ledgermall.core.command.ReleaseInventoryCommand;
+import io.ledgermall.core.command.ReserveInventoryCommand;
+import io.ledgermall.core.command.ReserveInventoryLine;
+import io.ledgermall.core.error.MallErrorCode;
+import io.ledgermall.core.error.MallException;
+import io.ledgermall.core.internal.OrderRepository.SkuSnapshot;
+import io.ledgermall.core.model.CouponDiscountType;
+import io.ledgermall.core.model.MallOrder;
+import io.ledgermall.core.model.MallScope;
+import io.ledgermall.core.model.OrderDetail;
+import io.ledgermall.core.model.OrderItem;
+import io.ledgermall.core.model.OrderPreviewGroup;
+import io.ledgermall.core.model.OrderPreviewLine;
+import io.ledgermall.core.model.OrderPreviewResult;
+import io.ledgermall.core.model.OrderPromoAllocation;
+import io.ledgermall.core.model.OrderStatus;
+import io.ledgermall.core.model.PageResult;
+import io.ledgermall.core.model.PayOrder;
+import io.ledgermall.core.model.PayOrderStatus;
+import io.ledgermall.core.model.PaymentCallbackResult;
+import io.ledgermall.core.model.PlaceOrderResult;
+import io.ledgermall.core.model.TimeoutCloseResult;
+import io.ledgermall.core.model.UserCoupon;
+import io.ledgermall.core.model.UserCouponStatus;
+import io.ledgermall.core.service.InventoryService;
+import io.ledgermall.core.service.OrderService;
+import io.ledgermall.core.service.SqlMerchantGuard;
+import io.ledgermall.core.spi.GovernancePolicy;
+import io.ledgermall.core.spi.GovernancePolicy.MerchantOperationType;
+import io.ledgermall.core.spi.MallLedgerPort;
+import io.ledgermall.core.spi.MallLedgerPort.AccountSpec;
+import io.ledgermall.core.spi.MallLedgerPort.LedgerHoldRequest;
+import io.ledgermall.core.spi.MallOutboxPort;
+import io.ledgermall.core.spi.MerchantScopePolicy;
+import io.ledgermall.core.spi.OrderSplitStrategy;
+import io.ledgermall.core.spi.OrderSplitStrategy.OrderLineSpec;
+import io.ledgermall.core.spi.OrderSplitStrategy.OrderSplitGroup;
+import io.ledgermall.core.spi.OrderSplitStrategy.OrderSplitPlan;
+import io.ledgermall.core.spi.PaymentGateway;
+import io.ledgermall.core.spi.PaymentGateway.CallbackPaymentStatus;
+import io.ledgermall.core.spi.PaymentGateway.CreatePaymentRequest;
+import io.ledgermall.core.spi.PaymentGateway.PaymentInitiation;
+import io.ledgermall.core.spi.PaymentGateway.RawPaymentCallback;
+import io.ledgermall.core.spi.PaymentGateway.VerifiedPaymentCallback;
+import io.ledgermall.core.spi.PaymentGatewayRegistry;
+import io.ledgermall.core.spi.PromoAllocationStrategy;
+import io.ledgermall.core.spi.PromoAllocationStrategy.AllocatedLineDiscount;
+import io.ledgermall.core.spi.PromoAllocationStrategy.PromoAllocationInput;
+import io.ledgermall.core.spi.PromoAllocationStrategy.PromoAllocationResult;
+import io.ledgermall.core.spi.PromoAllocationStrategy.PromoTargetLine;
+import io.ledgermall.core.spi.SettlementStrategy;
+import io.ledgermall.core.spi.SettlementStrategy.SettlementEventType;
+import io.ledgermall.core.spi.SettlementStrategy.SettlementLeg;
+import io.ledgermall.core.spi.SettlementStrategy.SettlementPlan;
+import io.ledgermall.core.spi.SettlementStrategy.SettlementRequest;
+import io.vertx.core.Future;
+import io.vertx.core.json.JsonObject;
+import io.vertx.sqlclient.Pool;
+import io.vertx.sqlclient.SqlConnection;
+import java.math.BigInteger;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.TreeSet;
+
+import static io.ledgermall.core.internal.MallSql.*;
+
+/**
+ * Default reactive implementation of {@link OrderService} enforcing SPI-driven checkout,
+ * deterministic lock ordering, out-of-transaction account provisioning, and rollback-before-reread idempotency.
+ */
+public final class DefaultOrderService implements OrderService {
+    public static final String LEDGER_BALANCE_CHANNEL = "LEDGER_BALANCE";
+    public static final String DEFAULT_PAY_CHANNEL = "MOCK_GATEWAY";
+    public static final String DEFAULT_CURRENCY = "CNY";
+    public static final String TOPIC_ORDER_TIMEOUT_CLOSE = "mall.order.timeout_close";
+    public static final String TOPIC_ORDER_PAID = "mall.order.paid";
+    public static final String TOPIC_ORDER_CLOSED = "mall.order.closed";
+    public static final String TOPIC_ORDER_COMPLETED = "mall.order.completed";
+
+    private static final int DEFAULT_TTL_SECONDS = 900;
+    private static final int MAX_TTL_SECONDS = 86_400;
+    private static final long HOLD_EXPIRY_GRACE_SECONDS = 300L;
+    private static final BigInteger BPS_SCALE = BigInteger.valueOf(10_000L);
+
+    private final Pool pool;
+    private final InventoryService inventoryService;
+    private final SqlMerchantGuard merchantGuard;
+    private final GovernancePolicy governancePolicy;
+    private final OrderSplitStrategy orderSplitStrategy;
+    private final PromoAllocationStrategy promoAllocationStrategy;
+    private final SettlementStrategy settlementStrategy;
+    private final PaymentGatewayRegistry paymentGatewayRegistry;
+    private final MallLedgerPort ledgerPort;
+    private final MallOutboxPort outboxPort;
+    private final BizIdGenerator idGenerator;
+    private final OrderRepository repository = new OrderRepository();
+    private final CouponRepository couponRepository = new CouponRepository();
+
+    public DefaultOrderService(Pool pool,
+                               InventoryService inventoryService,
+                               MerchantScopePolicy scopePolicy,
+                               GovernancePolicy governancePolicy,
+                               OrderSplitStrategy orderSplitStrategy,
+                               PromoAllocationStrategy promoAllocationStrategy,
+                               SettlementStrategy settlementStrategy,
+                               PaymentGatewayRegistry paymentGatewayRegistry,
+                               MallLedgerPort ledgerPort,
+                               MallOutboxPort outboxPort,
+                               BizIdGenerator idGenerator) {
+        this.pool = Objects.requireNonNull(pool, "pool");
+        this.inventoryService = Objects.requireNonNull(inventoryService, "inventoryService");
+        this.merchantGuard = new SqlMerchantGuard(Objects.requireNonNull(scopePolicy, "scopePolicy"));
+        this.governancePolicy = Objects.requireNonNull(governancePolicy, "governancePolicy");
+        this.orderSplitStrategy = Objects.requireNonNull(orderSplitStrategy, "orderSplitStrategy");
+        this.promoAllocationStrategy = Objects.requireNonNull(promoAllocationStrategy, "promoAllocationStrategy");
+        this.settlementStrategy = Objects.requireNonNull(settlementStrategy, "settlementStrategy");
+        this.paymentGatewayRegistry = Objects.requireNonNull(paymentGatewayRegistry, "paymentGatewayRegistry");
+        this.ledgerPort = Objects.requireNonNull(ledgerPort, "ledgerPort");
+        this.outboxPort = Objects.requireNonNull(outboxPort, "outboxPort");
+        this.idGenerator = Objects.requireNonNull(idGenerator, "idGenerator");
+    }
+
+    @Override
+    public Future<OrderPreviewResult> previewOrder(MallScope scope, long memberId, PreviewOrderCommand command) {
+        return checked(() -> {
+            require(scope != null, "scope", "scope is required");
+            require(memberId > 0, "memberId", "memberId must be positive");
+            require(command != null, "command", "command is required");
+            return buildCheckoutPlan(scope, memberId, command.items(), command.fromCart(), command.couponNo())
+                    .map(CheckoutPlan::preview);
+        });
+    }
+
+    @Override
+    public Future<PlaceOrderResult> placeOrder(MallScope scope, long memberId, PlaceOrderCommand command) {
+        return checked(() -> {
+            require(scope != null, "scope", "scope is required");
+            require(memberId > 0, "memberId", "memberId must be positive");
+            require(command != null, "command", "command is required");
+            String idempotencyKey = requireNonBlank(command.idempotencyKey(), "idempotencyKey", 128);
+            String receiverName = requireNonBlank(command.receiverName(), "receiverName", 64);
+            String receiverMobile = requireNonBlank(command.receiverMobile(), "receiverMobile", 32);
+            String receiverAddress = requireNonBlank(command.receiverAddress(), "receiverAddress", 512);
+            String buyerRemark = normalizeOptional(command.buyerRemark(), "buyerRemark", 255);
+            String payChannel = normalizePayChannel(command.payChannel());
+            int ttlSeconds = command.ttlSeconds() == null ? DEFAULT_TTL_SECONDS : command.ttlSeconds();
+            require(ttlSeconds >= 1 && ttlSeconds <= MAX_TTL_SECONDS, "ttlSeconds",
+                    "ttlSeconds must be between 1 and " + MAX_TTL_SECONDS);
+
+            if (!LEDGER_BALANCE_CHANNEL.equals(payChannel)) {
+                paymentGatewayRegistry.require(payChannel);
+            }
+
+            // Phase A (outside transaction): fast-path idempotency check, then pricing/split/promo and account setup.
+            return repository.findPayOrderByIdempotencyKey(pool, scope.tenantId(), memberId, idempotencyKey)
+                    .compose(existing -> {
+                        if (existing != null) {
+                            return loadPayOrderDetails(scope.tenantId(), existing)
+                                    .map(details -> new PlaceOrderResult(existing, details, null, true))
+                                    .compose(res -> completePlaceOrderPhaseC(scope, res));
+                        }
+                        return buildCheckoutPlan(scope, memberId, command.items(), command.fromCart(), command.couponNo())
+                                .recover(cause -> repository.findPayOrderByIdempotencyKey(
+                                                pool, scope.tenantId(), memberId, idempotencyKey)
+                                        .compose(replayed -> {
+                                            if (replayed != null) {
+                                                return Future.failedFuture(new EarlyIdemReplaySignal(replayed));
+                                            }
+                                            return Future.failedFuture(cause);
+                                        }))
+                                .compose(plan -> {
+                                    boolean needsHold = LEDGER_BALANCE_CHANNEL.equals(payChannel)
+                                            && plan.preview().payAmountCents() > 0L;
+                                    Future<Map<String, String>> accountsFuture = needsHold
+                                            ? ledgerPort.ensureAccounts(scope, List.of(
+                                                    new AccountSpec("BUYER_BALANCE", memberId, plan.preview().currency())))
+                                            : Future.succeededFuture(Map.of());
+                                    return accountsFuture.compose(resolvedAccounts -> executePlaceOrderTx(
+                                            scope, memberId, idempotencyKey, payChannel, ttlSeconds,
+                                            receiverName, receiverMobile, receiverAddress, buyerRemark,
+                                            command.fromCart(), plan, resolvedAccounts));
+                                })
+                                .recover(cause -> {
+                                    if (cause instanceof EarlyIdemReplaySignal sig) {
+                                        return loadPayOrderDetails(scope.tenantId(), sig.payOrder())
+                                                .map(details -> new PlaceOrderResult(sig.payOrder(), details, null, true))
+                                                .compose(res -> completePlaceOrderPhaseC(scope, res));
+                                    }
+                                    return Future.failedFuture(cause);
+                                });
+                    });
+        });
+    }
+
+    @Override
+    public Future<PaymentCallbackResult> handlePaymentCallback(MallScope scope, String channel,
+                                                               RawPaymentCallback rawCallback) {
+        return checked(() -> {
+            require(scope != null, "scope", "scope is required");
+            require(rawCallback != null, "rawCallback", "rawCallback is required");
+            String channelCode = requireNonBlank(channel, "channel", 32);
+            PaymentGateway gateway = paymentGatewayRegistry.require(channelCode);
+            return gateway.verifyAndParseCallback(scope, rawCallback).compose(verified -> {
+                if (verified.status() != CallbackPaymentStatus.SUCCEEDED) {
+                    return loadPayOrderAndOrders(scope.tenantId(), verified.payOrderNo())
+                            .map(loaded -> new PaymentCallbackResult(loaded.payOrder(), loaded.orders(), false));
+                }
+                return capturePayment(scope, verified.payOrderNo(), channelCode,
+                        verified.gatewayTradeNo(), verified.paidAmountCents(), null);
+            });
+        });
+    }
+
+    @Override
+    public Future<PaymentCallbackResult> confirmBalancePayment(MallScope scope, long memberId, String payOrderNo) {
+        return checked(() -> {
+            require(scope != null, "scope", "scope is required");
+            require(memberId > 0, "memberId", "memberId must be positive");
+            String normalizedPayOrderNo = requireNonBlank(payOrderNo, "payOrderNo", 64);
+            return loadPayOrderAndOrders(scope.tenantId(), normalizedPayOrderNo).compose(loaded -> {
+                PayOrder payOrder = loaded.payOrder();
+                if (payOrder.memberId() != memberId) {
+                    return Future.failedFuture(new MallException(
+                            MallErrorCode.PAY_ORDER_NOT_FOUND, "payOrderNo",
+                            "PayOrder not found: " + normalizedPayOrderNo));
+                }
+                if (!LEDGER_BALANCE_CHANNEL.equals(payOrder.payChannel())) {
+                    return Future.failedFuture(new MallException(
+                            MallErrorCode.ORDER_STATE_CONFLICT, "payChannel",
+                            "PayOrder channel is not LEDGER_BALANCE: " + payOrder.payChannel()));
+                }
+                return capturePayment(scope, normalizedPayOrderNo, LEDGER_BALANCE_CHANNEL,
+                        null, payOrder.payAmountCents(), memberId);
+            });
+        });
+    }
+
+    @Override
+    public Future<PayOrder> cancelPayOrder(MallScope scope, long memberId, String payOrderNo) {
+        return checked(() -> {
+            require(scope != null, "scope", "scope is required");
+            require(memberId > 0, "memberId", "memberId must be positive");
+            String normalizedPayOrderNo = requireNonBlank(payOrderNo, "payOrderNo", 64);
+            return closePayOrderInternal(scope, memberId, normalizedPayOrderNo, "BUYER_CANCELLED", false)
+                    .compose(ignored -> repository.findPayOrderByNo(pool, scope.tenantId(), normalizedPayOrderNo));
+        });
+    }
+
+    @Override
+    public Future<TimeoutCloseResult> timeoutClosePayOrder(MallScope scope, String payOrderNo) {
+        return checked(() -> {
+            require(scope != null, "scope", "scope is required");
+            String normalizedPayOrderNo = requireNonBlank(payOrderNo, "payOrderNo", 64);
+            return closePayOrderInternal(scope, null, normalizedPayOrderNo, "PAYMENT_TIMEOUT", true);
+        });
+    }
+
+    @Override
+    public Future<OrderDetail> completeOrder(MallScope scope, long memberId, String orderNo) {
+        return checked(() -> {
+            require(scope != null, "scope", "scope is required");
+            require(memberId > 0, "memberId", "memberId must be positive");
+            String normalizedOrderNo = requireNonBlank(orderNo, "orderNo", 64);
+
+            // Phase A (outside transaction): validate ownership/state, compute settlement plan, ensure ledger accounts.
+            return repository.findOrderByNo(pool, scope.tenantId(), normalizedOrderNo).compose(order -> {
+                if (order == null || order.memberId() != memberId) {
+                    return Future.failedFuture(new MallException(
+                            MallErrorCode.ORDER_NOT_FOUND, "orderNo", "Order not found: " + normalizedOrderNo));
+                }
+                if (order.status() == OrderStatus.COMPLETED) {
+                    return loadOrderDetail(scope.tenantId(), order);
+                }
+                if (order.status() != OrderStatus.PAID && order.status() != OrderStatus.SHIPPED) {
+                    return Future.failedFuture(new MallException(
+                            MallErrorCode.ORDER_STATE_CONFLICT, "status",
+                            "Order cannot be completed in status " + order.status()));
+                }
+                return repository.findPayOrderByNo(pool, scope.tenantId(), order.payOrderNo()).compose(payOrder -> {
+                    String currency = payOrder != null ? payOrder.currency() : DEFAULT_CURRENCY;
+                    Future<PreparedSettlement> prepFuture;
+                    if (order.payableAmountCents() > 0L) {
+                        prepFuture = settlementStrategy.planSettlement(scope, new SettlementRequest(
+                                        SettlementEventType.ORDER_COMPLETED,
+                                        order.orderNo(),
+                                        order.merchantId(),
+                                        order.payableAmountCents(),
+                                        order.platformDiscountCents(),
+                                        order.merchantDiscountCents(),
+                                        null))
+                                .compose(plan -> ledgerPort.ensureAccounts(scope, collectAccountSpecs(List.of(plan), currency, null))
+                                        .map(accounts -> new PreparedSettlement(plan, accounts)));
+                    } else {
+                        prepFuture = Future.succeededFuture(new PreparedSettlement(null, Map.of()));
+                    }
+                    return prepFuture.compose(prep -> executeCompleteOrderTx(scope, memberId, normalizedOrderNo, prep));
+                });
+            });
+        });
+    }
+
+    @Override
+    public Future<PageResult<MallOrder>> listMemberOrders(MallScope scope, long memberId, ListOrdersQuery query) {
+        return checked(() -> {
+            require(scope != null, "scope", "scope is required");
+            require(memberId > 0, "memberId", "memberId must be positive");
+            require(query != null, "query", "query is required");
+            require(query.page() >= 1, "page", "page must be >= 1");
+            require(query.pageSize() >= 1 && query.pageSize() <= 100, "pageSize", "pageSize must be between 1 and 100");
+            return repository.listMemberOrders(pool, scope.tenantId(), memberId, query);
+        });
+    }
+
+    @Override
+    public Future<OrderDetail> getMemberOrder(MallScope scope, long memberId, String orderNo) {
+        return checked(() -> {
+            require(scope != null, "scope", "scope is required");
+            require(memberId > 0, "memberId", "memberId must be positive");
+            String normalizedOrderNo = requireNonBlank(orderNo, "orderNo", 64);
+            return repository.findOrderByNo(pool, scope.tenantId(), normalizedOrderNo).compose(order -> {
+                if (order == null || order.memberId() != memberId) {
+                    return Future.failedFuture(new MallException(
+                            MallErrorCode.ORDER_NOT_FOUND, "orderNo", "Order not found: " + normalizedOrderNo));
+                }
+                return loadOrderDetail(scope.tenantId(), order);
+            });
+        });
+    }
+
+    @Override
+    public Future<PageResult<MallOrder>> listAdminOrders(MallScope scope, ListOrdersQuery query) {
+        return checked(() -> {
+            require(scope != null, "scope", "scope is required");
+            require(query != null, "query", "query is required");
+            require(query.page() >= 1, "page", "page must be >= 1");
+            require(query.pageSize() >= 1 && query.pageSize() <= 100, "pageSize", "pageSize must be between 1 and 100");
+            return merchantGuard.requireReadScope(scope).compose(resolved -> {
+                if (query.merchantId() != null && !resolved.platformGlobalRead()
+                        && !Objects.equals(resolved.scopedMerchantId(), query.merchantId())) {
+                    return Future.failedFuture(new MallException(
+                            MallErrorCode.MERCHANT_SCOPE_DENIED, "merchantId",
+                            "Cannot query orders of another merchant"));
+                }
+                return merchantGuard.merchantFilter(scope, "merchant_id")
+                        .compose(filter -> repository.listAdminOrders(pool, scope.tenantId(), filter, query));
+            });
+        });
+    }
+
+    @Override
+    public Future<OrderDetail> getAdminOrder(MallScope scope, String orderNo) {
+        return checked(() -> {
+            require(scope != null, "scope", "scope is required");
+            String normalizedOrderNo = requireNonBlank(orderNo, "orderNo", 64);
+            return merchantGuard.requireReadScope(scope).compose(resolved ->
+                    repository.findOrderByNo(pool, scope.tenantId(), normalizedOrderNo).compose(order -> {
+                        if (order == null) {
+                            return Future.failedFuture(new MallException(
+                                    MallErrorCode.ORDER_NOT_FOUND, "orderNo", "Order not found: " + normalizedOrderNo));
+                        }
+                        if (!resolved.platformGlobalRead()
+                                && !Objects.equals(resolved.scopedMerchantId(), order.merchantId())) {
+                            return Future.failedFuture(new MallException(
+                                    MallErrorCode.MERCHANT_SCOPE_DENIED, "orderNo",
+                                    "Access denied for merchant " + order.merchantId()));
+                        }
+                        return loadOrderDetail(scope.tenantId(), order);
+                    }));
+        });
+    }
+
+    // ---- Checkout planning (Phase A pure read) ----
+
+    private Future<CheckoutPlan> buildCheckoutPlan(MallScope scope, long memberId, List<OrderLineInput> rawItems,
+                                                   boolean fromCart, String rawCouponNo) {
+        return repository.findMemberStatus(pool, scope.tenantId(), memberId).compose(memberStatus -> {
+            if (memberStatus == null) {
+                return Future.failedFuture(new MallException(
+                        MallErrorCode.MEMBER_NOT_FOUND, "memberId", "Member not found: " + memberId));
+            }
+            if (!"ACTIVE".equals(memberStatus)) {
+                return Future.failedFuture(new MallException(
+                        MallErrorCode.MEMBER_FROZEN, "memberId", "Member account is " + memberStatus));
+            }
+            Future<List<OrderLineInput>> linesFuture = fromCart
+                    ? repository.findSelectedCartLines(pool, scope.tenantId(), memberId)
+                    : Future.succeededFuture(rawItems);
+            return linesFuture.compose(inputLines -> {
+                if (inputLines == null || inputLines.isEmpty()) {
+                    return Future.failedFuture(new MallException(
+                            MallErrorCode.INVALID_ARGUMENT, fromCart ? "fromCart" : "items",
+                            fromCart ? "No selected items in cart" : "Order items must not be empty"));
+                }
+                List<OrderLineInput> sortedInputs = validateAndSortInputs(inputLines);
+                List<Long> skuIds = sortedInputs.stream().map(OrderLineInput::skuId).toList();
+                return repository.findSkuSnapshots(pool, scope.tenantId(), skuIds)
+                        .compose(snapshots -> evaluateAndPrice(scope, memberId, sortedInputs, snapshots, rawCouponNo));
+            });
+        });
+    }
+
+    private Future<CheckoutPlan> evaluateAndPrice(MallScope scope, long memberId, List<OrderLineInput> sortedInputs,
+                                                  Map<Long, SkuSnapshot> snapshots, String rawCouponNo) {
+        var lineSpecs = new ArrayList<OrderLineSpec>(sortedInputs.size());
+        var merchantIds = new TreeSet<Long>();
+        for (OrderLineInput input : sortedInputs) {
+            SkuSnapshot snap = snapshots.get(input.skuId());
+            if (snap == null) {
+                return Future.failedFuture(new MallException(
+                        MallErrorCode.SKU_NOT_FOUND, "skuId", "SKU not found: " + input.skuId()));
+            }
+            if (!"ACTIVE".equals(snap.skuStatus())
+                    || !"ON_SALE".equals(snap.saleStatus())
+                    || !"APPROVED".equals(snap.auditStatus())) {
+                return Future.failedFuture(new MallException(
+                        MallErrorCode.PRODUCT_NOT_AVAILABLE, "skuId",
+                        "SKU is not available for purchase: " + input.skuId()));
+            }
+            long subtotal = Math.multiplyExact(snap.salePriceCents(), (long) input.quantity());
+            lineSpecs.add(new OrderLineSpec(snap.skuId(), snap.merchantId(), snap.salePriceCents(),
+                    input.quantity(), subtotal));
+            merchantIds.add(snap.merchantId());
+        }
+
+        // Governance check per involved merchant
+        Future<Void> govChain = Future.succeededFuture();
+        for (Long merchantId : merchantIds) {
+            govChain = govChain.compose(ignored -> governancePolicy.evaluateMerchantOperation(
+                    scope, merchantId, MerchantOperationType.ACCEPT_ORDER).compose(decision -> {
+                if (!decision.allowed()) {
+                    return Future.failedFuture(new MallException(
+                            MallErrorCode.MERCHANT_SCOPE_DENIED, "merchantId", decision.reason()));
+                }
+                return Future.succeededFuture();
+            }));
+        }
+
+        return govChain.compose(ignored -> orderSplitStrategy.split(scope, lineSpecs)).compose(splitPlan -> {
+            String couponNo = normalizeOptional(rawCouponNo, "couponNo", 64);
+            if (couponNo == null) {
+                return Future.succeededFuture(assembleCheckoutPlan(splitPlan, snapshots, null, null));
+            }
+            return couponRepository.findUserCouponByNo(pool, scope.tenantId(), couponNo).compose(coupon -> {
+                if (coupon == null || coupon.memberId() != memberId) {
+                    return Future.failedFuture(new MallException(
+                            MallErrorCode.COUPON_NOT_FOUND, "couponNo", "Coupon not found: " + couponNo));
+                }
+                Instant now = Instant.now();
+                if (coupon.status() != UserCouponStatus.AVAILABLE
+                        || now.isBefore(coupon.validFrom())
+                        || now.isAfter(coupon.validTo())) {
+                    return Future.failedFuture(new MallException(
+                            MallErrorCode.COUPON_NOT_AVAILABLE, "couponNo",
+                            "Coupon is not available: " + couponNo));
+                }
+                return allocateCouponDiscount(scope, splitPlan, coupon)
+                        .map(alloc -> assembleCheckoutPlan(splitPlan, snapshots, coupon, alloc));
+            });
+        });
+    }
+
+    private Future<PromoAllocationResult> allocateCouponDiscount(MallScope scope, OrderSplitPlan splitPlan,
+                                                                 UserCoupon coupon) {
+        var targetLines = new ArrayList<PromoTargetLine>();
+        long eligibleSubtotal = 0L;
+        for (OrderSplitGroup group : splitPlan.groups()) {
+            boolean groupEligible = coupon.merchantId() == 0L || coupon.merchantId() == group.merchantId();
+            for (OrderLineSpec line : group.lines()) {
+                if (groupEligible) {
+                    eligibleSubtotal = Math.addExact(eligibleSubtotal, line.subtotalCents());
+                }
+                targetLines.add(new PromoTargetLine(line.skuId(), group.merchantId(), line.subtotalCents(),
+                        groupEligible));
+            }
+        }
+        if (eligibleSubtotal == 0L) {
+            return Future.failedFuture(new MallException(
+                    MallErrorCode.COUPON_MERCHANT_MISMATCH, "couponNo",
+                    "Coupon does not apply to any selected merchant"));
+        }
+        if (eligibleSubtotal < coupon.thresholdCents()) {
+            return Future.failedFuture(new MallException(
+                    MallErrorCode.COUPON_THRESHOLD_NOT_MET, "couponNo",
+                    "Order amount " + eligibleSubtotal + " does not meet coupon threshold "
+                            + coupon.thresholdCents()));
+        }
+        long rawDiscount = computeCouponDiscount(coupon, eligibleSubtotal);
+        long totalDiscount = Math.min(rawDiscount, eligibleSubtotal);
+        return promoAllocationStrategy.allocate(scope, new PromoAllocationInput(
+                totalDiscount, coupon.fundingParty(), coupon.platformShareBps(), targetLines));
+    }
+
+    private static long computeCouponDiscount(UserCoupon coupon, long eligibleSubtotal) {
+        long raw = switch (coupon.discountType()) {
+            case FIXED_AMOUNT -> coupon.discountValue();
+            case PERCENTAGE -> BigInteger.valueOf(eligibleSubtotal)
+                    .multiply(BigInteger.valueOf(coupon.discountValue()))
+                    .divide(BPS_SCALE)
+                    .longValueExact();
+        };
+        if (coupon.maxDiscountCents() > 0L) {
+            raw = Math.min(raw, coupon.maxDiscountCents());
+        }
+        return Math.max(0L, raw);
+    }
+
+    private static CheckoutPlan assembleCheckoutPlan(OrderSplitPlan splitPlan, Map<Long, SkuSnapshot> snapshots,
+                                                     UserCoupon coupon, PromoAllocationResult promoResult) {
+        var allocBySku = new LinkedHashMap<Long, AllocatedLineDiscount>();
+        if (promoResult != null) {
+            for (AllocatedLineDiscount alloc : promoResult.lineAllocations()) {
+                allocBySku.put(alloc.lineId(), alloc);
+            }
+        }
+
+        var previewGroups = new ArrayList<OrderPreviewGroup>(splitPlan.groups().size());
+        long totalGoods = 0L;
+        long totalDiscount = 0L;
+        long totalPlatformDiscount = 0L;
+        long totalMerchantDiscount = 0L;
+
+        for (OrderSplitGroup group : splitPlan.groups()) {
+            var previewLines = new ArrayList<OrderPreviewLine>(group.lines().size());
+            long groupGoods = 0L;
+            long groupDiscount = 0L;
+            long groupPlatformDiscount = 0L;
+            long groupMerchantDiscount = 0L;
+
+            for (OrderLineSpec line : group.lines()) {
+                SkuSnapshot snap = snapshots.get(line.skuId());
+                AllocatedLineDiscount alloc = allocBySku.get(line.skuId());
+                long lineDiscount = alloc != null ? alloc.discountCents() : 0L;
+                long linePlatform = alloc != null ? alloc.platformBearCents() : 0L;
+                long lineMerchant = alloc != null ? alloc.merchantBearCents() : 0L;
+                long linePayable = line.subtotalCents() - lineDiscount;
+
+                groupGoods = Math.addExact(groupGoods, line.subtotalCents());
+                groupDiscount = Math.addExact(groupDiscount, lineDiscount);
+                groupPlatformDiscount = Math.addExact(groupPlatformDiscount, linePlatform);
+                groupMerchantDiscount = Math.addExact(groupMerchantDiscount, lineMerchant);
+
+                previewLines.add(new OrderPreviewLine(
+                        line.skuId(), snap.spuId(), group.merchantId(), snap.spuTitle(), snap.skuName(),
+                        snap.spec(), snap.itemType(), snap.warehouseCode(), line.unitPriceCents(),
+                        line.quantity(), line.subtotalCents(), lineDiscount, linePlatform, lineMerchant,
+                        linePayable));
+            }
+            long groupPayable = groupGoods - groupDiscount;
+            totalGoods = Math.addExact(totalGoods, groupGoods);
+            totalDiscount = Math.addExact(totalDiscount, groupDiscount);
+            totalPlatformDiscount = Math.addExact(totalPlatformDiscount, groupPlatformDiscount);
+            totalMerchantDiscount = Math.addExact(totalMerchantDiscount, groupMerchantDiscount);
+
+            previewGroups.add(new OrderPreviewGroup(
+                    group.merchantId(), groupGoods, 0L, groupDiscount, groupPlatformDiscount,
+                    groupMerchantDiscount, groupPayable, previewLines));
+        }
+
+        long payAmount = totalGoods - totalDiscount;
+        var preview = new OrderPreviewResult(
+                DEFAULT_CURRENCY, totalGoods, 0L, totalDiscount, totalPlatformDiscount,
+                totalMerchantDiscount, payAmount, coupon != null ? coupon.couponNo() : null, previewGroups);
+        return new CheckoutPlan(preview, coupon);
+    }
+
+    // ---- Place order Phase B + Phase C ----
+
+    private Future<PlaceOrderResult> executePlaceOrderTx(MallScope scope, long memberId, String idempotencyKey,
+                                                         String payChannel, int ttlSeconds,
+                                                         String receiverName, String receiverMobile,
+                                                         String receiverAddress, String buyerRemark,
+                                                         boolean fromCart, CheckoutPlan checkoutPlan,
+                                                         Map<String, String> resolvedAccounts) {
+        OrderPreviewResult preview = checkoutPlan.preview();
+        UserCoupon coupon = checkoutPlan.coupon();
+        String payOrderNo = idGenerator.nextId("PAY");
+        Instant expiresAt = Instant.now().plusSeconds(ttlSeconds);
+
+        return pool.withTransaction(conn ->
+                // Step 1: Insert L1 mall_pay_order (rollback immediately on 1062 uk_mall_pay_order_idem)
+                repository.insertPayOrder(conn, scope.tenantId(), payOrderNo, idempotencyKey, memberId,
+                                preview.currency(), preview.goodsAmountCents(), preview.shippingAmountCents(),
+                                preview.totalDiscountCents(), preview.platformDiscountCents(),
+                                preview.merchantDiscountCents(), preview.payAmountCents(),
+                                payChannel, preview.couponNo(), expiresAt)
+                        .recover(cause -> {
+                            if (duplicateConstraint(cause, "uk_mall_pay_order_idem")) {
+                                return Future.failedFuture(new DuplicateIdemKeySignal());
+                            }
+                            return Future.failedFuture(cause);
+                        })
+                        .compose(payOrder -> {
+                            // Step 2: Atomic conditional coupon lock
+                            Future<Void> lockCouponFuture = Future.succeededFuture();
+                            if (coupon != null) {
+                                lockCouponFuture = repository.lockUserCoupon(
+                                                conn, scope.tenantId(), memberId, coupon.id(), payOrderNo)
+                                        .compose(rows -> rows > 0
+                                                ? Future.succeededFuture()
+                                                : Future.failedFuture(new MallException(
+                                                        MallErrorCode.COUPON_NOT_AVAILABLE, "couponNo",
+                                                        "Coupon is no longer available: " + coupon.couponNo())));
+                            }
+
+                            // Step 3: Reserve inventory (sku_id ASC inside InventoryService)
+                            List<ReserveInventoryLine> reserveLines = preview.groups().stream()
+                                    .flatMap(g -> g.lines().stream())
+                                    .map(l -> new ReserveInventoryLine(l.skuId(), l.quantity()))
+                                    .toList();
+                            Future<Void> reserveFuture = lockCouponFuture.compose(ignored ->
+                                    inventoryService.reserveWithConnection(conn, scope, new ReserveInventoryCommand(
+                                                    payOrderNo, "MALL_PAY_ORDER", payOrderNo, expiresAt, reserveLines))
+                                            .mapEmpty());
+
+                            // Step 4: Insert L2 mall_order -> L3 mall_order_item -> mall_order_promo_allocation
+                            Future<List<OrderDetail>> ordersFuture = reserveFuture.compose(ignored ->
+                                    insertOrdersAndItems(conn, scope.tenantId(), memberId, payOrder, preview,
+                                            coupon, receiverName, receiverMobile, receiverAddress, buyerRemark));
+
+                            return ordersFuture.compose(orderDetails -> {
+                                // Step 5: Ledger hold if LEDGER_BALANCE and payAmount > 0
+                                Future<PayOrder> holdFuture = Future.succeededFuture(payOrder);
+                                if (LEDGER_BALANCE_CHANNEL.equals(payChannel) && preview.payAmountCents() > 0L) {
+                                    holdFuture = ledgerPort.holdWithConnection(conn, scope,
+                                                    new LedgerHoldRequest(
+                                                            "HOLD:" + payOrderNo,
+                                                            memberId,
+                                                            preview.currency(),
+                                                            preview.payAmountCents(),
+                                                            expiresAt.plusSeconds(HOLD_EXPIRY_GRACE_SECONDS),
+                                                            "MALL_PAY_ORDER",
+                                                            payOrderNo,
+                                                            "Order hold for " + payOrderNo),
+                                                    resolvedAccounts)
+                                            .compose(holdId -> repository.updatePayOrderLedgerHold(
+                                                            conn, scope.tenantId(), payOrder.id(), holdId)
+                                                    .compose(v -> repository.findPayOrderById(
+                                                            conn, scope.tenantId(), payOrder.id())));
+                                }
+
+                                // Step 6: Delete checked-out cart items if fromCart
+                                Future<PayOrder> cartFuture = holdFuture;
+                                if (fromCart) {
+                                    List<Long> skuIds = reserveLines.stream().map(ReserveInventoryLine::skuId).toList();
+                                    cartFuture = cartFuture.compose(updatedPay ->
+                                            repository.deleteCartItems(conn, scope.tenantId(), memberId, skuIds)
+                                                    .map(updatedPay));
+                                }
+
+                                // Step 7: Publish delayed timeout-close outbox event if payAmount > 0
+                                return cartFuture.compose(updatedPay -> {
+                                    if (updatedPay.payAmountCents() <= 0L) {
+                                        return Future.succeededFuture(
+                                                new PlaceOrderResult(updatedPay, orderDetails, null, false));
+                                    }
+                                    String payloadJson = new JsonObject()
+                                            .put("tenantId", scope.tenantId())
+                                            .put("payOrderNo", payOrderNo)
+                                            .encode();
+                                    return outboxPort.publish(conn, TOPIC_ORDER_TIMEOUT_CLOSE,
+                                                    "ORDER_TIMEOUT:" + payOrderNo, payloadJson, expiresAt)
+                                            .map(ignoredOutbox -> new PlaceOrderResult(
+                                                    updatedPay, orderDetails, null, false));
+                                });
+                            });
+                        }))
+                .recover(cause -> {
+                    if (cause instanceof DuplicateIdemKeySignal) {
+                        // Fresh read-only query AFTER transaction rollback (Constraint 3: 遇1062必回滚后重查)
+                        return replayPlaceOrderAfterRollback(scope, memberId, idempotencyKey);
+                    }
+                    return Future.failedFuture(cause);
+                })
+                .compose(result -> completePlaceOrderPhaseC(scope, result));
+    }
+
+    private Future<List<OrderDetail>> insertOrdersAndItems(SqlConnection conn, String tenantId, long memberId,
+                                                           PayOrder payOrder, OrderPreviewResult preview,
+                                                           UserCoupon coupon, String receiverName,
+                                                           String receiverMobile, String receiverAddress,
+                                                           String buyerRemark) {
+        Future<List<OrderDetail>> chain = Future.succeededFuture(new ArrayList<>(preview.groups().size()));
+        for (OrderPreviewGroup group : preview.groups()) {
+            String orderNo = idGenerator.nextId("ORD");
+            chain = chain.compose(details -> repository.insertOrder(
+                            conn, tenantId, orderNo, payOrder.id(), payOrder.payOrderNo(), memberId,
+                            group.merchantId(), group.goodsAmountCents(), group.shippingAmountCents(),
+                            group.totalDiscountCents(), group.platformDiscountCents(),
+                            group.merchantDiscountCents(), group.payableAmountCents(),
+                            receiverName, receiverMobile, receiverAddress, buyerRemark)
+                    .compose(order -> insertGroupItems(conn, tenantId, order, group, coupon)
+                            .map(detail -> {
+                                details.add(detail);
+                                return details;
+                            })));
+        }
+        return chain;
+    }
+
+    private Future<OrderDetail> insertGroupItems(SqlConnection conn, String tenantId, MallOrder order,
+                                                 OrderPreviewGroup group, UserCoupon coupon) {
+        Future<OrderItemPair> chain = Future.succeededFuture(
+                new OrderItemPair(new ArrayList<>(group.lines().size()), new ArrayList<>()));
+        for (OrderPreviewLine line : group.lines()) {
+            chain = chain.compose(pair -> repository.insertOrderItem(
+                            conn, tenantId, order.id(), order.orderNo(), order.payOrderNo(),
+                            order.merchantId(), line.spuId(), line.skuId(), line.spuTitle(), line.skuName(),
+                            line.spec(), line.itemType(), line.warehouseCode(), line.unitPriceCents(),
+                            line.quantity(), line.lineSubtotalCents(), line.totalDiscountCents(),
+                            line.platformDiscountCents(), line.merchantDiscountCents(),
+                            line.payableAmountCents())
+                    .compose(item -> {
+                        pair.items().add(item);
+                        if (coupon == null || line.totalDiscountCents() <= 0L) {
+                            return Future.succeededFuture(pair);
+                        }
+                        return repository.insertPromoAllocation(
+                                        conn, tenantId, order.payOrderNo(), order.orderNo(), item.id(),
+                                        order.merchantId(), "COUPON", coupon.templateId(), coupon.couponNo(),
+                                        coupon.fundingParty(), coupon.platformShareBps(),
+                                        line.totalDiscountCents(), line.platformDiscountCents(),
+                                        line.merchantDiscountCents())
+                                .map(alloc -> {
+                                    pair.allocations().add(alloc);
+                                    return pair;
+                                });
+                    }));
+        }
+        return chain.map(pair -> new OrderDetail(order, pair.items(), pair.allocations()));
+    }
+
+    private Future<PlaceOrderResult> completePlaceOrderPhaseC(MallScope scope, PlaceOrderResult txResult) {
+        PayOrder payOrder = txResult.payOrder();
+        if (payOrder.payAmountCents() == 0L) {
+            if (payOrder.status() == PayOrderStatus.PAID) {
+                return Future.succeededFuture(txResult);
+            }
+            return completeZeroAmountPayOrder(scope, payOrder.payOrderNo())
+                    .compose(ignored -> loadPayOrderAndDetails(scope.tenantId(), payOrder.payOrderNo()))
+                    .map(loaded -> new PlaceOrderResult(
+                            loaded.payOrder(), loaded.details(), null, txResult.idempotentReplay()));
+        }
+        if (LEDGER_BALANCE_CHANNEL.equals(payOrder.payChannel()) || payOrder.status() != PayOrderStatus.UNPAID) {
+            return Future.succeededFuture(txResult);
+        }
+        PaymentGateway gateway = paymentGatewayRegistry.require(payOrder.payChannel());
+        return gateway.createPayment(scope, new CreatePaymentRequest(
+                        payOrder.payOrderNo(),
+                        payOrder.payAmountCents(),
+                        payOrder.currency(),
+                        "LedgerMall Order " + payOrder.payOrderNo(),
+                        payOrder.expiresAt()))
+                .map(initiation -> new PlaceOrderResult(
+                        payOrder, txResult.orders(), initiation, txResult.idempotentReplay()));
+    }
+
+    private Future<PlaceOrderResult> replayPlaceOrderAfterRollback(MallScope scope, long memberId,
+                                                                   String idempotencyKey) {
+        return repository.findPayOrderByIdempotencyKey(pool, scope.tenantId(), memberId, idempotencyKey)
+                .compose(existing -> {
+                    if (existing == null) {
+                        return Future.failedFuture(new MallException(
+                                MallErrorCode.CONFLICT, "idempotencyKey",
+                                "Idempotent replay conflict for key: " + idempotencyKey));
+                    }
+                    return loadPayOrderDetails(scope.tenantId(), existing)
+                            .map(details -> new PlaceOrderResult(existing, details, null, true));
+                });
+    }
+
+    private Future<Void> completeZeroAmountPayOrder(MallScope scope, String payOrderNo) {
+        return pool.withTransaction(conn -> repository.lockPayOrderByNo(conn, scope.tenantId(), payOrderNo)
+                .compose(payOrder -> {
+                    if (payOrder == null) {
+                        return Future.failedFuture(new MallException(
+                                MallErrorCode.PAY_ORDER_NOT_FOUND, "payOrderNo", "PayOrder not found: " + payOrderNo));
+                    }
+                    if (payOrder.status() == PayOrderStatus.PAID) {
+                        return Future.succeededFuture();
+                    }
+                    if (payOrder.status() == PayOrderStatus.CLOSED) {
+                        return Future.failedFuture(new MallException(
+                                MallErrorCode.PAY_ORDER_ALREADY_CLOSED, "payOrderNo",
+                                "PayOrder is already closed: " + payOrderNo));
+                    }
+                    return repository.lockOrdersByPayOrderNo(conn, scope.tenantId(), payOrderNo)
+                            .compose(ignoredOrders -> repository.markPayOrderPaid(conn, scope.tenantId(), payOrder.id(), null))
+                            .compose(ignored -> repository.markOrdersPaid(conn, scope.tenantId(), payOrderNo))
+                            .compose(ignored -> payOrder.couponNo() == null
+                                    ? Future.succeededFuture()
+                                    : repository.markCouponUsed(conn, scope.tenantId(), payOrderNo))
+                            .compose(ignored -> inventoryService.confirmWithConnection(
+                                    conn, scope, new ConfirmInventoryCommand(payOrderNo, payOrderNo)))
+                            .compose(ignored -> publishPaidOutbox(conn, scope.tenantId(), payOrder));
+                }));
+    }
+
+    // ---- Payment capture (callback & balance confirmation) ----
+
+    private Future<PaymentCallbackResult> capturePayment(MallScope scope, String payOrderNo, String channelCode,
+                                                         String gatewayTradeNo, long paidAmountCents,
+                                                         Long expectedMemberId) {
+        // Phase A (outside transaction): load orders, validate state/amount, plan settlements, ensure accounts.
+        return loadPayOrderAndOrders(scope.tenantId(), payOrderNo).compose(loaded -> {
+            PayOrder payOrder = loaded.payOrder();
+            if (expectedMemberId != null && payOrder.memberId() != expectedMemberId) {
+                return Future.failedFuture(new MallException(
+                        MallErrorCode.PAY_ORDER_NOT_FOUND, "payOrderNo", "PayOrder not found: " + payOrderNo));
+            }
+            if (payOrder.status() == PayOrderStatus.PAID) {
+                if (gatewayTradeNo != null && payOrder.gatewayTradeNo() != null
+                        && !gatewayTradeNo.equals(payOrder.gatewayTradeNo())) {
+                    return Future.failedFuture(new MallException(
+                            MallErrorCode.ORDER_STATE_CONFLICT, "gatewayTradeNo",
+                            "PayOrder already paid with a different gatewayTradeNo"));
+                }
+                return Future.succeededFuture(new PaymentCallbackResult(payOrder, loaded.orders(), true));
+            }
+            if (payOrder.status() == PayOrderStatus.CLOSED) {
+                return Future.failedFuture(new MallException(
+                        MallErrorCode.PAY_ORDER_ALREADY_CLOSED, "payOrderNo",
+                        "PayOrder is already closed: " + payOrderNo));
+            }
+            if (!channelCode.equals(payOrder.payChannel())) {
+                return Future.failedFuture(new MallException(
+                        MallErrorCode.ORDER_STATE_CONFLICT, "payChannel",
+                        "PayOrder channel mismatch: expected " + payOrder.payChannel() + ", got " + channelCode));
+            }
+            if (paidAmountCents != payOrder.payAmountCents()) {
+                return Future.failedFuture(new MallException(
+                        MallErrorCode.PAYMENT_AMOUNT_MISMATCH, "paidAmountCents",
+                        "Paid amount (" + paidAmountCents + ") does not match pay order amount ("
+                                + payOrder.payAmountCents() + ")"));
+            }
+
+            return planCaptureSettlements(scope, loaded.orders()).compose(plansByOrderNo -> {
+                List<AccountSpec> specs = collectAccountSpecs(
+                        List.copyOf(plansByOrderNo.values()), payOrder.currency(),
+                        payOrder.ledgerHoldId() != null ? payOrder.memberId() : null);
+                Future<Map<String, String>> accountsFuture = specs.isEmpty()
+                        ? Future.succeededFuture(Map.of())
+                        : ledgerPort.ensureAccounts(scope, specs);
+                return accountsFuture.compose(resolvedAccounts -> executeCaptureTx(
+                        scope, payOrderNo, gatewayTradeNo, paidAmountCents, plansByOrderNo, resolvedAccounts));
+            });
+        });
+    }
+
+    private Future<Map<String, SettlementPlan>> planCaptureSettlements(MallScope scope, List<MallOrder> orders) {
+        Future<Map<String, SettlementPlan>> chain = Future.succeededFuture(new LinkedHashMap<>());
+        for (MallOrder order : orders) {
+            if (order.payableAmountCents() <= 0L) {
+                continue;
+            }
+            chain = chain.compose(map -> settlementStrategy.planSettlement(scope, new SettlementRequest(
+                            SettlementEventType.PAY_CAPTURED,
+                            order.orderNo(),
+                            order.merchantId(),
+                            order.payableAmountCents(),
+                            order.platformDiscountCents(),
+                            order.merchantDiscountCents(),
+                            null))
+                    .map(plan -> {
+                        map.put(order.orderNo(), plan);
+                        return map;
+                    }));
+        }
+        return chain;
+    }
+
+    private Future<PaymentCallbackResult> executeCaptureTx(MallScope scope, String payOrderNo, String gatewayTradeNo,
+                                                           long paidAmountCents,
+                                                           Map<String, SettlementPlan> plansByOrderNo,
+                                                           Map<String, String> resolvedAccounts) {
+        return pool.withTransaction(conn ->
+                // Global lock order 1: mall_pay_order FOR UPDATE
+                repository.lockPayOrderByNo(conn, scope.tenantId(), payOrderNo).compose(payOrder -> {
+                    if (payOrder == null) {
+                        return Future.failedFuture(new MallException(
+                                MallErrorCode.PAY_ORDER_NOT_FOUND, "payOrderNo", "PayOrder not found: " + payOrderNo));
+                    }
+                    if (payOrder.status() == PayOrderStatus.PAID) {
+                        if (gatewayTradeNo != null && payOrder.gatewayTradeNo() != null
+                                && !gatewayTradeNo.equals(payOrder.gatewayTradeNo())) {
+                            return Future.failedFuture(new MallException(
+                                    MallErrorCode.ORDER_STATE_CONFLICT, "gatewayTradeNo",
+                                    "PayOrder already paid with a different gatewayTradeNo"));
+                        }
+                        return repository.findOrdersByPayOrderNo(conn, scope.tenantId(), payOrderNo)
+                                .map(orders -> new PaymentCallbackResult(payOrder, orders, true));
+                    }
+                    if (payOrder.status() == PayOrderStatus.CLOSED) {
+                        return Future.failedFuture(new MallException(
+                                MallErrorCode.PAY_ORDER_ALREADY_CLOSED, "payOrderNo",
+                                "PayOrder is already closed: " + payOrderNo));
+                    }
+                    if (paidAmountCents != payOrder.payAmountCents()) {
+                        return Future.failedFuture(new MallException(
+                                MallErrorCode.PAYMENT_AMOUNT_MISMATCH, "paidAmountCents",
+                                "Paid amount does not match pay order amount"));
+                    }
+
+                    // Global lock order 2: mall_order ORDER BY id ASC FOR UPDATE
+                    return repository.lockOrdersByPayOrderNo(conn, scope.tenantId(), payOrderNo).compose(orders ->
+                            // Update pay order & sub-orders
+                            repository.markPayOrderPaid(conn, scope.tenantId(), payOrder.id(), gatewayTradeNo)
+                                    .recover(cause -> {
+                                        if (duplicateConstraint(cause, "uk_mall_pay_order_gw_trade")) {
+                                            return Future.failedFuture(new MallException(
+                                                    MallErrorCode.CONFLICT, "gatewayTradeNo",
+                                                    "Duplicate gatewayTradeNo: " + gatewayTradeNo));
+                                        }
+                                        return Future.failedFuture(cause);
+                                    })
+                                    .compose(ignored -> repository.markOrdersPaid(conn, scope.tenantId(), payOrderNo))
+                                    // Global lock order 3: InventoryService.confirmWithConnection
+                                    .compose(ignored -> inventoryService.confirmWithConnection(
+                                            conn, scope, new ConfirmInventoryCommand(payOrderNo, payOrderNo)))
+                                    // Global lock order 4: mall_user_coupon LOCKED -> USED
+                                    .compose(ignored -> payOrder.couponNo() == null
+                                            ? Future.succeededFuture()
+                                            : repository.markCouponUsed(conn, scope.tenantId(), payOrderNo))
+                                    // Global lock order 5: MallLedgerPort.postSettlementWithConnection
+                                    .compose(ignored -> postCaptureSettlements(
+                                            conn, scope, payOrder, orders, plansByOrderNo, resolvedAccounts))
+                                    // Global lock order 6: MallOutboxPort
+                                    .compose(ignored -> publishPaidOutbox(conn, scope.tenantId(), payOrder))
+                                    .compose(ignored -> repository.findPayOrderById(conn, scope.tenantId(), payOrder.id())
+                                            .compose(updatedPay -> repository.findOrdersByPayOrderNo(
+                                                            conn, scope.tenantId(), payOrderNo)
+                                                    .map(updatedOrders -> new PaymentCallbackResult(
+                                                            updatedPay, updatedOrders, false)))));
+                }));
+    }
+
+    private Future<Void> postCaptureSettlements(SqlConnection conn, MallScope scope, PayOrder payOrder,
+                                                List<MallOrder> orders, Map<String, SettlementPlan> plansByOrderNo,
+                                                Map<String, String> resolvedAccounts) {
+        Future<Long> chain = Future.succeededFuture(null);
+        boolean holdPending = payOrder.ledgerHoldId() != null;
+        for (MallOrder order : orders) {
+            SettlementPlan plan = plansByOrderNo.get(order.orderNo());
+            if (plan == null) {
+                continue;
+            }
+            String captureHoldId = holdPending ? payOrder.ledgerHoldId() : null;
+            holdPending = false;
+            chain = chain.compose(firstTxId -> ledgerPort.postSettlementWithConnection(
+                            conn, scope, plan, resolvedAccounts, captureHoldId)
+                    .compose(txId -> repository.updateOrderPayLedgerTx(conn, scope.tenantId(), order.id(), txId)
+                            .map(ignored -> firstTxId == null ? txId : firstTxId)));
+        }
+        return chain.compose(firstTxId -> firstTxId == null
+                ? Future.succeededFuture()
+                : repository.updatePayOrderLedgerTx(conn, scope.tenantId(), payOrder.id(), firstTxId));
+    }
+
+    private Future<Void> publishPaidOutbox(SqlConnection conn, String tenantId, PayOrder payOrder) {
+        String payloadJson = new JsonObject()
+                .put("tenantId", tenantId)
+                .put("payOrderNo", payOrder.payOrderNo())
+                .put("payChannel", payOrder.payChannel())
+                .put("payAmountCents", payOrder.payAmountCents())
+                .encode();
+        return outboxPort.publish(conn, TOPIC_ORDER_PAID, "ORDER_PAID:" + payOrder.payOrderNo(),
+                payloadJson, Instant.now()).mapEmpty();
+    }
+
+    // ---- Cancellation & timeout close (shared global lock order) ----
+
+    private Future<TimeoutCloseResult> closePayOrderInternal(MallScope scope, Long memberId, String payOrderNo,
+                                                             String closeReason, boolean timeoutMode) {
+        return pool.withTransaction(conn ->
+                // Global lock order 1: mall_pay_order FOR UPDATE
+                repository.lockPayOrderByNo(conn, scope.tenantId(), payOrderNo).compose(payOrder -> {
+                    if (payOrder == null || (memberId != null && payOrder.memberId() != memberId)) {
+                        return Future.failedFuture(new MallException(
+                                MallErrorCode.PAY_ORDER_NOT_FOUND, "payOrderNo", "PayOrder not found: " + payOrderNo));
+                    }
+                    if (payOrder.status() == PayOrderStatus.CLOSED) {
+                        return Future.succeededFuture(new TimeoutCloseResult(payOrderNo, false, PayOrderStatus.CLOSED));
+                    }
+                    if (payOrder.status() == PayOrderStatus.PAID) {
+                        if (timeoutMode) {
+                            return Future.succeededFuture(new TimeoutCloseResult(payOrderNo, false, PayOrderStatus.PAID));
+                        }
+                        return Future.failedFuture(new MallException(
+                                MallErrorCode.ORDER_STATE_CONFLICT, "status",
+                                "Cannot cancel already paid order: " + payOrderNo));
+                    }
+
+                    // Global lock order 2: mall_order ORDER BY id ASC FOR UPDATE
+                    return repository.lockOrdersByPayOrderNo(conn, scope.tenantId(), payOrderNo)
+                            .compose(ignoredOrders -> repository.markPayOrderClosed(
+                                    conn, scope.tenantId(), payOrder.id(), closeReason))
+                            .compose(ignored -> repository.markOrdersClosed(
+                                    conn, scope.tenantId(), payOrderNo, closeReason))
+                            // Global lock order 3: InventoryService.releaseWithConnection
+                            .compose(ignored -> inventoryService.releaseWithConnection(
+                                    conn, scope, new ReleaseInventoryCommand(payOrderNo, payOrderNo, closeReason)))
+                            // Global lock order 4: mall_user_coupon LOCKED -> AVAILABLE/EXPIRED
+                            .compose(ignored -> payOrder.couponNo() == null
+                                    ? Future.succeededFuture()
+                                    : repository.releaseLockedCoupon(conn, scope.tenantId(), payOrderNo))
+                            // Global lock order 5: MallLedgerPort.releaseHoldWithConnection
+                            .compose(ignored -> payOrder.ledgerHoldId() == null
+                                    ? Future.succeededFuture()
+                                    : ledgerPort.releaseHoldWithConnection(
+                                            conn, scope, payOrder.ledgerHoldId(),
+                                            "RELEASE_HOLD:" + payOrderNo, closeReason))
+                            // Global lock order 6: MallOutboxPort
+                            .compose(ignored -> {
+                                String payloadJson = new JsonObject()
+                                        .put("tenantId", scope.tenantId())
+                                        .put("payOrderNo", payOrderNo)
+                                        .put("closeReason", closeReason)
+                                        .encode();
+                                return outboxPort.publish(conn, TOPIC_ORDER_CLOSED,
+                                        "ORDER_CLOSED:" + payOrderNo, payloadJson, Instant.now());
+                            })
+                            .map(ignored -> new TimeoutCloseResult(payOrderNo, true, PayOrderStatus.CLOSED));
+                }));
+    }
+
+    // ---- Complete order (Phase B) ----
+
+    private Future<OrderDetail> executeCompleteOrderTx(MallScope scope, long memberId, String orderNo,
+                                                       PreparedSettlement prep) {
+        return pool.withTransaction(conn -> repository.lockOrderByNo(conn, scope.tenantId(), orderNo).compose(order -> {
+            if (order == null || order.memberId() != memberId) {
+                return Future.failedFuture(new MallException(
+                        MallErrorCode.ORDER_NOT_FOUND, "orderNo", "Order not found: " + orderNo));
+            }
+            if (order.status() == OrderStatus.COMPLETED) {
+                return loadOrderDetail(conn, scope.tenantId(), order);
+            }
+            if (order.status() != OrderStatus.PAID && order.status() != OrderStatus.SHIPPED) {
+                return Future.failedFuture(new MallException(
+                        MallErrorCode.ORDER_STATE_CONFLICT, "status",
+                        "Order cannot be completed in status " + order.status()));
+            }
+            Future<Long> ledgerFuture = prep.plan() == null
+                    ? Future.succeededFuture(null)
+                    : ledgerPort.postSettlementWithConnection(
+                            conn, scope, prep.plan(), prep.resolvedAccounts(), null);
+            return ledgerFuture.compose(txId -> repository.markOrderCompleted(conn, scope.tenantId(), order.id(), txId))
+                    .compose(ignored -> {
+                        String payloadJson = new JsonObject()
+                                .put("tenantId", scope.tenantId())
+                                .put("orderNo", order.orderNo())
+                                .put("merchantId", order.merchantId())
+                                .encode();
+                        return outboxPort.publish(conn, TOPIC_ORDER_COMPLETED,
+                                "ORDER_COMPLETED:" + order.orderNo(), payloadJson, Instant.now());
+                    })
+                    .compose(ignored -> repository.findOrderById(conn, scope.tenantId(), order.id()))
+                    .compose(updated -> loadOrderDetail(conn, scope.tenantId(), updated));
+        }));
+    }
+
+    // ---- Shared loaders & helpers ----
+
+    private Future<PayOrderAndOrders> loadPayOrderAndOrders(String tenantId, String payOrderNo) {
+        return repository.findPayOrderByNo(pool, tenantId, payOrderNo).compose(payOrder -> {
+            if (payOrder == null) {
+                return Future.failedFuture(new MallException(
+                        MallErrorCode.PAY_ORDER_NOT_FOUND, "payOrderNo", "PayOrder not found: " + payOrderNo));
+            }
+            return repository.findOrdersByPayOrderNo(pool, tenantId, payOrderNo)
+                    .map(orders -> new PayOrderAndOrders(payOrder, orders));
+        });
+    }
+
+    private Future<PayOrderAndDetails> loadPayOrderAndDetails(String tenantId, String payOrderNo) {
+        return repository.findPayOrderByNo(pool, tenantId, payOrderNo).compose(payOrder -> {
+            if (payOrder == null) {
+                return Future.failedFuture(new MallException(
+                        MallErrorCode.PAY_ORDER_NOT_FOUND, "payOrderNo", "PayOrder not found: " + payOrderNo));
+            }
+            return loadPayOrderDetails(tenantId, payOrder)
+                    .map(details -> new PayOrderAndDetails(payOrder, details));
+        });
+    }
+
+    private Future<List<OrderDetail>> loadPayOrderDetails(String tenantId, PayOrder payOrder) {
+        return repository.findOrdersByPayOrderNo(pool, tenantId, payOrder.payOrderNo()).compose(orders -> {
+            if (orders.isEmpty()) {
+                return Future.succeededFuture(List.of());
+            }
+            List<Long> orderIds = orders.stream().map(MallOrder::id).toList();
+            return Future.all(
+                            repository.findItemsByOrderIds(pool, tenantId, orderIds),
+                            repository.findPromosByPayOrderNo(pool, tenantId, payOrder.payOrderNo()))
+                    .map(all -> {
+                        Map<Long, List<OrderItem>> itemsByOrder = all.resultAt(0);
+                        Map<String, List<OrderPromoAllocation>> promosByOrderNo = all.resultAt(1);
+                        var details = new ArrayList<OrderDetail>(orders.size());
+                        for (MallOrder order : orders) {
+                            details.add(new OrderDetail(
+                                    order,
+                                    itemsByOrder.getOrDefault(order.id(), List.of()),
+                                    promosByOrderNo.getOrDefault(order.orderNo(), List.of())));
+                        }
+                        return details;
+                    });
+        });
+    }
+
+    private Future<OrderDetail> loadOrderDetail(String tenantId, MallOrder order) {
+        return loadOrderDetail(pool, tenantId, order);
+    }
+
+    private Future<OrderDetail> loadOrderDetail(io.vertx.sqlclient.SqlClient client, String tenantId, MallOrder order) {
+        return Future.all(
+                        repository.findItemsByOrderId(client, tenantId, order.id()),
+                        repository.findPromosByOrderNo(client, tenantId, order.orderNo()))
+                .map(all -> new OrderDetail(order, all.resultAt(0), all.resultAt(1)));
+    }
+
+    private static List<AccountSpec> collectAccountSpecs(List<SettlementPlan> plans, String currency,
+                                                         Long buyerMemberIdForHold) {
+        var unique = new LinkedHashMap<String, AccountSpec>();
+        if (buyerMemberIdForHold != null) {
+            var buyerSpec = new AccountSpec("BUYER_BALANCE", buyerMemberIdForHold, currency);
+            unique.put(buyerSpec.key(), buyerSpec);
+        }
+        for (SettlementPlan plan : plans) {
+            for (SettlementLeg leg : plan.legs()) {
+                var spec = new AccountSpec(leg.accountRole(), leg.merchantId(), currency);
+                unique.putIfAbsent(spec.key(), spec);
+            }
+        }
+        return List.copyOf(unique.values());
+    }
+
+    private static List<OrderLineInput> validateAndSortInputs(List<OrderLineInput> inputs) {
+        var seen = new HashSet<Long>();
+        var list = new ArrayList<OrderLineInput>(inputs.size());
+        for (OrderLineInput input : inputs) {
+            require(input != null, "items", "Order item must not be null");
+            require(input.skuId() > 0, "skuId", "skuId must be positive");
+            require(input.quantity() > 0, "quantity", "quantity must be positive");
+            require(seen.add(input.skuId()), "skuId", "Duplicate skuId in checkout items: " + input.skuId());
+            list.add(input);
+        }
+        list.sort(Comparator.comparingLong(OrderLineInput::skuId));
+        return list;
+    }
+
+    private static String normalizePayChannel(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return DEFAULT_PAY_CHANNEL;
+        }
+        String trimmed = raw.strip();
+        require(trimmed.length() <= 32, "payChannel", "payChannel exceeds 32 characters");
+        return trimmed;
+    }
+
+    private static String normalizeOptional(String value, String field, int maxLength) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.strip();
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+        require(trimmed.codePointCount(0, trimmed.length()) <= maxLength,
+                field, field + " exceeds " + maxLength + " characters");
+        return trimmed;
+    }
+
+    private record CheckoutPlan(OrderPreviewResult preview, UserCoupon coupon) {}
+
+    private record OrderItemPair(List<OrderItem> items, List<OrderPromoAllocation> allocations) {}
+
+    private record PreparedSettlement(SettlementPlan plan, Map<String, String> resolvedAccounts) {}
+
+    private record PayOrderAndOrders(PayOrder payOrder, List<MallOrder> orders) {}
+
+    private record PayOrderAndDetails(PayOrder payOrder, List<OrderDetail> details) {}
+
+    private static final class DuplicateIdemKeySignal extends RuntimeException {
+        DuplicateIdemKeySignal() {
+            super(null, null, false, false);
+        }
+    }
+
+    private static final class EarlyIdemReplaySignal extends RuntimeException {
+        private final PayOrder payOrder;
+
+        EarlyIdemReplaySignal(PayOrder payOrder) {
+            super(null, null, false, false);
+            this.payOrder = payOrder;
+        }
+
+        PayOrder payOrder() {
+            return payOrder;
+        }
+    }
+}

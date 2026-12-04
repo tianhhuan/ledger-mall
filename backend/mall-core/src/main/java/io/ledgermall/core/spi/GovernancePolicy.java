@@ -26,9 +26,11 @@ public interface GovernancePolicy {
     enum MerchantOperationType {
         CREATE_PRODUCT,
         UPDATE_PRODUCT,
+        PUBLISH_PRODUCT,
         SUBMIT_SETTLEMENT,
         HANDLE_AFTER_SALE,
-        MANAGE_PROMO
+        MANAGE_PROMO,
+        ACCEPT_ORDER
     }
 
     record ProductPublishContext(long merchantId, String categoryCode, String itemType, long priceCents) {

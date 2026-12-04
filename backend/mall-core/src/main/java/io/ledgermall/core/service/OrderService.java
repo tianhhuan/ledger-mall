@@ -1,0 +1,72 @@
+package io.ledgermall.core.service;
+
+import io.adminplatform.infra.BizIdGenerator;
+import io.ledgermall.core.command.ListOrdersQuery;
+import io.ledgermall.core.command.PlaceOrderCommand;
+import io.ledgermall.core.command.PreviewOrderCommand;
+import io.ledgermall.core.internal.DefaultOrderService;
+import io.ledgermall.core.model.MallOrder;
+import io.ledgermall.core.model.MallScope;
+import io.ledgermall.core.model.OrderDetail;
+import io.ledgermall.core.model.OrderPreviewResult;
+import io.ledgermall.core.model.PageResult;
+import io.ledgermall.core.model.PayOrder;
+import io.ledgermall.core.model.PaymentCallbackResult;
+import io.ledgermall.core.model.PlaceOrderResult;
+import io.ledgermall.core.model.TimeoutCloseResult;
+import io.ledgermall.core.spi.GovernancePolicy;
+import io.ledgermall.core.spi.MallLedgerPort;
+import io.ledgermall.core.spi.MallOutboxPort;
+import io.ledgermall.core.spi.MerchantScopePolicy;
+import io.ledgermall.core.spi.OrderSplitStrategy;
+import io.ledgermall.core.spi.PaymentGateway;
+import io.ledgermall.core.spi.PaymentGatewayRegistry;
+import io.ledgermall.core.spi.PromoAllocationStrategy;
+import io.ledgermall.core.spi.SettlementStrategy;
+import io.vertx.core.Future;
+import io.vertx.sqlclient.Pool;
+
+/**
+ * Three-tier order orchestration, payment capture, cancellation/timeout close, and settlement service contract.
+ */
+public interface OrderService {
+    Future<OrderPreviewResult> previewOrder(MallScope scope, long memberId, PreviewOrderCommand command);
+
+    Future<PlaceOrderResult> placeOrder(MallScope scope, long memberId, PlaceOrderCommand command);
+
+    Future<PaymentCallbackResult> handlePaymentCallback(MallScope scope, String channel,
+                                                        PaymentGateway.RawPaymentCallback rawCallback);
+
+    Future<PaymentCallbackResult> confirmBalancePayment(MallScope scope, long memberId, String payOrderNo);
+
+    Future<PayOrder> cancelPayOrder(MallScope scope, long memberId, String payOrderNo);
+
+    Future<TimeoutCloseResult> timeoutClosePayOrder(MallScope scope, String payOrderNo);
+
+    Future<OrderDetail> completeOrder(MallScope scope, long memberId, String orderNo);
+
+    Future<PageResult<MallOrder>> listMemberOrders(MallScope scope, long memberId, ListOrdersQuery query);
+
+    Future<OrderDetail> getMemberOrder(MallScope scope, long memberId, String orderNo);
+
+    Future<PageResult<MallOrder>> listAdminOrders(MallScope scope, ListOrdersQuery query);
+
+    Future<OrderDetail> getAdminOrder(MallScope scope, String orderNo);
+
+    static OrderService create(Pool pool,
+                               InventoryService inventoryService,
+                               MerchantScopePolicy scopePolicy,
+                               GovernancePolicy governancePolicy,
+                               OrderSplitStrategy orderSplitStrategy,
+                               PromoAllocationStrategy promoAllocationStrategy,
+                               SettlementStrategy settlementStrategy,
+                               PaymentGatewayRegistry paymentGatewayRegistry,
+                               MallLedgerPort ledgerPort,
+                               MallOutboxPort outboxPort,
+                               BizIdGenerator idGenerator) {
+        return new DefaultOrderService(
+                pool, inventoryService, scopePolicy, governancePolicy,
+                orderSplitStrategy, promoAllocationStrategy, settlementStrategy,
+                paymentGatewayRegistry, ledgerPort, outboxPort, idGenerator);
+    }
+}

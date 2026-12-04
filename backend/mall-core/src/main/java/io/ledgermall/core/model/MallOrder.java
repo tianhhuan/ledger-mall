@@ -1,0 +1,28 @@
+package io.ledgermall.core.model;
+
+import java.time.Instant;
+import java.util.Objects;
+
+/**
+ * L2 merchant-level fulfillment order.
+ */
+public record MallOrder(long id, String tenantId, String orderNo, long payOrderId, String payOrderNo,
+                        long memberId, long merchantId, long goodsAmountCents, long shippingAmountCents,
+                        long totalDiscountCents, long platformDiscountCents, long merchantDiscountCents,
+                        long payableAmountCents, long refundedAmountCents, OrderStatus status,
+                        String receiverName, String receiverMobile, String receiverAddress,
+                        String buyerRemark, Long payLedgerTxId, Long settlementLedgerTxId,
+                        Instant paidAt, Instant completedAt, Instant closedAt, String closeReason,
+                        long version, Instant createdAt, Instant updatedAt) {
+    public MallOrder {
+        Objects.requireNonNull(tenantId, "tenantId");
+        Objects.requireNonNull(orderNo, "orderNo");
+        Objects.requireNonNull(payOrderNo, "payOrderNo");
+        Objects.requireNonNull(status, "status");
+        Objects.requireNonNull(receiverName, "receiverName");
+        Objects.requireNonNull(receiverMobile, "receiverMobile");
+        Objects.requireNonNull(receiverAddress, "receiverAddress");
+        Objects.requireNonNull(createdAt, "createdAt");
+        Objects.requireNonNull(updatedAt, "updatedAt");
+    }
+}

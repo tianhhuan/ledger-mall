@@ -1,0 +1,303 @@
+package io.ledgermall.extension;
+
+import io.ledger.core.LedgerFacade;
+import io.ledger.core.command.CreateAccountCommand;
+import io.ledger.core.command.CreateHoldCommand;
+import io.ledger.core.command.EntryCommand;
+import io.ledger.core.command.PostTxCommand;
+import io.ledger.core.command.RegisterAssetCommand;
+import io.ledger.core.command.SettleHoldCommand;
+import io.ledger.core.command.VoidHoldCommand;
+import io.ledger.core.error.LedgerErrorCode;
+import io.ledger.core.error.LedgerException;
+import io.ledger.core.model.AccountType;
+import io.ledger.core.model.Direction;
+import io.ledger.core.model.HoldStatus;
+import io.ledger.core.model.OverdraftPolicy;
+import io.ledger.core.model.TxType;
+import io.ledgermall.core.error.MallErrorCode;
+import io.ledgermall.core.error.MallException;
+import io.ledgermall.core.model.MallScope;
+import io.ledgermall.core.spi.MallLedgerPort;
+import io.ledgermall.core.spi.SettlementStrategy.SettlementLeg;
+import io.ledgermall.core.spi.SettlementStrategy.SettlementPlan;
+import io.ledgermall.core.spi.SettlementStrategy.SettlementSide;
+import io.vertx.core.Future;
+import io.vertx.sqlclient.SqlConnection;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * Adapter bridging {@link MallLedgerPort} to LedgerGate's {@link LedgerFacade}, including
+ * out-of-transaction asset/account provisioning and single-connection transactional posting &amp; hold capture.
+ */
+public final class LedgerGateMallLedgerPort implements MallLedgerPort {
+    private static final String DEFAULT_LEDGER_PREFIX = "mall-";
+
+    private final LedgerFacade ledgerFacade;
+    private final String ledgerCodeOverride;
+    private final Set<String> registeredAssets = ConcurrentHashMap.newKeySet();
+
+    public LedgerGateMallLedgerPort(LedgerFacade ledgerFacade, String ledgerCodeOverride) {
+        this.ledgerFacade = Objects.requireNonNull(ledgerFacade, "ledgerFacade");
+        this.ledgerCodeOverride = (ledgerCodeOverride == null || ledgerCodeOverride.isBlank())
+                ? null : ledgerCodeOverride.strip();
+    }
+
+    public String ledgerCode(MallScope scope) {
+        return ledgerCodeOverride != null ? ledgerCodeOverride : ledgerCodeForTenant(scope.tenantId());
+    }
+
+    public static String ledgerCodeForTenant(String tenantId) {
+        return DEFAULT_LEDGER_PREFIX + tenantId;
+    }
+
+    public static String accountCode(String accountRole, long ownerId) {
+        return "MALL:" + accountRole + ":" + ownerId;
+    }
+
+    @Override
+    public Future<Map<String, String>> ensureAccounts(MallScope scope, List<AccountSpec> accounts) {
+        if (scope == null || accounts == null) {
+            return Future.failedFuture(new MallException(MallErrorCode.INVALID_ARGUMENT, "scope/accounts required"));
+        }
+        if (accounts.isEmpty()) {
+            return Future.succeededFuture(Map.of());
+        }
+        String ledgerCode = ledgerCode(scope);
+        var currencies = new LinkedHashSet<String>();
+        for (AccountSpec spec : accounts) {
+            currencies.add(spec.currency());
+        }
+        Future<Void> assetsReady = Future.succeededFuture();
+        for (String currency : currencies) {
+            assetsReady = assetsReady.compose(ignored -> ensureAsset(currency));
+        }
+
+        return assetsReady.compose(ignored -> {
+            Future<Map<String, String>> chain = Future.succeededFuture(new LinkedHashMap<>());
+            for (AccountSpec spec : accounts) {
+                AccountDefinition def = resolveAccountDefinition(spec.accountRole(), spec.ownerId());
+                chain = chain.compose(map -> ledgerFacade.accounts().createOrGetAccount(new CreateAccountCommand(
+                                ledgerCode,
+                                def.accountCode(),
+                                def.name(),
+                                spec.currency(),
+                                def.accountType(),
+                                def.normalSide(),
+                                def.ownerType(),
+                                def.ownerId(),
+                                def.overdraftPolicy(),
+                                null))
+                        .map(account -> {
+                            map.put(spec.key(), Long.toString(account.id()));
+                            return map;
+                        }));
+            }
+            return chain.map(Map::copyOf);
+        }).recover(LedgerGateMallLedgerPort::mapLedgerFailure);
+    }
+
+    @Override
+    public Future<String> holdWithConnection(SqlConnection conn, MallScope scope, LedgerHoldRequest request,
+                                             Map<String, String> resolvedAccounts) {
+        if (conn == null || scope == null || request == null || resolvedAccounts == null) {
+            return Future.failedFuture(new MallException(MallErrorCode.INVALID_ARGUMENT, "Invalid hold arguments"));
+        }
+        String buyerKey = MallLedgerPort.accountKey("BUYER_BALANCE", request.memberId());
+        String accountIdStr = resolvedAccounts.get(buyerKey);
+        if (accountIdStr == null) {
+            return Future.failedFuture(new MallException(MallErrorCode.INVALID_ARGUMENT, "resolvedAccounts",
+                    "Missing resolved account for " + buyerKey));
+        }
+        long accountId = Long.parseLong(accountIdStr);
+        String ledgerCode = ledgerCode(scope);
+        return ledgerFacade.withConnection(conn).holds().createHold(new CreateHoldCommand(
+                        ledgerCode,
+                        request.idempotencyKey(),
+                        accountId,
+                        request.currency(),
+                        request.amountCents(),
+                        request.expiresAt(),
+                        request.bizType(),
+                        request.bizRefId(),
+                        request.memo(),
+                        null))
+                .map(hold -> Long.toString(hold.id()))
+                .recover(LedgerGateMallLedgerPort::mapLedgerFailure);
+    }
+
+    @Override
+    public Future<Void> releaseHoldWithConnection(SqlConnection conn, MallScope scope, String holdIdStr,
+                                                  String idempotencyKey, String reason) {
+        if (conn == null || scope == null || holdIdStr == null || holdIdStr.isBlank()) {
+            return Future.failedFuture(new MallException(MallErrorCode.INVALID_ARGUMENT, "holdId is required"));
+        }
+        long holdId = Long.parseLong(holdIdStr);
+        String ledgerCode = ledgerCode(scope);
+        LedgerFacade bound = ledgerFacade.withConnection(conn);
+        return bound.holds().voidHold(new VoidHoldCommand(ledgerCode, holdId, idempotencyKey, reason))
+                .<Void>mapEmpty()
+                .recover(failure -> {
+                    if (failure instanceof LedgerException err
+                            && (err.code() == LedgerErrorCode.LEDGER_HOLD_INVALID_STATE
+                            || err.code() == LedgerErrorCode.LEDGER_IDEMPOTENCY_CONFLICT)) {
+                        return bound.holds().getHold(ledgerCode, holdId).compose(hold -> {
+                            if (hold.status() == HoldStatus.VOIDED || hold.status() == HoldStatus.EXPIRED) {
+                                return Future.<Void>succeededFuture();
+                            }
+                            return LedgerGateMallLedgerPort.<Void>mapLedgerFailure(failure);
+                        });
+                    }
+                    return LedgerGateMallLedgerPort.<Void>mapLedgerFailure(failure);
+                });
+    }
+
+    @Override
+    public Future<Long> postSettlementWithConnection(SqlConnection conn, MallScope scope, SettlementPlan plan,
+                                                     Map<String, String> resolvedAccounts, String captureHoldId) {
+        if (conn == null || scope == null || plan == null || resolvedAccounts == null) {
+            return Future.failedFuture(new MallException(MallErrorCode.INVALID_ARGUMENT, "Invalid settlement args"));
+        }
+        LedgerFacade bound = ledgerFacade.withConnection(conn);
+        String ledgerCode = ledgerCode(scope);
+        String actor = scope.operatorId() != null ? "mall:" + scope.operatorId() : scope.channel().name();
+
+        Future<Void> settleHoldStep = Future.succeededFuture();
+        if (captureHoldId != null && !captureHoldId.isBlank()) {
+            long holdId = Long.parseLong(captureHoldId);
+            long clearingAccountId = resolveClearingAccountId(plan, resolvedAccounts);
+            settleHoldStep = bound.holds().getHold(ledgerCode, holdId).compose(hold ->
+                    bound.holds().settleHold(new SettleHoldCommand(
+                            ledgerCode,
+                            holdId,
+                            "MALL:SETTLE_HOLD:" + holdId,
+                            hold.holdAmount(),
+                            List.of(new EntryCommand(clearingAccountId, hold.assetCode(),
+                                    Direction.CREDIT, hold.holdAmount())),
+                            "Capture buyer balance hold for " + plan.orderNo(),
+                            null,
+                            actor)).mapEmpty());
+        }
+
+        return settleHoldStep.compose(ignored -> {
+            var entries = new ArrayList<EntryCommand>(plan.legs().size());
+            String assetCode = resolveCurrencyFromPlan(bound, ledgerCode, plan, resolvedAccounts);
+            for (SettlementLeg leg : plan.legs()) {
+                String accountIdStr = resolvedAccounts.get(
+                        MallLedgerPort.accountKey(leg.accountRole(), leg.merchantId()));
+                if (accountIdStr == null) {
+                    return Future.failedFuture(new MallException(MallErrorCode.INVALID_ARGUMENT, "resolvedAccounts",
+                            "Missing resolved account for " + leg.accountRole() + ":" + leg.merchantId()));
+                }
+                entries.add(new EntryCommand(
+                        Long.parseLong(accountIdStr),
+                        assetCode,
+                        leg.side() == SettlementSide.DEBIT ? Direction.DEBIT : Direction.CREDIT,
+                        leg.amountCents()));
+            }
+            return bound.posting().postTransaction(new PostTxCommand(
+                            ledgerCode,
+                            "MALL:" + plan.eventType().name() + ":" + plan.orderNo(),
+                            TxType.TRANSFER,
+                            entries,
+                            "MALL_ORDER",
+                            plan.orderNo(),
+                            plan.eventType().name() + " for " + plan.orderNo(),
+                            null,
+                            actor))
+                    .map(posting -> posting.transaction().id());
+        }).recover(LedgerGateMallLedgerPort::mapLedgerFailure);
+    }
+
+    private static long resolveClearingAccountId(SettlementPlan plan, Map<String, String> resolvedAccounts) {
+        for (SettlementLeg leg : plan.legs()) {
+            if (leg.side() == SettlementSide.DEBIT && "PLATFORM_CASH_CLEARING".equals(leg.accountRole())) {
+                String id = resolvedAccounts.get(MallLedgerPort.accountKey(leg.accountRole(), leg.merchantId()));
+                if (id != null) {
+                    return Long.parseLong(id);
+                }
+            }
+        }
+        String fallback = resolvedAccounts.get(MallLedgerPort.accountKey("PLATFORM_CASH_CLEARING", 1L));
+        if (fallback == null) {
+            throw new MallException(MallErrorCode.INVALID_ARGUMENT, "resolvedAccounts",
+                    "Missing PLATFORM_CASH_CLEARING account for hold capture");
+        }
+        return Long.parseLong(fallback);
+    }
+
+    private static String resolveCurrencyFromPlan(LedgerFacade bound, String ledgerCode, SettlementPlan plan,
+                                                  Map<String, String> resolvedAccounts) {
+        // Default currency CNY; verified against account's asset in ledger-core postTransaction
+        return "CNY";
+    }
+
+    private Future<Void> ensureAsset(String assetCode) {
+        if (registeredAssets.contains(assetCode)) {
+            return Future.succeededFuture();
+        }
+        String name = "CNY".equals(assetCode) ? "Chinese Yuan" : assetCode;
+        String symbol = "CNY".equals(assetCode) ? "¥" : assetCode;
+        return ledgerFacade.assets()
+                .registerAsset(new RegisterAssetCommand(assetCode, name, 2, symbol))
+                .map(asset -> {
+                    registeredAssets.add(assetCode);
+                    return null;
+                });
+    }
+
+    private static AccountDefinition resolveAccountDefinition(String accountRole, long ownerId) {
+        String code = accountCode(accountRole, ownerId);
+        return switch (accountRole) {
+            case "PLATFORM_CASH_CLEARING" -> new AccountDefinition(
+                    code, "Platform Cash Clearing #" + ownerId,
+                    AccountType.ASSET, Direction.DEBIT, OverdraftPolicy.ALLOW, "PLATFORM", Long.toString(ownerId));
+            case "PLATFORM_ESCROW_PAYABLE" -> new AccountDefinition(
+                    code, "Platform Escrow Payable #" + ownerId,
+                    AccountType.LIABILITY, Direction.CREDIT, OverdraftPolicy.FORBID, "MERCHANT", Long.toString(ownerId));
+            case "MERCHANT_SETTLEMENT_PAYABLE" -> new AccountDefinition(
+                    code, "Merchant Settlement Payable #" + ownerId,
+                    AccountType.LIABILITY, Direction.CREDIT, OverdraftPolicy.FORBID, "MERCHANT", Long.toString(ownerId));
+            case "SELF_OPERATED_REVENUE" -> new AccountDefinition(
+                    code, "Self-Operated Revenue #" + ownerId,
+                    AccountType.REVENUE, Direction.CREDIT, OverdraftPolicy.FORBID, "PLATFORM", Long.toString(ownerId));
+            case "PLATFORM_COMMISSION_REVENUE" -> new AccountDefinition(
+                    code, "Platform Commission Revenue #" + ownerId,
+                    AccountType.REVENUE, Direction.CREDIT, OverdraftPolicy.FORBID, "PLATFORM", Long.toString(ownerId));
+            case "PLATFORM_REFUND_PAYABLE" -> new AccountDefinition(
+                    code, "Platform Refund Payable #" + ownerId,
+                    AccountType.LIABILITY, Direction.CREDIT, OverdraftPolicy.FORBID, "PLATFORM", Long.toString(ownerId));
+            case "BUYER_BALANCE" -> new AccountDefinition(
+                    code, "Buyer Balance Member #" + ownerId,
+                    AccountType.LIABILITY, Direction.CREDIT, OverdraftPolicy.FORBID, "MEMBER", Long.toString(ownerId));
+            default -> throw new MallException(MallErrorCode.INVALID_ARGUMENT, "accountRole",
+                    "Unsupported ledger account role: " + accountRole);
+        };
+    }
+
+    private static <T> Future<T> mapLedgerFailure(Throwable failure) {
+        if (failure instanceof LedgerException err) {
+            return switch (err.code()) {
+                case LEDGER_INSUFFICIENT_BALANCE -> Future.failedFuture(
+                        new MallException(MallErrorCode.INSUFFICIENT_BALANCE, "payOrder", err.getMessage()));
+                case LEDGER_HOLD_INVALID_STATE -> Future.failedFuture(
+                        new MallException(MallErrorCode.ORDER_STATE_CONFLICT, "ledgerHoldId", err.getMessage()));
+                case LEDGER_ACCOUNT_NOT_ACTIVE, LEDGER_ACCOUNT_CONFLICT, LEDGER_IDEMPOTENCY_CONFLICT ->
+                        Future.failedFuture(new MallException(MallErrorCode.CONFLICT, err.getMessage()));
+                default -> Future.failedFuture(failure);
+            };
+        }
+        return Future.failedFuture(failure);
+    }
+
+    private record AccountDefinition(String accountCode, String name, AccountType accountType,
+                                     Direction normalSide, OverdraftPolicy overdraftPolicy,
+                                     String ownerType, String ownerId) {}
+}

@@ -2,22 +2,41 @@ openapi: 3.1.0
 info:
   title: LedgerMall Core API
   version: 0.1.0
-  description: LedgerMall Phase 1 Slice 1.1 extension contract (member auth and admin member governance).
+  description: LedgerMall Phase 1 Slice 1.1, 1.2 & 1.3 extension contract (member auth, catalog, product governance, inventory, cart, coupons, orders, and payment).
 tags:
   - name: MallAuth
     description: C 端会员注册、登录与登出
   - name: MallMembers
     description: C 端会员个人资料与 B 端会员管理
+  - name: MallCatalog
+    description: C 端公开类目树与在架商品浏览
+  - name: MallAdminCatalog
+    description: B 端类目、SPU/SKU 与双路径商品治理
+  - name: MallAdminInventory
+    description: B 端库存查询、调整与流水审计
+  - name: MallCart
+    description: C 端购物车管理
+  - name: MallCoupons
+    description: C 端优惠券领取与查询
+  - name: MallAdminCoupons
+    description: B 端优惠券模板管理
+  - name: MallOrders
+    description: C 端订单试算、下单、支付确认、取消与确认收货
+  - name: MallAdminOrders
+    description: B 端订单查询与商户隔离
+  - name: MallPayments
+    description: 外部支付通道异步回调
 paths:
   /api/v1/mall/auth/register:
     post:
       tags:
-        - MallAuth
+      - MallAuth
       operationId: mallRegisterMember
       summary: 注册商城会员
       description: 手机号注册新会员，重复手机号返回 409。
       x-extension: true
-      security: []
+      security: [
+        ]
       requestBody:
         required: true
         content:
@@ -36,12 +55,13 @@ paths:
   /api/v1/mall/auth/login:
     post:
       tags:
-        - MallAuth
+      - MallAuth
       operationId: mallLoginMember
       summary: 商城会员登录
       description: 校验手机号与密码后签发 mallBearerAuth 访问令牌。
       x-extension: true
-      security: []
+      security: [
+        ]
       requestBody:
         required: true
         content:
@@ -65,13 +85,14 @@ paths:
   /api/v1/mall/auth/logout:
     post:
       tags:
-        - MallAuth
+      - MallAuth
       operationId: mallLogoutMember
       summary: 商城会员登出
       description: 吊销当前 C 端会员会话令牌。
       x-extension: true
       security:
-        - mallBearerAuth: []
+      - mallBearerAuth: [
+          ]
       responses:
         '200':
           description: 登出成功。
@@ -89,13 +110,14 @@ paths:
   /api/v1/mall/members/me:
     get:
       tags:
-        - MallMembers
+      - MallMembers
       operationId: mallGetCurrentMember
       summary: 获取当前商城会员信息
       description: 仅允许 mallBearerAuth 访问。
       x-extension: true
       security:
-        - mallBearerAuth: []
+      - mallBearerAuth: [
+          ]
       responses:
         '200':
           description: 查询成功。
@@ -108,30 +130,31 @@ paths:
   /api/v1/mall/admin/members:
     get:
       tags:
-        - MallMembers
+      - MallMembers
       operationId: mallListMembers
       summary: 分页查询商城会员
       description: B 端后台查询会员列表。
       x-extension: true
       x-permission: mall:member:read
       security:
-        - bearerAuth: []
+      - bearerAuth: [
+          ]
       parameters:
-        - $ref: '#/components/parameters/Page'
-        - $ref: '#/components/parameters/PageSize'
-        - name: status
-          in: query
-          required: false
-          description: 按会员状态过滤。
-          schema:
-            $ref: '#/components/schemas/MallMemberStatus'
-        - name: mobile
-          in: query
-          required: false
-          description: 按完整手机号过滤。
-          schema:
-            type: string
-            maxLength: 32
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/PageSize'
+      - name: status
+        in: query
+        required: false
+        description: 按会员状态过滤。
+        schema:
+          $ref: '#/components/schemas/MallMemberStatus'
+      - name: mobile
+        in: query
+        required: false
+        description: 按完整手机号过滤。
+        schema:
+          type: string
+          maxLength: 32
       responses:
         '200':
           description: 查询成功。
@@ -144,21 +167,22 @@ paths:
   /api/v1/mall/admin/members/{id}/status:
     post:
       tags:
-        - MallMembers
+      - MallMembers
       operationId: mallUpdateMemberStatus
       summary: 更新商城会员状态
       description: B 端更新会员状态，冻结或禁用时立即递增 token_version 与 Redis min_ver 踢下线。
       x-extension: true
       x-permission: mall:member:write
       security:
-        - bearerAuth: []
+      - bearerAuth: [
+          ]
       parameters:
-        - name: id
-          in: path
-          required: true
-          description: 会员 ID。
-          schema:
-            $ref: '#/components/schemas/Id'
+      - name: id
+        in: path
+        required: true
+        description: 会员 ID。
+        schema:
+          $ref: '#/components/schemas/Id'
       requestBody:
         required: true
         content:
@@ -174,6 +198,1022 @@ paths:
                 $ref: '#/components/schemas/MallMemberView'
         default:
           $ref: '#/components/responses/Error'
+  /api/v1/mall/categories:
+    get:
+      tags:
+      - MallCatalog
+      operationId: mallListStoreCategories
+      summary: 获取 C 端启用的商品类目树
+      description: 公开查询状态为 ACTIVE 的嵌套类目树（父级禁用时不暴露子节点）。
+      x-extension: true
+      security: [
+        ]
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallCategoryTreeResponse'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/spus:
+    get:
+      tags:
+      - MallCatalog
+      operationId: mallListStoreSpus
+      summary: 分页浏览 C 端在架商品列表
+      description: 仅返回 saleStatus=ON_SALE 且 auditStatus=APPROVED 的商品。
+      x-extension: true
+      security: [
+        ]
+      parameters:
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/PageSize'
+      - name: categoryId
+        in: query
+        required: false
+        description: 按类目 ID 过滤。
+        schema:
+          $ref: '#/components/schemas/Id'
+      - name: keyword
+        in: query
+        required: false
+        description: 按商品标题关键字模糊搜索。
+        schema:
+          type: string
+          maxLength: 100
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallSpuPage'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/spus/{id}:
+    get:
+      tags:
+      - MallCatalog
+      operationId: mallGetStoreSpuDetail
+      summary: 获取 C 端在架商品详情
+      description: 仅返回 ON_SALE 且 APPROVED 的 SPU 与 ACTIVE SKU 的可用库存；未在架或未过审返回 404。
+      x-extension: true
+      security: [
+        ]
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: SPU ID。
+        schema:
+          $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallStoreSpuDetailView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/categories:
+    get:
+      tags:
+      - MallAdminCatalog
+      operationId: mallAdminListCategories
+      summary: B 端查询全部商品类目
+      description: 按层级、排序权重与 ID 升序返回租户全部类目。
+      x-extension: true
+      x-permission: mall:category:read
+      security:
+      - bearerAuth: [
+          ]
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallCategoryListResponse'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      tags:
+      - MallAdminCatalog
+      operationId: mallAdminCreateCategory
+      summary: B 端创建商品类目
+      description: 创建最多 3 级的商品类目并自动维护物化路径。
+      x-extension: true
+      x-permission: mall:category:write
+      security:
+      - bearerAuth: [
+          ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallCategoryCreateRequest'
+      responses:
+        '201':
+          description: 类目创建成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallCategoryView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/categories/{id}:
+    put:
+      tags:
+      - MallAdminCatalog
+      operationId: mallAdminUpdateCategory
+      summary: B 端更新商品类目
+      description: 校验乐观锁版本号后更新类目名称、排序与启停状态。
+      x-extension: true
+      x-permission: mall:category:write
+      security:
+      - bearerAuth: [
+          ]
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: 类目 ID。
+        schema:
+          $ref: '#/components/schemas/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallCategoryUpdateRequest'
+      responses:
+        '200':
+          description: 类目更新成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallCategoryView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/spus:
+    get:
+      tags:
+      - MallAdminCatalog
+      operationId: mallAdminListSpus
+      summary: B 端分页查询商品 SPU
+      description: 依据 MerchantScopePolicy 自动注入商户数据隔离条件分页查询 SPU。
+      x-extension: true
+      x-permission: mall:product:read
+      security:
+      - bearerAuth: [
+          ]
+      parameters:
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/PageSize'
+      - name: merchantId
+        in: query
+        required: false
+        description: 按商户 ID 过滤。
+        schema:
+          $ref: '#/components/schemas/Id'
+      - name: saleStatus
+        in: query
+        required: false
+        description: 按上架状态过滤。
+        schema:
+          $ref: '#/components/schemas/MallSaleStatus'
+      - name: auditStatus
+        in: query
+        required: false
+        description: 按审核状态过滤。
+        schema:
+          $ref: '#/components/schemas/MallAuditStatus'
+      - name: categoryId
+        in: query
+        required: false
+        description: 按类目 ID 过滤。
+        schema:
+          $ref: '#/components/schemas/Id'
+      - name: keyword
+        in: query
+        required: false
+        description: 按标题关键字过滤。
+        schema:
+          type: string
+          maxLength: 100
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallSpuPage'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      tags:
+      - MallAdminCatalog
+      operationId: mallAdminCreateSpu
+      summary: B 端创建商品 SPU 与初始 SKU
+      description: 同事务创建 SPU（DRAFT/NOT_SUBMITTED）、SKU（含规范化 specHash）及库存初始化。
+      x-extension: true
+      x-permission: mall:product:write
+      security:
+      - bearerAuth: [
+          ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallSpuCreateRequest'
+      responses:
+        '201':
+          description: 商品创建成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallSpuDetailView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/spus/{id}:
+    get:
+      tags:
+      - MallAdminCatalog
+      operationId: mallAdminGetSpu
+      summary: B 端获取商品 SPU 详情
+      description: 返回 SPU 详情、全部 SKU 及实时可用/预占/已售库存快照。
+      x-extension: true
+      x-permission: mall:product:read
+      security:
+      - bearerAuth: [
+          ]
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: SPU ID。
+        schema:
+          $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallSpuDetailView'
+        default:
+          $ref: '#/components/responses/Error'
+    put:
+      tags:
+      - MallAdminCatalog
+      operationId: mallAdminUpdateSpu
+      summary: B 端编辑商品 SPU
+      description: 仅允许在 DRAFT 或 OFF_SALE 状态下编辑；修改关键信息后重置审核状态为 NOT_SUBMITTED。
+      x-extension: true
+      x-permission: mall:product:write
+      security:
+      - bearerAuth: [
+          ]
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: SPU ID。
+        schema:
+          $ref: '#/components/schemas/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallSpuUpdateRequest'
+      responses:
+        '200':
+          description: 商品更新成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallSpuDetailView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/spus/{id}/skus:
+    post:
+      tags:
+      - MallAdminCatalog
+      operationId: mallAdminAddSku
+      summary: B 端为 SPU 新增 SKU
+      description: 新增 SKU、初始化库存并刷新 SPU 价格区间。
+      x-extension: true
+      x-permission: mall:product:write
+      security:
+      - bearerAuth: [
+          ]
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: SPU ID。
+        schema:
+          $ref: '#/components/schemas/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallSkuCreateRequest'
+      responses:
+        '201':
+          description: SKU 添加成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallAdminSkuView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/spus/{id}/publish:
+    post:
+      tags:
+      - MallAdminCatalog
+      operationId: mallAdminPublishSpu
+      summary: B 端提交发布商品
+      description: 调用 GovernancePolicy 决策：B2C 自动过审并上架，B2B2C 进入 PENDING 待平台审核。
+      x-extension: true
+      x-permission: mall:product:write
+      security:
+      - bearerAuth: [
+          ]
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: SPU ID。
+        schema:
+          $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: 发布请求处理成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallSpuDetailView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/spus/{id}/audit:
+    post:
+      tags:
+      - MallAdminCatalog
+      operationId: mallAdminAuditSpu
+      summary: 平台管理员审核商品
+      description: 仅平台管理员可调用，对处于 PENDING 状态的商品执行通过或驳回。
+      x-extension: true
+      x-permission: mall:product:audit
+      security:
+      - bearerAuth: [
+          ]
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: SPU ID。
+        schema:
+          $ref: '#/components/schemas/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallSpuAuditRequest'
+      responses:
+        '200':
+          description: 审核完成。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallSpuDetailView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/spus/{id}/sale-status:
+    post:
+      tags:
+      - MallAdminCatalog
+      operationId: mallAdminChangeSpuSaleStatus
+      summary: B 端切换商品上下架状态
+      description: 上架前强校验 auditStatus=APPROVED 且存在 ACTIVE SKU。
+      x-extension: true
+      x-permission: mall:product:write
+      security:
+      - bearerAuth: [
+          ]
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: SPU ID。
+        schema:
+          $ref: '#/components/schemas/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallSpuSaleStatusRequest'
+      responses:
+        '200':
+          description: 上下架状态更新成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallSpuDetailView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/inventory/{skuId}:
+    get:
+      tags:
+      - MallAdminInventory
+      operationId: mallAdminGetInventory
+      summary: B 端查询 SKU 实时库存
+      description: 返回可用、预占与已售库存数量。
+      x-extension: true
+      x-permission: mall:inventory:read
+      security:
+      - bearerAuth: [
+          ]
+      parameters:
+      - name: skuId
+        in: path
+        required: true
+        description: SKU ID。
+        schema:
+          $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallInventoryView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/inventory/{skuId}/adjust:
+    post:
+      tags:
+      - MallAdminInventory
+      operationId: mallAdminAdjustInventory
+      summary: B 端幂等调整 SKU 可用库存
+      description: 基于 idempotencyKey 实现幂等增减可用库存并记录流水，禁止扣为负数。
+      x-extension: true
+      x-permission: mall:inventory:write
+      security:
+      - bearerAuth: [
+          ]
+      parameters:
+      - name: skuId
+        in: path
+        required: true
+        description: SKU ID。
+        schema:
+          $ref: '#/components/schemas/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallInventoryAdjustRequest'
+      responses:
+        '200':
+          description: 库存调整成功（含幂等重放标志）。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallInventoryAdjustResponse'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/inventory/{skuId}/logs:
+    get:
+      tags:
+      - MallAdminInventory
+      operationId: mallAdminListInventoryLogs
+      summary: B 端分页查询 SKU 库存流水
+      description: 按流水 ID 倒序分页返回 SKU 库存变更明细。
+      x-extension: true
+      x-permission: mall:inventory:read
+      security:
+      - bearerAuth: [
+          ]
+      parameters:
+      - name: skuId
+        in: path
+        required: true
+        description: SKU ID。
+        schema:
+          $ref: '#/components/schemas/Id'
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallInventoryLogPage'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/cart:
+    get:
+      tags:
+        - MallCart
+      operationId: mallGetCart
+      summary: 获取当前会员购物车
+      description: 联查 SKU 售价、在架状态与可用库存返回购物车视图。
+      x-extension: true
+      security:
+        - mallBearerAuth: []
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallCartView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/cart/items:
+    put:
+      tags:
+        - MallCart
+      operationId: mallUpsertCartItem
+      summary: 添加或更新购物车商品项
+      description: 校验 SKU 在架状态后幂等写入或更新购物车数量与勾选状态。
+      x-extension: true
+      security:
+        - mallBearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallUpsertCartItemRequest'
+      responses:
+        '200':
+          description: 更新成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallCartView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/cart/items/{skuId}:
+    delete:
+      tags:
+        - MallCart
+      operationId: mallRemoveCartItem
+      summary: 移除购物车指定 SKU
+      description: 幂等移除当前会员购物车中的指定 SKU。
+      x-extension: true
+      security:
+        - mallBearerAuth: []
+      parameters:
+        - name: skuId
+          in: path
+          required: true
+          description: SKU ID。
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: 移除成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallCartView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/coupon-templates:
+    post:
+      tags:
+        - MallAdminCoupons
+      operationId: mallAdminCreateCouponTemplate
+      summary: B 端创建优惠券模板
+      description: 创建满减或折扣优惠券模板，经 MerchantScopePolicy 校验平台/商户权限。
+      x-extension: true
+      x-permission: mall:coupon:write
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallCreateCouponTemplateRequest'
+      responses:
+        '201':
+          description: 创建成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallCouponTemplateView'
+        default:
+          $ref: '#/components/responses/Error'
+    get:
+      tags:
+        - MallAdminCoupons
+      operationId: mallAdminListCouponTemplates
+      summary: B 端分页查询优惠券模板
+      description: 平台运营可查全量，商户端仅可查本店优惠券模板。
+      x-extension: true
+      x-permission: mall:coupon:read
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: merchantId
+          in: query
+          required: false
+          description: 商户 ID（0 表示平台券）。
+          schema:
+            type: string
+            pattern: ^(0|[1-9][0-9]{0,19})$
+        - name: status
+          in: query
+          required: false
+          description: 模板状态。
+          schema:
+            $ref: '#/components/schemas/MallCouponTemplateStatus'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallCouponTemplatePage'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/coupons/{templateId}/claim:
+    post:
+      tags:
+        - MallCoupons
+      operationId: mallClaimCoupon
+      summary: C 端领取优惠券
+      description: 原子扣减模板发券库存并校验每人限领次数后发放用户券。
+      x-extension: true
+      security:
+        - mallBearerAuth: []
+      parameters:
+        - name: templateId
+          in: path
+          required: true
+          description: 优惠券模板 ID。
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '201':
+          description: 领取成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallUserCouponView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/coupons/mine:
+    get:
+      tags:
+        - MallCoupons
+      operationId: mallListMyCoupons
+      summary: C 端查询我的优惠券
+      description: 查询当前登录会员已领取的优惠券列表。
+      x-extension: true
+      security:
+        - mallBearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          description: 用户券状态。
+          schema:
+            $ref: '#/components/schemas/MallUserCouponStatus'
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallUserCouponList'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/orders/preview:
+    post:
+      tags:
+        - MallOrders
+      operationId: mallPreviewOrder
+      summary: 订单试算预览
+      description: 纯只读试算拆单分组、优惠分摊与应付金额。
+      x-extension: true
+      security:
+        - mallBearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallPreviewOrderRequest'
+      responses:
+        '200':
+          description: 试算成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallOrderPreviewResponse'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/orders:
+    post:
+      tags:
+        - MallOrders
+      operationId: mallPlaceOrder
+      summary: 提交下单
+      description: 幂等创建 L1 合并支付单、L2 商户子单与 L3 商品快照，并联动库存、优惠券、账本 Hold 与 Outbox 延迟关单。
+      x-extension: true
+      security:
+        - mallBearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallPlaceOrderRequest'
+      responses:
+        '201':
+          description: 下单成功（或幂等重放）。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallPlaceOrderResponse'
+        default:
+          $ref: '#/components/responses/Error'
+    get:
+      tags:
+        - MallOrders
+      operationId: mallListMyOrders
+      summary: C 端分页查询我的订单
+      description: 仅返回当前登录会员名下的 L2 订单列表。
+      x-extension: true
+      security:
+        - mallBearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          description: 订单状态。
+          schema:
+            $ref: '#/components/schemas/MallOrderStatus'
+        - name: orderNo
+          in: query
+          required: false
+          description: 子单号精确查询。
+          schema:
+            type: string
+            maxLength: 64
+        - name: payOrderNo
+          in: query
+          required: false
+          description: 支付单号精确查询。
+          schema:
+            type: string
+            maxLength: 64
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallOrderPage'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/orders/{orderNo}:
+    get:
+      tags:
+        - MallOrders
+      operationId: mallGetMyOrder
+      summary: C 端查询订单详情
+      description: 查询当前登录会员名下指定 L2 子单及商品行、优惠分摊明细。
+      x-extension: true
+      security:
+        - mallBearerAuth: []
+      parameters:
+        - name: orderNo
+          in: path
+          required: true
+          description: 子单号。
+          schema:
+            type: string
+            maxLength: 64
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallOrderDetailView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/pay-orders/{payOrderNo}/cancel:
+    post:
+      tags:
+        - MallOrders
+      operationId: mallCancelPayOrder
+      summary: C 端取消未支付订单
+      description: 同事务关闭支付单与子单、释放库存预占、退券并解冻账本 Hold。
+      x-extension: true
+      security:
+        - mallBearerAuth: []
+      parameters:
+        - name: payOrderNo
+          in: path
+          required: true
+          description: 支付单号。
+          schema:
+            type: string
+            maxLength: 64
+      responses:
+        '200':
+          description: 取消成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallPayOrderView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/pay-orders/{payOrderNo}/pay-balance:
+    post:
+      tags:
+        - MallOrders
+      operationId: mallConfirmBalancePayment
+      summary: C 端确认账本余额支付
+      description: 捕获买家账本余额 Hold 并同事务写入 PAY_CAPTURED 复式分录与确认库存。
+      x-extension: true
+      security:
+        - mallBearerAuth: []
+      parameters:
+        - name: payOrderNo
+          in: path
+          required: true
+          description: 支付单号。
+          schema:
+            type: string
+            maxLength: 64
+      responses:
+        '200':
+          description: 余额支付确认成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallPaymentCallbackResponse'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/orders/{orderNo}/complete:
+    post:
+      tags:
+        - MallOrders
+      operationId: mallCompleteOrder
+      summary: C 端确认收货完成订单
+      description: 推进子单至 COMPLETED 并同事务写入 ORDER_COMPLETED 结算清分分录。
+      x-extension: true
+      security:
+        - mallBearerAuth: []
+      parameters:
+        - name: orderNo
+          in: path
+          required: true
+          description: 子单号。
+          schema:
+            type: string
+            maxLength: 64
+      responses:
+        '200':
+          description: 确认收货成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallOrderDetailView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/payments/callback/{channel}:
+    post:
+      tags:
+        - MallPayments
+      operationId: mallPaymentCallback
+      summary: 外部支付网关异步回调
+      description: 基于原始请求体执行 HMAC-SHA256 验签并同事务落账与确认库存。
+      x-extension: true
+      security: []
+      parameters:
+        - name: channel
+          in: path
+          required: true
+          description: 支付渠道编码。
+          schema:
+            type: string
+            maxLength: 32
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallPaymentCallbackRequest'
+      responses:
+        '200':
+          description: 回调处理成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallPaymentCallbackResponse'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/orders:
+    get:
+      tags:
+        - MallAdminOrders
+      operationId: mallAdminListOrders
+      summary: B 端分页查询订单
+      description: 按 MerchantScopePolicy 强制隔离商户订单数据。
+      x-extension: true
+      x-permission: mall:order:read
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          description: 订单状态。
+          schema:
+            $ref: '#/components/schemas/MallOrderStatus'
+        - name: merchantId
+          in: query
+          required: false
+          description: 商户 ID。
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: orderNo
+          in: query
+          required: false
+          description: 子单号。
+          schema:
+            type: string
+            maxLength: 64
+        - name: payOrderNo
+          in: query
+          required: false
+          description: 支付单号。
+          schema:
+            type: string
+            maxLength: 64
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallOrderPage'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/orders/{orderNo}:
+    get:
+      tags:
+        - MallAdminOrders
+      operationId: mallAdminGetOrder
+      summary: B 端查询订单详情
+      description: 查询指定子单详情，商户端仅可查看本店订单。
+      x-extension: true
+      x-permission: mall:order:read
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: orderNo
+          in: path
+          required: true
+          description: 子单号。
+          schema:
+            type: string
+            maxLength: 64
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallOrderDetailView'
+        default:
+          $ref: '#/components/responses/Error'
 components:
   securitySchemes:
     mallBearerAuth:
@@ -185,24 +1225,65 @@ components:
     MallChannel:
       type: string
       enum:
-        - H5
-        - WEAPP
-        - APP
-        - ADMIN_PLATFORM
-        - MERCHANT_PORTAL
-        - API
+      - H5
+      - WEAPP
+      - APP
+      - ADMIN_PLATFORM
+      - MERCHANT_PORTAL
+      - API
     MallMemberStatus:
       type: string
       enum:
-        - ACTIVE
-        - FROZEN
-        - DISABLED
+      - ACTIVE
+      - FROZEN
+      - DISABLED
+    MallCategoryStatus:
+      type: string
+      enum:
+      - ACTIVE
+      - DISABLED
+    MallItemType:
+      type: string
+      enum:
+      - PHYSICAL
+      - VIRTUAL
+    MallSaleStatus:
+      type: string
+      enum:
+      - DRAFT
+      - ON_SALE
+      - OFF_SALE
+    MallAuditStatus:
+      type: string
+      enum:
+      - NOT_SUBMITTED
+      - PENDING
+      - APPROVED
+      - REJECTED
+    MallAuditDecision:
+      type: string
+      enum:
+      - APPROVED
+      - REJECTED
+    MallSkuStatus:
+      type: string
+      enum:
+      - ACTIVE
+      - DISABLED
+    MallInventoryChangeType:
+      type: string
+      enum:
+      - INIT
+      - ADJUST
+      - RESERVE
+      - CONFIRM
+      - RELEASE
     MallMemberRegisterRequest:
       type: object
       additionalProperties: false
       required:
-        - mobile
-        - password
+      - mobile
+      - password
       properties:
         mobile:
           type: string
@@ -221,8 +1302,8 @@ components:
       type: object
       additionalProperties: false
       required:
-        - mobile
-        - password
+      - mobile
+      - password
       properties:
         mobile:
           type: string
@@ -237,7 +1318,7 @@ components:
       type: object
       additionalProperties: false
       required:
-        - status
+      - status
       properties:
         status:
           $ref: '#/components/schemas/MallMemberStatus'
@@ -245,17 +1326,17 @@ components:
       type: object
       additionalProperties: false
       required:
-        - id
-        - tenantId
-        - memberNo
-        - mobile
-        - nickname
-        - status
-        - registerChannel
-        - tokenVersion
-        - version
-        - createdAt
-        - updatedAt
+      - id
+      - tenantId
+      - memberNo
+      - mobile
+      - nickname
+      - status
+      - registerChannel
+      - tokenVersion
+      - version
+      - createdAt
+      - updatedAt
       properties:
         id:
           $ref: '#/components/schemas/Id'
@@ -273,8 +1354,8 @@ components:
           maxLength: 100
         avatarUrl:
           type:
-            - string
-            - 'null'
+          - string
+          - 'null'
           maxLength: 512
         status:
           $ref: '#/components/schemas/MallMemberStatus'
@@ -282,16 +1363,16 @@ components:
           $ref: '#/components/schemas/MallChannel'
         ledgerAccountNo:
           type:
-            - string
-            - 'null'
+          - string
+          - 'null'
           maxLength: 64
         tokenVersion:
           type: integer
           minimum: 1
         lastLoginAt:
           type:
-            - string
-            - 'null'
+          - string
+          - 'null'
           format: date-time
           pattern: ^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$
         version:
@@ -305,10 +1386,10 @@ components:
       type: object
       additionalProperties: false
       required:
-        - tokenType
-        - accessToken
-        - expiresIn
-        - member
+      - tokenType
+      - accessToken
+      - expiresIn
+      - member
       properties:
         tokenType:
           type: string
@@ -324,7 +1405,7 @@ components:
       type: object
       additionalProperties: false
       required:
-        - loggedOut
+      - loggedOut
       properties:
         loggedOut:
           type: boolean
@@ -333,10 +1414,10 @@ components:
       type: object
       additionalProperties: false
       required:
-        - items
-        - total
-        - page
-        - pageSize
+      - items
+      - total
+      - page
+      - pageSize
       properties:
         items:
           type: array
@@ -349,3 +1430,1769 @@ components:
           $ref: '#/components/schemas/PageNumber'
         pageSize:
           $ref: '#/components/schemas/PageSize'
+    MallCategoryCreateRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - categoryCode
+      - name
+      properties:
+        parentId:
+          type:
+          - string
+          - 'null'
+          maxLength: 20
+          pattern: ^(0|[1-9][0-9]{0,19})$
+        categoryCode:
+          type: string
+          minLength: 1
+          maxLength: 64
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        sortOrder:
+          type: integer
+          default: 0
+    MallCategoryUpdateRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - name
+      - sortOrder
+      - status
+      - version
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        sortOrder:
+          type: integer
+        status:
+          $ref: '#/components/schemas/MallCategoryStatus'
+        version:
+          type: integer
+          minimum: 1
+    MallCategoryView:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - tenantId
+      - parentId
+      - categoryCode
+      - name
+      - level
+      - path
+      - sortOrder
+      - status
+      - version
+      - createdAt
+      - updatedAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        tenantId:
+          type: string
+          maxLength: 64
+        parentId:
+          type: string
+          maxLength: 20
+          pattern: ^(0|[1-9][0-9]{0,19})$
+        categoryCode:
+          type: string
+          maxLength: 64
+        name:
+          type: string
+          maxLength: 100
+        level:
+          type: integer
+          minimum: 1
+          maximum: 3
+        path:
+          type: string
+          maxLength: 255
+        sortOrder:
+          type: integer
+        status:
+          $ref: '#/components/schemas/MallCategoryStatus'
+        version:
+          type: integer
+          minimum: 1
+        createdAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+        updatedAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+    MallCategoryListResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallCategoryView'
+    MallCategoryTreeNode:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - parentId
+      - categoryCode
+      - name
+      - level
+      - path
+      - sortOrder
+      - children
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        parentId:
+          type: string
+          maxLength: 20
+          pattern: ^(0|[1-9][0-9]{0,19})$
+        categoryCode:
+          type: string
+          maxLength: 64
+        name:
+          type: string
+          maxLength: 100
+        level:
+          type: integer
+          minimum: 1
+          maximum: 3
+        path:
+          type: string
+          maxLength: 255
+        sortOrder:
+          type: integer
+        children:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallCategoryTreeNode'
+    MallCategoryTreeResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallCategoryTreeNode'
+    MallSkuCreateRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - skuCode
+      - skuName
+      - spec
+      - salePriceCents
+      properties:
+        skuCode:
+          type: string
+          minLength: 1
+          maxLength: 64
+        skuName:
+          type: string
+          minLength: 1
+          maxLength: 200
+        spec:
+          type: object
+          additionalProperties: true
+        salePriceCents:
+          type: integer
+          minimum: 0
+        marketPriceCents:
+          type: integer
+          minimum: 0
+          default: 0
+        costPriceCents:
+          type: integer
+          minimum: 0
+          default: 0
+        weightGrams:
+          type: integer
+          minimum: 0
+          default: 0
+        warehouseCode:
+          type:
+          - string
+          - 'null'
+          maxLength: 64
+        initialStock:
+          type: integer
+          minimum: 0
+          default: 0
+    MallSpuCreateRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - spuCode
+      - categoryId
+      - title
+      - skus
+      properties:
+        merchantId:
+          type:
+          - string
+          - 'null'
+          maxLength: 20
+          pattern: ^[1-9][0-9]{0,19}$
+        spuCode:
+          type: string
+          minLength: 1
+          maxLength: 64
+        categoryId:
+          $ref: '#/components/schemas/Id'
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        subtitle:
+          type:
+          - string
+          - 'null'
+          maxLength: 300
+        mainImageUrl:
+          type:
+          - string
+          - 'null'
+          maxLength: 512
+        itemType:
+          $ref: '#/components/schemas/MallItemType'
+        shippingTemplateId:
+          type:
+          - string
+          - 'null'
+          maxLength: 20
+          pattern: ^[1-9][0-9]{0,19}$
+        attributes:
+          type:
+          - object
+          - 'null'
+          additionalProperties: true
+        skus:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/MallSkuCreateRequest'
+    MallSpuUpdateRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - categoryId
+      - title
+      - itemType
+      - version
+      properties:
+        categoryId:
+          $ref: '#/components/schemas/Id'
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        subtitle:
+          type:
+          - string
+          - 'null'
+          maxLength: 300
+        mainImageUrl:
+          type:
+          - string
+          - 'null'
+          maxLength: 512
+        itemType:
+          $ref: '#/components/schemas/MallItemType'
+        shippingTemplateId:
+          type:
+          - string
+          - 'null'
+          maxLength: 20
+          pattern: ^[1-9][0-9]{0,19}$
+        attributes:
+          type:
+          - object
+          - 'null'
+          additionalProperties: true
+        version:
+          type: integer
+          minimum: 1
+    MallSpuAuditRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - decision
+      properties:
+        decision:
+          $ref: '#/components/schemas/MallAuditDecision'
+        auditRemark:
+          type:
+          - string
+          - 'null'
+          maxLength: 500
+        autoOnSale:
+          type: boolean
+          default: true
+    MallSpuSaleStatusRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - saleStatus
+      properties:
+        saleStatus:
+          type: string
+          enum:
+          - ON_SALE
+          - OFF_SALE
+    MallSpuView:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - tenantId
+      - merchantId
+      - spuCode
+      - categoryId
+      - title
+      - itemType
+      - saleStatus
+      - auditStatus
+      - minPriceCents
+      - maxPriceCents
+      - version
+      - createdAt
+      - updatedAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        tenantId:
+          type: string
+          maxLength: 64
+        merchantId:
+          $ref: '#/components/schemas/Id'
+        spuCode:
+          type: string
+          maxLength: 64
+        categoryId:
+          $ref: '#/components/schemas/Id'
+        title:
+          type: string
+          maxLength: 200
+        subtitle:
+          type:
+          - string
+          - 'null'
+          maxLength: 300
+        mainImageUrl:
+          type:
+          - string
+          - 'null'
+          maxLength: 512
+        itemType:
+          $ref: '#/components/schemas/MallItemType'
+        saleStatus:
+          $ref: '#/components/schemas/MallSaleStatus'
+        auditStatus:
+          $ref: '#/components/schemas/MallAuditStatus'
+        auditRemark:
+          type:
+          - string
+          - 'null'
+          maxLength: 500
+        auditedBy:
+          type:
+          - string
+          - 'null'
+          maxLength: 64
+        auditedAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          pattern: ^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$
+        minPriceCents:
+          type: integer
+          minimum: 0
+        maxPriceCents:
+          type: integer
+          minimum: 0
+        shippingTemplateId:
+          type:
+          - string
+          - 'null'
+          maxLength: 20
+          pattern: ^[1-9][0-9]{0,19}$
+        attributes:
+          type:
+          - object
+          - 'null'
+          additionalProperties: true
+        version:
+          type: integer
+          minimum: 1
+        createdAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+        updatedAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+    MallAdminSkuView:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - tenantId
+      - merchantId
+      - spuId
+      - skuCode
+      - skuName
+      - spec
+      - specHash
+      - salePriceCents
+      - marketPriceCents
+      - costPriceCents
+      - weightGrams
+      - warehouseCode
+      - status
+      - availableQty
+      - reservedQty
+      - soldQty
+      - version
+      - createdAt
+      - updatedAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        tenantId:
+          type: string
+          maxLength: 64
+        merchantId:
+          $ref: '#/components/schemas/Id'
+        spuId:
+          $ref: '#/components/schemas/Id'
+        skuCode:
+          type: string
+          maxLength: 64
+        skuName:
+          type: string
+          maxLength: 200
+        spec:
+          type: object
+          additionalProperties: true
+        specHash:
+          type: string
+          minLength: 64
+          maxLength: 64
+        salePriceCents:
+          type: integer
+          minimum: 0
+        marketPriceCents:
+          type: integer
+          minimum: 0
+        costPriceCents:
+          type: integer
+          minimum: 0
+        weightGrams:
+          type: integer
+          minimum: 0
+        warehouseCode:
+          type: string
+          maxLength: 64
+        status:
+          $ref: '#/components/schemas/MallSkuStatus'
+        availableQty:
+          type: integer
+          minimum: 0
+        reservedQty:
+          type: integer
+          minimum: 0
+        soldQty:
+          type: integer
+          minimum: 0
+        version:
+          type: integer
+          minimum: 1
+        createdAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+        updatedAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+    MallStoreSkuView:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - spuId
+      - skuCode
+      - skuName
+      - spec
+      - salePriceCents
+      - marketPriceCents
+      - weightGrams
+      - status
+      - availableQty
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        spuId:
+          $ref: '#/components/schemas/Id'
+        skuCode:
+          type: string
+          maxLength: 64
+        skuName:
+          type: string
+          maxLength: 200
+        spec:
+          type: object
+          additionalProperties: true
+        salePriceCents:
+          type: integer
+          minimum: 0
+        marketPriceCents:
+          type: integer
+          minimum: 0
+        weightGrams:
+          type: integer
+          minimum: 0
+        status:
+          $ref: '#/components/schemas/MallSkuStatus'
+        availableQty:
+          type: integer
+          minimum: 0
+    MallSpuDetailView:
+      type: object
+      additionalProperties: false
+      required:
+      - spu
+      - skus
+      properties:
+        spu:
+          $ref: '#/components/schemas/MallSpuView'
+        skus:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallAdminSkuView'
+    MallStoreSpuDetailView:
+      type: object
+      additionalProperties: false
+      required:
+      - spu
+      - skus
+      properties:
+        spu:
+          $ref: '#/components/schemas/MallSpuView'
+        skus:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallStoreSkuView'
+    MallSpuPage:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - total
+      - page
+      - pageSize
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallSpuView'
+        total:
+          type: integer
+          minimum: 0
+        page:
+          $ref: '#/components/schemas/PageNumber'
+        pageSize:
+          $ref: '#/components/schemas/PageSize'
+    MallInventoryAdjustRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - deltaQty
+      - idempotencyKey
+      properties:
+        deltaQty:
+          type: integer
+          not:
+            const: 0
+        idempotencyKey:
+          type: string
+          minLength: 1
+          maxLength: 120
+        bizNo:
+          type:
+          - string
+          - 'null'
+          maxLength: 64
+        remark:
+          type:
+          - string
+          - 'null'
+          maxLength: 255
+    MallInventoryView:
+      type: object
+      additionalProperties: false
+      required:
+      - skuId
+      - tenantId
+      - merchantId
+      - warehouseCode
+      - availableQty
+      - reservedQty
+      - soldQty
+      - version
+      - updatedAt
+      properties:
+        skuId:
+          $ref: '#/components/schemas/Id'
+        tenantId:
+          type: string
+          maxLength: 64
+        merchantId:
+          $ref: '#/components/schemas/Id'
+        warehouseCode:
+          type: string
+          maxLength: 64
+        availableQty:
+          type: integer
+          minimum: 0
+        reservedQty:
+          type: integer
+          minimum: 0
+        soldQty:
+          type: integer
+          minimum: 0
+        version:
+          type: integer
+          minimum: 1
+        updatedAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+    MallInventoryAdjustResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - inventory
+      - idempotentReplay
+      properties:
+        inventory:
+          $ref: '#/components/schemas/MallInventoryView'
+        idempotentReplay:
+          type: boolean
+    MallInventoryLogView:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - tenantId
+      - merchantId
+      - skuId
+      - changeType
+      - idempotencyKey
+      - deltaAvailable
+      - deltaReserved
+      - createdAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        tenantId:
+          type: string
+          maxLength: 64
+        merchantId:
+          $ref: '#/components/schemas/Id'
+        skuId:
+          $ref: '#/components/schemas/Id'
+        changeType:
+          $ref: '#/components/schemas/MallInventoryChangeType'
+        bizNo:
+          type:
+          - string
+          - 'null'
+          maxLength: 64
+        idempotencyKey:
+          type: string
+          maxLength: 128
+        deltaAvailable:
+          type: integer
+        deltaReserved:
+          type: integer
+        operatorId:
+          type:
+          - string
+          - 'null'
+          maxLength: 20
+          pattern: ^[1-9][0-9]{0,19}$
+        remark:
+          type:
+          - string
+          - 'null'
+          maxLength: 255
+        createdAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+    MallInventoryLogPage:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - total
+      - page
+      - pageSize
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallInventoryLogView'
+        total:
+          type: integer
+          minimum: 0
+        page:
+          $ref: '#/components/schemas/PageNumber'
+        pageSize:
+          $ref: '#/components/schemas/PageSize'
+    MallCouponDiscountType:
+      type: string
+      enum:
+        - FIXED_AMOUNT
+        - PERCENTAGE
+    MallFundingParty:
+      type: string
+      enum:
+        - PLATFORM
+        - MERCHANT
+        - SHARED
+    MallCouponTemplateStatus:
+      type: string
+      enum:
+        - ACTIVE
+        - PAUSED
+        - EXPIRED
+    MallUserCouponStatus:
+      type: string
+      enum:
+        - AVAILABLE
+        - LOCKED
+        - USED
+        - EXPIRED
+    MallPayOrderStatus:
+      type: string
+      enum:
+        - UNPAID
+        - PAID
+        - CLOSED
+    MallOrderStatus:
+      type: string
+      enum:
+        - PENDING_PAYMENT
+        - PAID
+        - SHIPPED
+        - COMPLETED
+        - CLOSED
+    MallUpsertCartItemRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - skuId
+        - quantity
+      properties:
+        skuId:
+          $ref: '#/components/schemas/Id'
+        quantity:
+          type: integer
+          minimum: 1
+        selected:
+          type: boolean
+          default: true
+    MallCartItemView:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - skuId
+        - spuId
+        - merchantId
+        - spuTitle
+        - skuName
+        - spec
+        - unitPriceCents
+        - quantity
+        - selected
+        - availableQty
+        - available
+        - version
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        skuId:
+          $ref: '#/components/schemas/Id'
+        spuId:
+          $ref: '#/components/schemas/Id'
+        merchantId:
+          $ref: '#/components/schemas/Id'
+        spuTitle:
+          type: string
+          maxLength: 200
+        skuName:
+          type: string
+          maxLength: 200
+        spec:
+          type: object
+          additionalProperties: true
+        unitPriceCents:
+          type: integer
+          minimum: 0
+        quantity:
+          type: integer
+          minimum: 1
+        selected:
+          type: boolean
+        availableQty:
+          type: integer
+          minimum: 0
+        available:
+          type: boolean
+        version:
+          type: integer
+          minimum: 1
+        createdAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+        updatedAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+    MallCartView:
+      type: object
+      additionalProperties: false
+      required:
+        - memberId
+        - items
+        - selectedSubtotalCents
+        - selectedTotalQty
+      properties:
+        memberId:
+          $ref: '#/components/schemas/Id'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallCartItemView'
+        selectedSubtotalCents:
+          type: integer
+          minimum: 0
+        selectedTotalQty:
+          type: integer
+          minimum: 0
+    MallCreateCouponTemplateRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - templateCode
+        - name
+        - discountType
+        - fundingParty
+        - platformShareBps
+        - discountValue
+        - totalQuota
+        - validFrom
+        - validTo
+      properties:
+        merchantId:
+          type:
+            - string
+            - 'null'
+          maxLength: 20
+          pattern: ^(0|[1-9][0-9]{0,19})$
+        templateCode:
+          type: string
+          minLength: 1
+          maxLength: 64
+        name:
+          type: string
+          minLength: 1
+          maxLength: 128
+        discountType:
+          $ref: '#/components/schemas/MallCouponDiscountType'
+        fundingParty:
+          $ref: '#/components/schemas/MallFundingParty'
+        platformShareBps:
+          type: integer
+          minimum: 0
+          maximum: 10000
+        thresholdCents:
+          type: integer
+          minimum: 0
+          default: 0
+        discountValue:
+          type: integer
+          minimum: 1
+        maxDiscountCents:
+          type: integer
+          minimum: 0
+          default: 0
+        totalQuota:
+          type: integer
+          minimum: 1
+        perMemberLimit:
+          type: integer
+          minimum: 1
+          default: 1
+        validFrom:
+          $ref: '#/components/schemas/UtcTimestamp'
+        validTo:
+          $ref: '#/components/schemas/UtcTimestamp'
+    MallCouponTemplateView:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - tenantId
+        - merchantId
+        - templateCode
+        - name
+        - discountType
+        - fundingParty
+        - platformShareBps
+        - thresholdCents
+        - discountValue
+        - maxDiscountCents
+        - totalQuota
+        - issuedQty
+        - perMemberLimit
+        - validFrom
+        - validTo
+        - status
+        - version
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        tenantId:
+          type: string
+          maxLength: 64
+        merchantId:
+          type: string
+          maxLength: 20
+          pattern: ^(0|[1-9][0-9]{0,19})$
+        templateCode:
+          type: string
+          maxLength: 64
+        name:
+          type: string
+          maxLength: 128
+        discountType:
+          $ref: '#/components/schemas/MallCouponDiscountType'
+        fundingParty:
+          $ref: '#/components/schemas/MallFundingParty'
+        platformShareBps:
+          type: integer
+          minimum: 0
+          maximum: 10000
+        thresholdCents:
+          type: integer
+          minimum: 0
+        discountValue:
+          type: integer
+          minimum: 1
+        maxDiscountCents:
+          type: integer
+          minimum: 0
+        totalQuota:
+          type: integer
+          minimum: 1
+        issuedQty:
+          type: integer
+          minimum: 0
+        perMemberLimit:
+          type: integer
+          minimum: 1
+        validFrom:
+          $ref: '#/components/schemas/UtcTimestamp'
+        validTo:
+          $ref: '#/components/schemas/UtcTimestamp'
+        status:
+          $ref: '#/components/schemas/MallCouponTemplateStatus'
+        version:
+          type: integer
+          minimum: 1
+        createdAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+        updatedAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+    MallCouponTemplatePage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - total
+        - page
+        - pageSize
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallCouponTemplateView'
+        total:
+          type: integer
+          minimum: 0
+        page:
+          $ref: '#/components/schemas/PageNumber'
+        pageSize:
+          $ref: '#/components/schemas/PageSize'
+    MallUserCouponView:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - tenantId
+        - couponNo
+        - templateId
+        - memberId
+        - merchantId
+        - fundingParty
+        - platformShareBps
+        - discountType
+        - thresholdCents
+        - discountValue
+        - maxDiscountCents
+        - templateName
+        - status
+        - validFrom
+        - validTo
+        - version
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        tenantId:
+          type: string
+          maxLength: 64
+        couponNo:
+          type: string
+          maxLength: 64
+        templateId:
+          $ref: '#/components/schemas/Id'
+        memberId:
+          $ref: '#/components/schemas/Id'
+        merchantId:
+          type: string
+          maxLength: 20
+          pattern: ^(0|[1-9][0-9]{0,19})$
+        fundingParty:
+          $ref: '#/components/schemas/MallFundingParty'
+        platformShareBps:
+          type: integer
+          minimum: 0
+          maximum: 10000
+        discountType:
+          $ref: '#/components/schemas/MallCouponDiscountType'
+        thresholdCents:
+          type: integer
+          minimum: 0
+        discountValue:
+          type: integer
+          minimum: 1
+        maxDiscountCents:
+          type: integer
+          minimum: 0
+        templateName:
+          type: string
+          maxLength: 128
+        status:
+          $ref: '#/components/schemas/MallUserCouponStatus'
+        lockedPayOrderNo:
+          type:
+            - string
+            - 'null'
+          maxLength: 64
+        usedPayOrderNo:
+          type:
+            - string
+            - 'null'
+          maxLength: 64
+        lockedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          pattern: ^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$
+        usedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          pattern: ^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$
+        validFrom:
+          $ref: '#/components/schemas/UtcTimestamp'
+        validTo:
+          $ref: '#/components/schemas/UtcTimestamp'
+        version:
+          type: integer
+          minimum: 1
+        createdAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+        updatedAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+    MallUserCouponList:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallUserCouponView'
+    MallOrderLineInput:
+      type: object
+      additionalProperties: false
+      required:
+        - skuId
+        - quantity
+      properties:
+        skuId:
+          $ref: '#/components/schemas/Id'
+        quantity:
+          type: integer
+          minimum: 1
+    MallPreviewOrderRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallOrderLineInput'
+        fromCart:
+          type: boolean
+          default: false
+        couponNo:
+          type:
+            - string
+            - 'null'
+          maxLength: 64
+    MallOrderPreviewLineView:
+      type: object
+      additionalProperties: false
+      required:
+        - skuId
+        - spuId
+        - merchantId
+        - spuTitle
+        - skuName
+        - spec
+        - itemType
+        - warehouseCode
+        - unitPriceCents
+        - quantity
+        - lineSubtotalCents
+        - totalDiscountCents
+        - platformDiscountCents
+        - merchantDiscountCents
+        - payableAmountCents
+      properties:
+        skuId:
+          $ref: '#/components/schemas/Id'
+        spuId:
+          $ref: '#/components/schemas/Id'
+        merchantId:
+          $ref: '#/components/schemas/Id'
+        spuTitle:
+          type: string
+        skuName:
+          type: string
+        spec:
+          type: object
+          additionalProperties: true
+        itemType:
+          $ref: '#/components/schemas/MallItemType'
+        warehouseCode:
+          type: string
+        unitPriceCents:
+          type: integer
+          minimum: 0
+        quantity:
+          type: integer
+          minimum: 1
+        lineSubtotalCents:
+          type: integer
+          minimum: 0
+        totalDiscountCents:
+          type: integer
+          minimum: 0
+        platformDiscountCents:
+          type: integer
+          minimum: 0
+        merchantDiscountCents:
+          type: integer
+          minimum: 0
+        payableAmountCents:
+          type: integer
+          minimum: 0
+    MallOrderPreviewGroupView:
+      type: object
+      additionalProperties: false
+      required:
+        - merchantId
+        - goodsAmountCents
+        - shippingAmountCents
+        - totalDiscountCents
+        - platformDiscountCents
+        - merchantDiscountCents
+        - payableAmountCents
+        - lines
+      properties:
+        merchantId:
+          $ref: '#/components/schemas/Id'
+        goodsAmountCents:
+          type: integer
+          minimum: 0
+        shippingAmountCents:
+          type: integer
+          minimum: 0
+        totalDiscountCents:
+          type: integer
+          minimum: 0
+        platformDiscountCents:
+          type: integer
+          minimum: 0
+        merchantDiscountCents:
+          type: integer
+          minimum: 0
+        payableAmountCents:
+          type: integer
+          minimum: 0
+        lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallOrderPreviewLineView'
+    MallOrderPreviewResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - currency
+        - goodsAmountCents
+        - shippingAmountCents
+        - totalDiscountCents
+        - platformDiscountCents
+        - merchantDiscountCents
+        - payAmountCents
+        - groups
+      properties:
+        currency:
+          type: string
+        goodsAmountCents:
+          type: integer
+          minimum: 0
+        shippingAmountCents:
+          type: integer
+          minimum: 0
+        totalDiscountCents:
+          type: integer
+          minimum: 0
+        platformDiscountCents:
+          type: integer
+          minimum: 0
+        merchantDiscountCents:
+          type: integer
+          minimum: 0
+        payAmountCents:
+          type: integer
+          minimum: 0
+        couponNo:
+          type:
+            - string
+            - 'null'
+          maxLength: 64
+        groups:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallOrderPreviewGroupView'
+    MallPlaceOrderRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - idempotencyKey
+        - receiverName
+        - receiverMobile
+        - receiverAddress
+      properties:
+        idempotencyKey:
+          type: string
+          minLength: 1
+          maxLength: 128
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallOrderLineInput'
+        fromCart:
+          type: boolean
+          default: false
+        couponNo:
+          type:
+            - string
+            - 'null'
+          maxLength: 64
+        payChannel:
+          type:
+            - string
+            - 'null'
+          maxLength: 32
+        receiverName:
+          type: string
+          minLength: 1
+          maxLength: 64
+        receiverMobile:
+          type: string
+          minLength: 1
+          maxLength: 32
+        receiverAddress:
+          type: string
+          minLength: 1
+          maxLength: 512
+        buyerRemark:
+          type:
+            - string
+            - 'null'
+          maxLength: 255
+        ttlSeconds:
+          type: integer
+          minimum: 1
+          maximum: 86400
+    MallPayOrderView:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - tenantId
+        - payOrderNo
+        - idempotencyKey
+        - memberId
+        - currency
+        - goodsAmountCents
+        - shippingAmountCents
+        - totalDiscountCents
+        - platformDiscountCents
+        - merchantDiscountCents
+        - payAmountCents
+        - payChannel
+        - status
+        - expiresAt
+        - version
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        tenantId:
+          type: string
+        payOrderNo:
+          type: string
+        idempotencyKey:
+          type: string
+        memberId:
+          $ref: '#/components/schemas/Id'
+        currency:
+          type: string
+        goodsAmountCents:
+          type: integer
+          minimum: 0
+        shippingAmountCents:
+          type: integer
+          minimum: 0
+        totalDiscountCents:
+          type: integer
+          minimum: 0
+        platformDiscountCents:
+          type: integer
+          minimum: 0
+        merchantDiscountCents:
+          type: integer
+          minimum: 0
+        payAmountCents:
+          type: integer
+          minimum: 0
+        payChannel:
+          type: string
+        gatewayTradeNo:
+          type:
+            - string
+            - 'null'
+        ledgerHoldId:
+          type:
+            - string
+            - 'null'
+        ledgerTxId:
+          type:
+            - string
+            - 'null'
+          pattern: ^[1-9][0-9]{0,19}$
+        couponNo:
+          type:
+            - string
+            - 'null'
+        status:
+          $ref: '#/components/schemas/MallPayOrderStatus'
+        expiresAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+        paidAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          pattern: ^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$
+        closedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          pattern: ^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$
+        closeReason:
+          type:
+            - string
+            - 'null'
+        version:
+          type: integer
+          minimum: 1
+        createdAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+        updatedAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+    MallOrderView:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - tenantId
+        - orderNo
+        - payOrderId
+        - payOrderNo
+        - memberId
+        - merchantId
+        - goodsAmountCents
+        - shippingAmountCents
+        - totalDiscountCents
+        - platformDiscountCents
+        - merchantDiscountCents
+        - payableAmountCents
+        - refundedAmountCents
+        - status
+        - receiverName
+        - receiverMobile
+        - receiverAddress
+        - version
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        tenantId:
+          type: string
+        orderNo:
+          type: string
+        payOrderId:
+          $ref: '#/components/schemas/Id'
+        payOrderNo:
+          type: string
+        memberId:
+          $ref: '#/components/schemas/Id'
+        merchantId:
+          $ref: '#/components/schemas/Id'
+        goodsAmountCents:
+          type: integer
+          minimum: 0
+        shippingAmountCents:
+          type: integer
+          minimum: 0
+        totalDiscountCents:
+          type: integer
+          minimum: 0
+        platformDiscountCents:
+          type: integer
+          minimum: 0
+        merchantDiscountCents:
+          type: integer
+          minimum: 0
+        payableAmountCents:
+          type: integer
+          minimum: 0
+        refundedAmountCents:
+          type: integer
+          minimum: 0
+        status:
+          $ref: '#/components/schemas/MallOrderStatus'
+        receiverName:
+          type: string
+        receiverMobile:
+          type: string
+        receiverAddress:
+          type: string
+        buyerRemark:
+          type:
+            - string
+            - 'null'
+        payLedgerTxId:
+          type:
+            - string
+            - 'null'
+          pattern: ^[1-9][0-9]{0,19}$
+        settlementLedgerTxId:
+          type:
+            - string
+            - 'null'
+          pattern: ^[1-9][0-9]{0,19}$
+        paidAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          pattern: ^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$
+        completedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          pattern: ^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$
+        closedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          pattern: ^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$
+        closeReason:
+          type:
+            - string
+            - 'null'
+        version:
+          type: integer
+          minimum: 1
+        createdAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+        updatedAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+    MallOrderItemView:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - orderId
+        - orderNo
+        - payOrderNo
+        - merchantId
+        - spuId
+        - skuId
+        - spuTitle
+        - skuName
+        - specSnapshot
+        - itemType
+        - warehouseCode
+        - unitPriceCents
+        - quantity
+        - lineSubtotalCents
+        - totalDiscountCents
+        - platformDiscountCents
+        - merchantDiscountCents
+        - payableAmountCents
+        - refundedQty
+        - refundedAmountCents
+        - createdAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        orderId:
+          $ref: '#/components/schemas/Id'
+        orderNo:
+          type: string
+        payOrderNo:
+          type: string
+        merchantId:
+          $ref: '#/components/schemas/Id'
+        spuId:
+          $ref: '#/components/schemas/Id'
+        skuId:
+          $ref: '#/components/schemas/Id'
+        spuTitle:
+          type: string
+        skuName:
+          type: string
+        specSnapshot:
+          type: object
+          additionalProperties: true
+        itemType:
+          $ref: '#/components/schemas/MallItemType'
+        warehouseCode:
+          type: string
+        unitPriceCents:
+          type: integer
+          minimum: 0
+        quantity:
+          type: integer
+          minimum: 1
+        lineSubtotalCents:
+          type: integer
+          minimum: 0
+        totalDiscountCents:
+          type: integer
+          minimum: 0
+        platformDiscountCents:
+          type: integer
+          minimum: 0
+        merchantDiscountCents:
+          type: integer
+          minimum: 0
+        payableAmountCents:
+          type: integer
+          minimum: 0
+        refundedQty:
+          type: integer
+          minimum: 0
+        refundedAmountCents:
+          type: integer
+          minimum: 0
+        createdAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+    MallOrderPromoAllocationView:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - payOrderNo
+        - orderNo
+        - orderItemId
+        - merchantId
+        - promoType
+        - promoId
+        - fundingParty
+        - platformShareBps
+        - totalDiscountCents
+        - platformBearCents
+        - merchantBearCents
+        - createdAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        payOrderNo:
+          type: string
+        orderNo:
+          type: string
+        orderItemId:
+          $ref: '#/components/schemas/Id'
+        merchantId:
+          $ref: '#/components/schemas/Id'
+        promoType:
+          type: string
+        promoId:
+          $ref: '#/components/schemas/Id'
+        couponNo:
+          type:
+            - string
+            - 'null'
+        fundingParty:
+          $ref: '#/components/schemas/MallFundingParty'
+        platformShareBps:
+          type: integer
+          minimum: 0
+          maximum: 10000
+        totalDiscountCents:
+          type: integer
+          minimum: 0
+        platformBearCents:
+          type: integer
+          minimum: 0
+        merchantBearCents:
+          type: integer
+          minimum: 0
+        createdAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+    MallOrderDetailView:
+      type: object
+      additionalProperties: false
+      required:
+        - order
+        - items
+        - promoAllocations
+      properties:
+        order:
+          $ref: '#/components/schemas/MallOrderView'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallOrderItemView'
+        promoAllocations:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallOrderPromoAllocationView'
+    MallPaymentInitiationView:
+      type: object
+      additionalProperties: false
+      required:
+        - payChannel
+        - gatewayOrderNo
+        - payUrl
+        - extraParams
+      properties:
+        payChannel:
+          type: string
+        gatewayOrderNo:
+          type: string
+        payUrl:
+          type: string
+        extraParams:
+          type: object
+          additionalProperties: true
+    MallPlaceOrderResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - payOrder
+        - orders
+        - idempotentReplay
+      properties:
+        payOrder:
+          $ref: '#/components/schemas/MallPayOrderView'
+        orders:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallOrderDetailView'
+        paymentInitiation:
+          $ref: '#/components/schemas/MallPaymentInitiationView'
+        idempotentReplay:
+          type: boolean
+    MallOrderPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - total
+        - page
+        - pageSize
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallOrderView'
+        total:
+          type: integer
+          minimum: 0
+        page:
+          $ref: '#/components/schemas/PageNumber'
+        pageSize:
+          $ref: '#/components/schemas/PageSize'
+    MallPaymentCallbackRequest:
+      type: object
+      additionalProperties: true
+    MallPaymentCallbackResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - payOrder
+        - orders
+        - idempotentReplay
+      properties:
+        payOrder:
+          $ref: '#/components/schemas/MallPayOrderView'
+        orders:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallOrderView'
+        idempotentReplay:
+          type: boolean

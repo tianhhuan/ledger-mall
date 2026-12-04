@@ -41,6 +41,7 @@ public final class B2b2cGovernancePolicy implements GovernancePolicy {
         }
         boolean requiresReview = !scope.isAdminPlatform() && (operationType == MerchantOperationType.CREATE_PRODUCT
                 || operationType == MerchantOperationType.UPDATE_PRODUCT
+                || operationType == MerchantOperationType.PUBLISH_PRODUCT
                 || operationType == MerchantOperationType.SUBMIT_SETTLEMENT);
         return Future.succeededFuture(new MerchantOperationDecision(
                 true,

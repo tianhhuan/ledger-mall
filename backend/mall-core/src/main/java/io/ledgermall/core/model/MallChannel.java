@@ -9,5 +9,6 @@ public enum MallChannel {
     APP,
     ADMIN_PLATFORM,
     MERCHANT_PORTAL,
-    API
+    API,
+    SYSTEM
 }
