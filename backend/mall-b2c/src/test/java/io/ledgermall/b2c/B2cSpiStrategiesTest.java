@@ -87,6 +87,22 @@ final class B2cSpiStrategiesTest {
             assertEquals(10_000L, debit);
             assertEquals(debit, credit);
         }
+
+        // Pre-settlement refund -> DR PLATFORM_ESCROW_PAYABLE, CR BUYER_BALANCE(member 77)
+        var preRefund = settlement.planSettlement(customerScope,
+                new SettlementRequest(SettlementEventType.AFTER_SALE_REFUNDED, "ORD-B2C-2", 1L,
+                        4_000L, 0L, 0L, null, false, "BUYER_BALANCE", 77L, null, "AS-1")).result();
+        assertEquals("PLATFORM_ESCROW_PAYABLE", preRefund.legs().get(0).accountRole());
+        assertEquals("BUYER_BALANCE", preRefund.legs().get(1).accountRole());
+        assertEquals(77L, preRefund.legs().get(1).memberId());
+        assertEquals(77L, preRefund.legs().get(1).ledgerOwnerId());
+
+        // Post-settlement refund -> DR SELF_OPERATED_REVENUE, CR PLATFORM_REFUND_PAYABLE
+        var postRefund = settlement.planSettlement(customerScope,
+                new SettlementRequest(SettlementEventType.AFTER_SALE_REFUNDED, "ORD-B2C-2", 1L,
+                        4_000L, 0L, 0L, null, true, "PLATFORM_REFUND_PAYABLE", null, null, "AS-2")).result();
+        assertEquals("SELF_OPERATED_REVENUE", postRefund.legs().get(0).accountRole());
+        assertEquals("PLATFORM_REFUND_PAYABLE", postRefund.legs().get(1).accountRole());
     }
 
     @Test

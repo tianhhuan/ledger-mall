@@ -1,0 +1,499 @@
+openapi: 3.1.0
+info:
+  title: LedgerMall B2C Extension API
+  version: 0.1.0
+  description: LedgerMall Phase 2B B2C exclusive extension contract (member tier configuration, growth & points loyalty ledger, and points coupon redemption).
+tags:
+  - name: MallB2cAdminLoyalty
+    description: B 端自营会员等级与积分调账管理
+  - name: MallB2cLoyalty
+    description: C 端会员等级、积分流水与积分兑券
+paths:
+  /api/v1/mall/admin/b2c/tiers:
+    get:
+      tags:
+        - MallB2cAdminLoyalty
+      operationId: mallB2cAdminListTiers
+      summary: B 端查询会员等级配置列表
+      x-extension: true
+      x-permission: mall:b2c-loyalty:read
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallB2cTierListResponse'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/admin/b2c/tiers/{tierCode}:
+    put:
+      tags:
+        - MallB2cAdminLoyalty
+      operationId: mallB2cAdminUpdateTier
+      summary: B 端更新会员等级门槛与积分倍率
+      x-extension: true
+      x-permission: mall:b2c-loyalty:write
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: tierCode
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 32
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallB2cUpdateTierRequest'
+      responses:
+        '200':
+          description: 更新成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallB2cTierView'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/admin/b2c/members/{memberId}/loyalty:
+    get:
+      tags:
+        - MallB2cAdminLoyalty
+      operationId: mallB2cAdminGetMemberLoyalty
+      summary: B 端查询会员等级与积分账户详情
+      x-extension: true
+      x-permission: mall:b2c-loyalty:read
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: memberId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallB2cLoyaltyProfileView'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/admin/b2c/members/{memberId}/points/adjust:
+    post:
+      tags:
+        - MallB2cAdminLoyalty
+      operationId: mallB2cAdminAdjustMemberPoints
+      summary: B 端手动调整会员积分与成长值
+      x-extension: true
+      x-permission: mall:b2c-loyalty:write
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: memberId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallB2cAdjustPointsRequest'
+      responses:
+        '200':
+          description: 调账成功或幂等重放。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallB2cAdjustPointsResponse'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/b2c/loyalty/me:
+    get:
+      tags:
+        - MallB2cLoyalty
+      operationId: mallB2cGetMyLoyalty
+      summary: C 端查询我的会员等级与积分账户
+      x-extension: true
+      security:
+        - mallBearerAuth: []
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallB2cLoyaltyProfileView'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/b2c/loyalty/points/ledger:
+    get:
+      tags:
+        - MallB2cLoyalty
+      operationId: mallB2cListMyPointsLedger
+      summary: C 端分页查询我的积分流水
+      x-extension: true
+      security:
+        - mallBearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallB2cPointsLedgerPage'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/b2c/loyalty/points/redeem-coupon:
+    post:
+      tags:
+        - MallB2cLoyalty
+      operationId: mallB2cRedeemCoupon
+      summary: C 端积分兑换自营优惠券
+      x-extension: true
+      security:
+        - mallBearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallB2cRedeemCouponRequest'
+      responses:
+        '200':
+          description: 兑换成功或幂等重放。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallB2cRedeemCouponResponse'
+        default:
+          $ref: '#/components/responses/Error'
+
+components:
+  schemas:
+    MallB2cTierStatus:
+      type: string
+      enum:
+        - ACTIVE
+        - DISABLED
+
+    MallB2cPointsChangeType:
+      type: string
+      enum:
+        - ORDER_EARN
+        - AFTERSALE_CLAWBACK
+        - COUPON_REDEEM
+        - ADMIN_ADJUST
+
+    MallB2cTierView:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - tierCode
+        - tierName
+        - minGrowthValue
+        - pointsRateBps
+        - sortOrder
+        - status
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        tierCode:
+          type: string
+          maxLength: 32
+        tierName:
+          type: string
+          maxLength: 64
+        minGrowthValue:
+          type: integer
+          minimum: 0
+        pointsRateBps:
+          type: integer
+          minimum: 0
+          maximum: 100000
+        sortOrder:
+          type: integer
+        status:
+          $ref: '#/components/schemas/MallB2cTierStatus'
+        createdAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+        updatedAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+
+    MallB2cTierListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallB2cTierView'
+
+    MallB2cUpdateTierRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        tierName:
+          type: string
+          minLength: 1
+          maxLength: 64
+        minGrowthValue:
+          type: integer
+          minimum: 0
+        pointsRateBps:
+          type: integer
+          minimum: 0
+          maximum: 100000
+        sortOrder:
+          type: integer
+        status:
+          $ref: '#/components/schemas/MallB2cTierStatus'
+
+    MallB2cMemberAccountView:
+      type: object
+      additionalProperties: false
+      required:
+        - memberId
+        - tierCode
+        - growthValue
+        - pointsBalance
+        - lifetimePointsEarned
+        - lifetimePointsSpent
+        - version
+        - createdAt
+        - updatedAt
+      properties:
+        memberId:
+          $ref: '#/components/schemas/Id'
+        tierCode:
+          type: string
+          maxLength: 32
+        growthValue:
+          type: integer
+          minimum: 0
+        pointsBalance:
+          type: integer
+          minimum: 0
+        lifetimePointsEarned:
+          type: integer
+          minimum: 0
+        lifetimePointsSpent:
+          type: integer
+          minimum: 0
+        version:
+          type: integer
+          minimum: 0
+        createdAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+        updatedAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+
+    MallB2cLoyaltyProfileView:
+      type: object
+      additionalProperties: false
+      required:
+        - account
+      properties:
+        account:
+          $ref: '#/components/schemas/MallB2cMemberAccountView'
+        currentTier:
+          $ref: '#/components/schemas/MallB2cTierView'
+        nextTier:
+          $ref: '#/components/schemas/MallB2cTierView'
+
+    MallB2cPointsLedgerView:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - memberId
+        - changeType
+        - deltaPoints
+        - balanceAfter
+        - growthDelta
+        - idempotencyKey
+        - createdAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        memberId:
+          $ref: '#/components/schemas/Id'
+        changeType:
+          $ref: '#/components/schemas/MallB2cPointsChangeType'
+        deltaPoints:
+          type: integer
+        balanceAfter:
+          type: integer
+          minimum: 0
+        growthDelta:
+          type: integer
+        refType:
+          type: string
+          maxLength: 32
+        refId:
+          type: string
+          maxLength: 64
+        idempotencyKey:
+          type: string
+          maxLength: 128
+        remark:
+          type: string
+          maxLength: 255
+        createdAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+
+    MallB2cPointsLedgerPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - total
+        - page
+        - pageSize
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallB2cPointsLedgerView'
+        total:
+          type: integer
+          minimum: 0
+        page:
+          $ref: '#/components/schemas/PageNumber'
+        pageSize:
+          $ref: '#/components/schemas/PageSize'
+
+    MallB2cAdjustPointsRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - idempotencyKey
+        - deltaPoints
+      properties:
+        idempotencyKey:
+          type: string
+          minLength: 1
+          maxLength: 128
+        deltaPoints:
+          type: integer
+        growthDelta:
+          type: integer
+          default: 0
+        remark:
+          type: string
+          maxLength: 255
+
+    MallB2cAdjustPointsResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - account
+        - ledgerEntry
+        - idempotentReplay
+      properties:
+        account:
+          $ref: '#/components/schemas/MallB2cMemberAccountView'
+        ledgerEntry:
+          $ref: '#/components/schemas/MallB2cPointsLedgerView'
+        idempotentReplay:
+          type: boolean
+
+    MallB2cRedeemCouponRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - idempotencyKey
+        - templateId
+        - pointsCost
+      properties:
+        idempotencyKey:
+          type: string
+          minLength: 1
+          maxLength: 128
+        templateId:
+          $ref: '#/components/schemas/Id'
+        pointsCost:
+          type: integer
+          minimum: 1
+
+    MallB2cRedeemedCouponView:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - couponNo
+        - templateId
+        - memberId
+        - merchantId
+        - templateName
+        - discountType
+        - thresholdCents
+        - discountValue
+        - status
+        - validFrom
+        - validTo
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        couponNo:
+          type: string
+          maxLength: 64
+        templateId:
+          $ref: '#/components/schemas/Id'
+        memberId:
+          $ref: '#/components/schemas/Id'
+        merchantId:
+          $ref: '#/components/schemas/Id'
+        templateName:
+          type: string
+        discountType:
+          type: string
+        thresholdCents:
+          type: integer
+        discountValue:
+          type: integer
+        status:
+          type: string
+        validFrom:
+          $ref: '#/components/schemas/UtcTimestamp'
+        validTo:
+          $ref: '#/components/schemas/UtcTimestamp'
+
+    MallB2cRedeemCouponResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - account
+        - ledgerEntry
+        - idempotentReplay
+      properties:
+        account:
+          $ref: '#/components/schemas/MallB2cMemberAccountView'
+        ledgerEntry:
+          $ref: '#/components/schemas/MallB2cPointsLedgerView'
+        coupon:
+          $ref: '#/components/schemas/MallB2cRedeemedCouponView'
+        idempotentReplay:
+          type: boolean

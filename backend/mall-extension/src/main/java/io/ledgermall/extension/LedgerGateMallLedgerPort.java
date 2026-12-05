@@ -1,6 +1,7 @@
 package io.ledgermall.extension;
 
 import io.ledger.core.LedgerFacade;
+import io.ledger.core.command.AccountQuery;
 import io.ledger.core.command.CreateAccountCommand;
 import io.ledger.core.command.CreateHoldCommand;
 import io.ledger.core.command.EntryCommand;
@@ -10,10 +11,12 @@ import io.ledger.core.command.SettleHoldCommand;
 import io.ledger.core.command.VoidHoldCommand;
 import io.ledger.core.error.LedgerErrorCode;
 import io.ledger.core.error.LedgerException;
+import io.ledger.core.model.Account;
 import io.ledger.core.model.AccountType;
 import io.ledger.core.model.Direction;
 import io.ledger.core.model.HoldStatus;
 import io.ledger.core.model.OverdraftPolicy;
+import io.ledger.core.model.ReconcileReport;
 import io.ledger.core.model.TxType;
 import io.ledgermall.core.error.MallErrorCode;
 import io.ledgermall.core.error.MallException;
@@ -105,16 +108,37 @@ public final class LedgerGateMallLedgerPort implements MallLedgerPort {
     }
 
     @Override
+    public Future<LedgerAccountBalance> getAccountBalance(MallScope scope, AccountSpec spec) {
+        if (scope == null || spec == null) {
+            return Future.failedFuture(new MallException(MallErrorCode.INVALID_ARGUMENT, "scope/spec required"));
+        }
+        String ledgerCode = ledgerCode(scope);
+        AccountDefinition def = resolveAccountDefinition(spec.accountRole(), spec.ownerId());
+        return ledgerFacade.accounts().listAccounts(new AccountQuery(
+                        ledgerCode, spec.currency(), def.accountType(), def.ownerType(), def.ownerId(),
+                        null, def.accountCode(), 1, 20))
+                .map(page -> page.items().stream()
+                        .filter(account -> account.accountCode().equals(def.accountCode()))
+                        .findFirst()
+                        .map(account -> new LedgerAccountBalance(
+                                account.balance(),
+                                account.frozen(),
+                                account.balance() - account.frozen()))
+                        .orElse(new LedgerAccountBalance(0L, 0L, 0L)))
+                .recover(LedgerGateMallLedgerPort::mapLedgerFailure);
+    }
+
+    @Override
     public Future<String> holdWithConnection(SqlConnection conn, MallScope scope, LedgerHoldRequest request,
                                              Map<String, String> resolvedAccounts) {
         if (conn == null || scope == null || request == null || resolvedAccounts == null) {
             return Future.failedFuture(new MallException(MallErrorCode.INVALID_ARGUMENT, "Invalid hold arguments"));
         }
-        String buyerKey = MallLedgerPort.accountKey("BUYER_BALANCE", request.memberId());
-        String accountIdStr = resolvedAccounts.get(buyerKey);
+        String accountKey = request.account().key();
+        String accountIdStr = resolvedAccounts.get(accountKey);
         if (accountIdStr == null) {
             return Future.failedFuture(new MallException(MallErrorCode.INVALID_ARGUMENT, "resolvedAccounts",
-                    "Missing resolved account for " + buyerKey));
+                    "Missing resolved account for " + accountKey));
         }
         long accountId = Long.parseLong(accountIdStr);
         String ledgerCode = ledgerCode(scope);
@@ -160,6 +184,52 @@ public final class LedgerGateMallLedgerPort implements MallLedgerPort {
     }
 
     @Override
+    public Future<String> settleHoldDirectWithConnection(SqlConnection conn, MallScope scope, String holdIdStr,
+                                                         AccountSpec targetAccount, long amountCents,
+                                                         String idempotencyKey, String memo) {
+        if (conn == null || scope == null || holdIdStr == null || holdIdStr.isBlank()
+                || targetAccount == null || amountCents <= 0
+                || idempotencyKey == null || idempotencyKey.isBlank()) {
+            return Future.failedFuture(new MallException(
+                    MallErrorCode.INVALID_ARGUMENT, "Invalid direct settle hold arguments"));
+        }
+        long holdId = Long.parseLong(holdIdStr);
+        String ledgerCode = ledgerCode(scope);
+        String actor = scope.operatorId() != null ? "mall:" + scope.operatorId() : scope.channel().name();
+        AccountDefinition targetDef = resolveAccountDefinition(targetAccount.accountRole(), targetAccount.ownerId());
+        LedgerFacade bound = ledgerFacade.withConnection(conn);
+        return bound.accounts().listAccounts(new AccountQuery(
+                        ledgerCode, targetAccount.currency(), targetDef.accountType(),
+                        targetDef.ownerType(), targetDef.ownerId(), null, targetDef.accountCode(), 1, 20))
+                .compose(page -> {
+                    Account target = page.items().stream()
+                            .filter(account -> account.accountCode().equals(targetDef.accountCode()))
+                            .findFirst()
+                            .orElseThrow(() -> new MallException(MallErrorCode.INVALID_ARGUMENT, "targetAccount",
+                                    "Target ledger account is not provisioned: " + targetDef.accountCode()));
+                    return bound.holds().getHold(ledgerCode, holdId).compose(hold ->
+                            bound.accounts().getAccount(ledgerCode, hold.accountId()).compose(source ->
+                                    bound.holds().settleHold(new SettleHoldCommand(
+                                            ledgerCode,
+                                            holdId,
+                                            idempotencyKey,
+                                            amountCents,
+                                            List.of(new EntryCommand(
+                                                    target.id(),
+                                                    targetAccount.currency(),
+                                                    source.normalSide(),
+                                                    amountCents)),
+                                            memo,
+                                            null,
+                                            actor))))
+                            .map(settled -> settled.settleTxId() == null
+                                    ? null
+                                    : Long.toString(settled.settleTxId()));
+                })
+                .recover(LedgerGateMallLedgerPort::mapLedgerFailure);
+    }
+
+    @Override
     public Future<Long> postSettlementWithConnection(SqlConnection conn, MallScope scope, SettlementPlan plan,
                                                      Map<String, String> resolvedAccounts, String captureHoldId) {
         if (conn == null || scope == null || plan == null || resolvedAccounts == null) {
@@ -190,11 +260,12 @@ public final class LedgerGateMallLedgerPort implements MallLedgerPort {
             var entries = new ArrayList<EntryCommand>(plan.legs().size());
             String assetCode = resolveCurrencyFromPlan(bound, ledgerCode, plan, resolvedAccounts);
             for (SettlementLeg leg : plan.legs()) {
+                long ownerId = leg.ledgerOwnerId();
                 String accountIdStr = resolvedAccounts.get(
-                        MallLedgerPort.accountKey(leg.accountRole(), leg.merchantId()));
+                        MallLedgerPort.accountKey(leg.accountRole(), ownerId));
                 if (accountIdStr == null) {
                     return Future.failedFuture(new MallException(MallErrorCode.INVALID_ARGUMENT, "resolvedAccounts",
-                            "Missing resolved account for " + leg.accountRole() + ":" + leg.merchantId()));
+                            "Missing resolved account for " + leg.accountRole() + ":" + ownerId));
                 }
                 entries.add(new EntryCommand(
                         Long.parseLong(accountIdStr),
@@ -202,9 +273,12 @@ public final class LedgerGateMallLedgerPort implements MallLedgerPort {
                         leg.side() == SettlementSide.DEBIT ? Direction.DEBIT : Direction.CREDIT,
                         leg.amountCents()));
             }
+            String txIdemKey = (plan.txIdempotencyKey() != null && !plan.txIdempotencyKey().isBlank())
+                    ? plan.txIdempotencyKey()
+                    : "MALL:" + plan.eventType().name() + ":" + plan.orderNo();
             return bound.posting().postTransaction(new PostTxCommand(
                             ledgerCode,
-                            "MALL:" + plan.eventType().name() + ":" + plan.orderNo(),
+                            txIdemKey,
                             TxType.TRANSFER,
                             entries,
                             "MALL_ORDER",
@@ -214,6 +288,45 @@ public final class LedgerGateMallLedgerPort implements MallLedgerPort {
                             actor))
                     .map(posting -> posting.transaction().id());
         }).recover(LedgerGateMallLedgerPort::mapLedgerFailure);
+    }
+
+    @Override
+    public Future<LedgerReconcileSummary> reconcile(String ledgerCode) {
+        if (ledgerCode == null || ledgerCode.isBlank()) {
+            return Future.failedFuture(new MallException(
+                    MallErrorCode.INVALID_ARGUMENT, "ledgerCode", "ledgerCode is required"));
+        }
+        String normalized = ledgerCode.strip();
+        return ledgerFacade.reconciliation().reconcile(normalized)
+                .compose(report -> ledgerFacade.accounts().listAccounts(new AccountQuery(
+                                normalized, null, null, null, null, null, null, 1, 1))
+                        .map(page -> toSummary(report, Math.toIntExact(Math.min(Integer.MAX_VALUE, page.total())))))
+                .recover(LedgerGateMallLedgerPort::mapLedgerFailure);
+    }
+
+    private static LedgerReconcileSummary toSummary(ReconcileReport report, int accountCount) {
+        var trialBalances = report.trialBalances().stream()
+                .map(tb -> new TrialBalanceSummary(
+                        tb.assetCode(), tb.debit().toString(), tb.credit().toString(), tb.balanced()))
+                .toList();
+        var balanceMismatches = report.balanceMismatches().stream()
+                .map(m -> new AccountMismatchSummary(
+                        m.accountId(), m.assetCode(), m.actual(), m.expected().toString()))
+                .toList();
+        var frozenMismatches = report.frozenMismatches().stream()
+                .map(m -> new AccountMismatchSummary(
+                        m.accountId(), m.assetCode(), m.actual(), m.expected().toString()))
+                .toList();
+        int unbalancedTrials = (int) report.trialBalances().stream().filter(tb -> !tb.balanced()).count();
+        int discrepancyCount = unbalancedTrials + balanceMismatches.size() + frozenMismatches.size();
+        return new LedgerReconcileSummary(
+                report.ledgerCode(),
+                report.balanced(),
+                accountCount,
+                discrepancyCount,
+                trialBalances,
+                balanceMismatches,
+                frozenMismatches);
     }
 
     private static long resolveClearingAccountId(SettlementPlan plan, Map<String, String> resolvedAccounts) {
@@ -259,6 +372,9 @@ public final class LedgerGateMallLedgerPort implements MallLedgerPort {
             case "PLATFORM_CASH_CLEARING" -> new AccountDefinition(
                     code, "Platform Cash Clearing #" + ownerId,
                     AccountType.ASSET, Direction.DEBIT, OverdraftPolicy.ALLOW, "PLATFORM", Long.toString(ownerId));
+            case "PLATFORM_PAYOUT_CLEARING" -> new AccountDefinition(
+                    code, "Platform Payout Clearing #" + ownerId,
+                    AccountType.ASSET, Direction.DEBIT, OverdraftPolicy.ALLOW, "PLATFORM", Long.toString(ownerId));
             case "PLATFORM_ESCROW_PAYABLE" -> new AccountDefinition(
                     code, "Platform Escrow Payable #" + ownerId,
                     AccountType.LIABILITY, Direction.CREDIT, OverdraftPolicy.FORBID, "MERCHANT", Long.toString(ownerId));
@@ -271,6 +387,9 @@ public final class LedgerGateMallLedgerPort implements MallLedgerPort {
             case "PLATFORM_COMMISSION_REVENUE" -> new AccountDefinition(
                     code, "Platform Commission Revenue #" + ownerId,
                     AccountType.REVENUE, Direction.CREDIT, OverdraftPolicy.FORBID, "PLATFORM", Long.toString(ownerId));
+            case "PLATFORM_PROMO_EXPENSE" -> new AccountDefinition(
+                    code, "Platform Promo Expense #" + ownerId,
+                    AccountType.EXPENSE, Direction.DEBIT, OverdraftPolicy.ALLOW, "PLATFORM", Long.toString(ownerId));
             case "PLATFORM_REFUND_PAYABLE" -> new AccountDefinition(
                     code, "Platform Refund Payable #" + ownerId,
                     AccountType.LIABILITY, Direction.CREDIT, OverdraftPolicy.FORBID, "PLATFORM", Long.toString(ownerId));

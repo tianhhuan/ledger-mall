@@ -80,11 +80,13 @@ final class MallTradeLedgerOutboxRealDbTest {
     void scenario1B2cSingleOrderCartAndGatewayCapture(@TempDir Path tempDir) throws Exception {
         TestEnvironment.requireServices();
         Path migrationsDir = MallContractTest.repoRoot().resolve("db/migrations/modules/mall-core");
+        Path b2cMigrationsDir = MallContractTest.repoRoot().resolve("db/migrations/modules/mall-b2c");
 
         try (var env = new TestEnvironment(tempDir.resolve("s1-b2c"))) {
             env.migrateBase();
             await(new SchemaBaseline(env.setup).verify());
             env.migrateModule("mall-core", migrationsDir);
+            env.migrateModule("mall-b2c", b2cMigrationsDir);
             await(env.setup.query("UPDATE sys_config SET config_value = 'false' WHERE config_key = 'auth.captcha.enabled'")
                     .execute());
 
@@ -154,7 +156,7 @@ final class MallTradeLedgerOutboxRealDbTest {
             CONTRACT.validateResponse(OPS.get("mallGetCart"), cartAfter);
             assertEquals(0, cartAfter.getJsonArray("items").size());
 
-            // Signed payment callback -> complete order -> check B2C SELF_OPERATED_REVENUE ledger balance
+            // Signed payment callback -> ship physical order -> complete order -> check B2C SELF_OPERATED_REVENUE
             JsonObject cbBody = new JsonObject()
                     .put("payOrderNo", payOrderNo)
                     .put("gatewayTradeNo", "GW-B2C-001")
@@ -162,6 +164,21 @@ final class MallTradeLedgerOutboxRealDbTest {
                     .put("currency", "CNY")
                     .put("status", "SUCCEEDED");
             assertStatus(200, sendSignedCallback(env, "MOCK_GATEWAY", cbBody, null));
+
+            JsonArray b2cItems = placed.getJsonArray("orders").getJsonObject(0).getJsonArray("items");
+            JsonArray shipItems = new JsonArray();
+            for (int i = 0; i < b2cItems.size(); i++) {
+                JsonObject item = b2cItems.getJsonObject(i);
+                shipItems.add(new JsonObject()
+                        .put("orderItemId", item.getString("id"))
+                        .put("quantity", item.getInteger("quantity")));
+            }
+            assertStatus(201, send(env, "POST", "/api/v1/mall/admin/orders/" + orderNo + "/shipments",
+                    adminToken, new JsonObject()
+                            .put("carrierCode", "SF")
+                            .put("carrierName", "顺丰速运")
+                            .put("trackingNo", "SF-B2C-001")
+                            .put("items", shipItems)));
 
             HttpResponse<String> completeResp = assertStatus(200, send(env, "POST",
                     "/api/v1/mall/orders/" + orderNo + "/complete", memberToken, null));
@@ -187,11 +204,13 @@ final class MallTradeLedgerOutboxRealDbTest {
     void scenarios1To6B2b2cFullTradeLedgerOutboxConcurrencyAndIsolation(@TempDir Path tempDir) throws Exception {
         TestEnvironment.requireServices();
         Path migrationsDir = MallContractTest.repoRoot().resolve("db/migrations/modules/mall-core");
+        Path b2b2cMigrationsDir = MallContractTest.repoRoot().resolve("db/migrations/modules/mall-b2b2c");
 
         try (var env = new TestEnvironment(tempDir.resolve("s1-6-b2b2c"))) {
             env.migrateBase();
             await(new SchemaBaseline(env.setup).verify());
             env.migrateModule("mall-core", migrationsDir);
+            env.migrateModule("mall-b2b2c", b2b2cMigrationsDir);
             await(env.setup.query("""
                     INSERT INTO mall_merchant (id, tenant_id, merchant_code, merchant_name, merchant_type, status)
                     VALUES (2, 'default', 'MCH_2', '严选商家二号', 'THIRD_PARTY', 'ACTIVE')
@@ -199,7 +218,7 @@ final class MallTradeLedgerOutboxRealDbTest {
             await(env.setup.query("UPDATE sys_config SET config_value = 'false' WHERE config_key = 'auth.captcha.enabled'")
                     .execute());
 
-            var cfg = startConfig(env);
+            var cfg = startConfig(env, true);
             assertEquals(2, cfg.database().poolSize());
             await(env.start(cfg, List.of(new LedgerAdminExtension(), new MallB2b2cExtension(), new MallExtension())));
 
@@ -601,7 +620,18 @@ final class MallTradeLedgerOutboxRealDbTest {
                     executor.shutdownNow();
                 }
 
-                // === Scenario 6b: Complete Merchant-2 Sub-Order (500 bps Commission Split) ===
+                // === Scenario 6b: Ship & Complete Merchant-2 Sub-Order (Caliber B 500 bps Commission Split) ===
+                JsonObject m2Item0 = firstRes.getJsonArray("orders").getJsonObject(1)
+                        .getJsonArray("items").getJsonObject(0);
+                assertStatus(201, send(env, "POST", "/api/v1/mall/admin/orders/" + orderNoM2 + "/shipments",
+                        adminToken, new JsonObject()
+                                .put("carrierCode", "JD")
+                                .put("carrierName", "京东物流")
+                                .put("trackingNo", "JD-M2-001")
+                                .put("items", new JsonArray().add(new JsonObject()
+                                        .put("orderItemId", m2Item0.getString("id"))
+                                        .put("quantity", m2Item0.getInteger("quantity"))))));
+
                 HttpResponse<String> completeResp = assertStatus(200, send(env, "POST",
                         "/api/v1/mall/orders/" + orderNoM2 + "/complete", memberAToken, null));
                 JsonObject completedM2 = new JsonObject(completeResp.body());
@@ -609,9 +639,10 @@ final class MallTradeLedgerOutboxRealDbTest {
                 assertEquals("COMPLETED", completedM2.getJsonObject("order").getString("status"));
                 assertNotNull(completedM2.getJsonObject("order").getString("settlementLedgerTxId"));
 
-                // 9000 * 500 / 10000 = 450 commission, 8550 merchant net payable, 0 remaining escrow for M2
-                assertEquals(450L, accountBalance(pool, "MALL:PLATFORM_COMMISSION_REVENUE:1"));
-                assertEquals(8550L, accountBalance(pool, "MALL:MERCHANT_SETTLEMENT_PAYABLE:2"));
+                // Caliber B: grossBase = 9000 + 600 = 9600; 9600 * 500 / 10000 = 480 commission, 9120 merchant net
+                assertEquals(600L, accountBalance(pool, "MALL:PLATFORM_PROMO_EXPENSE:1"));
+                assertEquals(480L, accountBalance(pool, "MALL:PLATFORM_COMMISSION_REVENUE:1"));
+                assertEquals(9120L, accountBalance(pool, "MALL:MERCHANT_SETTLEMENT_PAYABLE:2"));
                 assertEquals(0L, accountBalance(pool, "MALL:PLATFORM_ESCROW_PAYABLE:2"));
                 assertTrue(await(ledger.reconciliation().reconcile("mall-default")).balanced());
 
@@ -648,13 +679,25 @@ final class MallTradeLedgerOutboxRealDbTest {
     }
 
     private io.adminplatform.runtime.AppConfig startConfig(TestEnvironment env) {
-        return env.config(env.port, false, Map.of(
-                "MYSQL_POOL_SIZE", "2",
-                "APP_LEDGER_EXTENSION_ENABLED", "true",
-                "OUTBOX_POLL_INTERVAL_MS", "150",
-                "APP_MODULE_MALL_PAYMENT_SECRET", PAYMENT_SECRET,
-                "APP_MODULE_MALL_JWT_SECRET", "mall-jwt-secret-" + env.suffix + "-" + env.suffix,
-                "APP_MODULE_MALL_BCRYPT_COST", "4"));
+        return startConfig(env, false);
+    }
+
+    private io.adminplatform.runtime.AppConfig startConfig(TestEnvironment env, boolean b2b2c) {
+        var settings = new java.util.LinkedHashMap<String, String>();
+        settings.put("MYSQL_POOL_SIZE", "2");
+        settings.put("APP_LEDGER_EXTENSION_ENABLED", "true");
+        settings.put("OUTBOX_POLL_INTERVAL_MS", "150");
+        settings.put("APP_MODULE_MALL_PAYMENT_SECRET", PAYMENT_SECRET);
+        settings.put("APP_MODULE_MALL_JWT_SECRET", "mall-jwt-secret-" + env.suffix + "-" + env.suffix);
+        settings.put("APP_MODULE_MALL_BCRYPT_COST", "4");
+        if (b2b2c) {
+            settings.put("APP_MODULE_MALL_MERCHANT_JWT_SECRET",
+                    "merchant-jwt-secret-" + env.suffix + "-" + env.suffix);
+            settings.put("APP_MODULE_MALL_MERCHANT_CRYPTO_KEY",
+                    java.util.Base64.getEncoder().encodeToString(
+                            "0123456789abcdef0123456789abcdef".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        }
+        return env.config(env.port, false, settings);
     }
 
     private List<JsonObject> fireConcurrentPlaceOrder(TestEnvironment env, String memberToken,

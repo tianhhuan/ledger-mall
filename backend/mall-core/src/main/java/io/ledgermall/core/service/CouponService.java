@@ -12,6 +12,7 @@ import io.ledgermall.core.model.UserCouponStatus;
 import io.ledgermall.core.spi.MerchantScopePolicy;
 import io.vertx.core.Future;
 import io.vertx.sqlclient.Pool;
+import io.vertx.sqlclient.SqlConnection;
 import java.util.List;
 
 /**
@@ -23,6 +24,8 @@ public interface CouponService {
     Future<PageResult<CouponTemplate>> listAdminTemplates(MallScope scope, ListCouponTemplatesQuery query);
 
     Future<UserCoupon> claimCoupon(MallScope scope, long memberId, long templateId);
+
+    Future<UserCoupon> claimCouponWithConnection(SqlConnection conn, MallScope scope, long memberId, long templateId);
 
     Future<List<UserCoupon>> listMemberCoupons(MallScope scope, long memberId, UserCouponStatus optionalStatus);
 

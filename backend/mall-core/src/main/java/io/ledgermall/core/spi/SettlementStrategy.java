@@ -24,9 +24,30 @@ public interface SettlementStrategy {
         CREDIT
     }
 
+    record SettlementLineItem(long orderItemId, long spuId, long categoryId, long grossBaseCents) {
+        public SettlementLineItem {
+            if (orderItemId <= 0) {
+                throw new MallException(MallErrorCode.INVALID_ARGUMENT, "orderItemId", "orderItemId must be positive");
+            }
+            if (spuId <= 0) {
+                throw new MallException(MallErrorCode.INVALID_ARGUMENT, "spuId", "spuId must be positive");
+            }
+            if (categoryId <= 0) {
+                throw new MallException(MallErrorCode.INVALID_ARGUMENT, "categoryId", "categoryId must be positive");
+            }
+            if (grossBaseCents < 0) {
+                throw new MallException(MallErrorCode.INVALID_ARGUMENT, "grossBaseCents",
+                        "grossBaseCents must be >= 0");
+            }
+        }
+    }
+
     record SettlementRequest(SettlementEventType eventType, String orderNo, long merchantId,
                              long grossAmountCents, long platformDiscountBearCents,
-                             long merchantDiscountBearCents, Integer commissionBpsOverride) {
+                             long merchantDiscountBearCents, Integer commissionBpsOverride,
+                             boolean orderSettled, String refundTargetAccountRole, Long refundMemberId,
+                             Long overrideCommissionCents, String txIdempotencyKey,
+                             List<SettlementLineItem> lineItems) {
         public SettlementRequest {
             Objects.requireNonNull(eventType, "eventType");
             if (orderNo == null || orderNo.isBlank()) {
@@ -35,7 +56,7 @@ public interface SettlementStrategy {
             if (merchantId <= 0) {
                 throw new MallException(MallErrorCode.INVALID_ARGUMENT, "merchantId", "merchantId must be positive");
             }
-            if (grossAmountCents <= 0) {
+            if (grossAmountCents < 0 || (grossAmountCents == 0 && platformDiscountBearCents == 0)) {
                 throw new MallException(MallErrorCode.INVALID_ARGUMENT, "grossAmountCents",
                         "grossAmountCents must be positive");
             }
@@ -47,10 +68,43 @@ public interface SettlementStrategy {
                 throw new MallException(MallErrorCode.INVALID_ARGUMENT, "commissionBpsOverride",
                         "commissionBpsOverride must be between 0 and 10000");
             }
+            if (overrideCommissionCents != null && overrideCommissionCents < 0) {
+                throw new MallException(MallErrorCode.INVALID_ARGUMENT, "overrideCommissionCents",
+                        "overrideCommissionCents must be >= 0");
+            }
+            if (eventType == SettlementEventType.AFTER_SALE_REFUNDED) {
+                if (refundTargetAccountRole == null || refundTargetAccountRole.isBlank()) {
+                    refundTargetAccountRole = "PLATFORM_REFUND_PAYABLE";
+                }
+                if ("BUYER_BALANCE".equals(refundTargetAccountRole)
+                        && (refundMemberId == null || refundMemberId <= 0)) {
+                    throw new MallException(MallErrorCode.INVALID_ARGUMENT, "refundMemberId",
+                            "refundMemberId must be positive for BUYER_BALANCE refunds");
+                }
+            }
+            lineItems = lineItems == null ? List.of() : List.copyOf(lineItems);
+        }
+
+        public SettlementRequest(SettlementEventType eventType, String orderNo, long merchantId,
+                                 long grossAmountCents, long platformDiscountBearCents,
+                                 long merchantDiscountBearCents, Integer commissionBpsOverride) {
+            this(eventType, orderNo, merchantId, grossAmountCents, platformDiscountBearCents,
+                    merchantDiscountBearCents, commissionBpsOverride, true, null, null, null, null, List.of());
+        }
+
+        public SettlementRequest(SettlementEventType eventType, String orderNo, long merchantId,
+                                 long grossAmountCents, long platformDiscountBearCents,
+                                 long merchantDiscountBearCents, Integer commissionBpsOverride,
+                                 boolean orderSettled, String refundTargetAccountRole, Long refundMemberId,
+                                 Long overrideCommissionCents, String txIdempotencyKey) {
+            this(eventType, orderNo, merchantId, grossAmountCents, platformDiscountBearCents,
+                    merchantDiscountBearCents, commissionBpsOverride, orderSettled, refundTargetAccountRole,
+                    refundMemberId, overrideCommissionCents, txIdempotencyKey, List.of());
         }
     }
 
-    record SettlementLeg(String accountRole, long merchantId, SettlementSide side, long amountCents, String memo) {
+    record SettlementLeg(String accountRole, long merchantId, Long memberId,
+                         SettlementSide side, long amountCents, String memo) {
         public SettlementLeg {
             if (accountRole == null || accountRole.isBlank()) {
                 throw new MallException(MallErrorCode.INVALID_ARGUMENT, "accountRole", "accountRole must not be blank");
@@ -58,15 +112,27 @@ public interface SettlementStrategy {
             if (merchantId <= 0) {
                 throw new MallException(MallErrorCode.INVALID_ARGUMENT, "merchantId", "merchantId must be positive");
             }
+            if (memberId != null && memberId <= 0) {
+                throw new MallException(MallErrorCode.INVALID_ARGUMENT, "memberId", "memberId must be positive");
+            }
             Objects.requireNonNull(side, "side");
             if (amountCents <= 0) {
                 throw new MallException(MallErrorCode.INVALID_ARGUMENT, "amountCents", "amountCents must be positive");
             }
         }
+
+        public SettlementLeg(String accountRole, long merchantId, SettlementSide side, long amountCents, String memo) {
+            this(accountRole, merchantId, null, side, amountCents, memo);
+        }
+
+        public long ledgerOwnerId() {
+            return memberId != null ? memberId : merchantId;
+        }
     }
 
     record SettlementPlan(SettlementEventType eventType, String orderNo, long merchantId,
-                          long platformCommissionCents, long merchantNetCents, List<SettlementLeg> legs) {
+                          long platformCommissionCents, long merchantNetCents,
+                          List<SettlementLeg> legs, String txIdempotencyKey) {
         public SettlementPlan {
             Objects.requireNonNull(eventType, "eventType");
             if (orderNo == null || orderNo.isBlank()) {
@@ -96,6 +162,11 @@ public interface SettlementStrategy {
                 throw new MallException(MallErrorCode.UNBALANCED_SETTLEMENT,
                         "Settlement debit (" + totalDebit + ") does not equal credit (" + totalCredit + ")");
             }
+        }
+
+        public SettlementPlan(SettlementEventType eventType, String orderNo, long merchantId,
+                              long platformCommissionCents, long merchantNetCents, List<SettlementLeg> legs) {
+            this(eventType, orderNo, merchantId, platformCommissionCents, merchantNetCents, legs, null);
         }
     }
 }

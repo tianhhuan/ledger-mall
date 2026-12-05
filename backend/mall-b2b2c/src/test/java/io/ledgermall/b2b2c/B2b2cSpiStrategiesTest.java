@@ -105,6 +105,35 @@ final class B2b2cSpiStrategiesTest {
         assertEquals(9_500L, completed.merchantNetCents());
         assertBalanced(completed);
 
+        // Caliber B ORDER_COMPLETED with platformPromo = 600, payAmount = 9000 -> grossBase = 9600, comm = 480, net = 9120
+        var caliberBCompleted = settlement.planSettlement(customerScope,
+                new SettlementRequest(SettlementEventType.ORDER_COMPLETED, "ORD-M2", 2L,
+                        9_000L, 600L, 400L, null)).result();
+        assertEquals(480L, caliberBCompleted.platformCommissionCents());
+        assertEquals(9_120L, caliberBCompleted.merchantNetCents());
+        assertEquals(4, caliberBCompleted.legs().size());
+        assertBalanced(caliberBCompleted);
+
+        // Pre-settlement AFTER_SALE_REFUNDED -> DR PLATFORM_ESCROW_PAYABLE, CR BUYER_BALANCE(88), comm=0
+        var preRefund = settlement.planSettlement(customerScope,
+                new SettlementRequest(SettlementEventType.AFTER_SALE_REFUNDED, "ORD-M2", 2L,
+                        3_000L, 0L, 0L, null, false, "BUYER_BALANCE", 88L, null, "RF-1")).result();
+        assertEquals(0L, preRefund.platformCommissionCents());
+        assertEquals(2, preRefund.legs().size());
+        assertEquals("PLATFORM_ESCROW_PAYABLE", preRefund.legs().get(0).accountRole());
+        assertEquals("BUYER_BALANCE", preRefund.legs().get(1).accountRole());
+        assertEquals(88L, preRefund.legs().get(1).ledgerOwnerId());
+        assertBalanced(preRefund);
+
+        // Post-settlement AFTER_SALE_REFUNDED Caliber B full clawback with overrideCommissionCents
+        var postRefund = settlement.planSettlement(customerScope,
+                new SettlementRequest(SettlementEventType.AFTER_SALE_REFUNDED, "ORD-M2", 2L,
+                        6_002L, 400L, 267L, null, true, "PLATFORM_REFUND_PAYABLE", null, 321L, "RF-2")).result();
+        assertEquals(321L, postRefund.platformCommissionCents());
+        assertEquals(6_081L, postRefund.merchantNetCents());
+        assertEquals(4, postRefund.legs().size());
+        assertBalanced(postRefund);
+
         var refunded = settlement.planSettlement(customerScope,
                 new SettlementRequest(SettlementEventType.AFTER_SALE_REFUNDED, "ORD-M1", 20L, 4_000L, 0L, 0L, null)).result();
         assertEquals(200L, refunded.platformCommissionCents());
@@ -132,6 +161,41 @@ final class B2b2cSpiStrategiesTest {
         var wf = gov.resolveAfterSaleWorkflow(customerScope, 20L, "DEFECT").result();
         assertTrue(wf.merchantFirstReview());
         assertTrue(wf.platformArbitrationAllowed());
+    }
+
+    @Test
+    void bankAccountCipherEncryptsDecryptsAndMasks() {
+        String keyB64 = java.util.Base64.getEncoder().encodeToString(
+                "0123456789abcdef0123456789abcdef".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        var cipher = new BankAccountCipher(keyB64);
+        String plain = "6222021234567890123";
+        String encrypted = cipher.encrypt(plain);
+        assertFalse(encrypted.contains(plain));
+        assertTrue(encrypted.startsWith("v1:"));
+        assertEquals(plain, cipher.decrypt(encrypted));
+        assertEquals("6222 **** **** 0123", BankAccountCipher.mask(plain));
+    }
+
+    @Test
+    void mockPayoutGatewaySupportsFailOnceFailAlwaysAndIdempotentSuccess() {
+        var gw = new MockPayoutGateway();
+        assertEquals("MOCK_PAYOUT", gw.channelCode());
+        var ok1 = gw.payout(adminScope, new PayoutGateway.PayoutRequest(
+                "WD-1", "REQ-1", 2L, 1000L, "CNY", "CMB", "正常商户", "6222020000001234")).result();
+        assertTrue(ok1.succeeded());
+        assertEquals("GWPAYOUT-REQ-1", ok1.gatewayPayoutNo());
+
+        var failOnce1 = gw.payout(adminScope, new PayoutGateway.PayoutRequest(
+                "WD-2", "REQ-2A", 2L, 1000L, "CNY", "CMB", "FAIL_ONCE商户", "6222020000001234")).result();
+        assertFalse(failOnce1.succeeded());
+        var failOnce2 = gw.payout(adminScope, new PayoutGateway.PayoutRequest(
+                "WD-2", "REQ-2B", 2L, 1000L, "CNY", "CMB", "FAIL_ONCE商户", "6222020000001234")).result();
+        assertTrue(failOnce2.succeeded());
+        assertEquals("GWPAYOUT-REQ-2B", failOnce2.gatewayPayoutNo());
+
+        var failAlways = gw.payout(adminScope, new PayoutGateway.PayoutRequest(
+                "WD-3", "REQ-3", 2L, 1000L, "CNY", "CMB", "FAIL_ALWAYS商户", "6222020000001234")).result();
+        assertFalse(failAlways.succeeded());
     }
 
     private static void assertBalanced(io.ledgermall.core.spi.SettlementStrategy.SettlementPlan plan) {

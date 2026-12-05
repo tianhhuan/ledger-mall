@@ -13,6 +13,7 @@ import io.ledgermall.core.error.MallErrorCode;
 import io.ledgermall.core.error.MallException;
 import io.ledgermall.core.internal.OrderRepository.SkuSnapshot;
 import io.ledgermall.core.model.CouponDiscountType;
+import io.ledgermall.core.model.ItemType;
 import io.ledgermall.core.model.MallOrder;
 import io.ledgermall.core.model.MallScope;
 import io.ledgermall.core.model.OrderDetail;
@@ -27,11 +28,14 @@ import io.ledgermall.core.model.PayOrder;
 import io.ledgermall.core.model.PayOrderStatus;
 import io.ledgermall.core.model.PaymentCallbackResult;
 import io.ledgermall.core.model.PlaceOrderResult;
+import io.ledgermall.core.model.ShippingTemplateDetail;
 import io.ledgermall.core.model.TimeoutCloseResult;
 import io.ledgermall.core.model.UserCoupon;
 import io.ledgermall.core.model.UserCouponStatus;
 import io.ledgermall.core.service.InventoryService;
 import io.ledgermall.core.service.OrderService;
+import io.ledgermall.core.service.ShippingFeeCalculator;
+import io.ledgermall.core.service.ShippingFeeCalculator.ShippingLine;
 import io.ledgermall.core.service.SqlMerchantGuard;
 import io.ledgermall.core.spi.GovernancePolicy;
 import io.ledgermall.core.spi.GovernancePolicy.MerchantOperationType;
@@ -40,6 +44,9 @@ import io.ledgermall.core.spi.MallLedgerPort.AccountSpec;
 import io.ledgermall.core.spi.MallLedgerPort.LedgerHoldRequest;
 import io.ledgermall.core.spi.MallOutboxPort;
 import io.ledgermall.core.spi.MerchantScopePolicy;
+import io.ledgermall.core.spi.OrderLifecycleHook;
+import io.ledgermall.core.spi.OrderLifecycleHook.OrderCompletionEvent;
+import io.ledgermall.core.spi.OrderLifecycleHook.OrderCompletionItem;
 import io.ledgermall.core.spi.OrderSplitStrategy;
 import io.ledgermall.core.spi.OrderSplitStrategy.OrderLineSpec;
 import io.ledgermall.core.spi.OrderSplitStrategy.OrderSplitGroup;
@@ -59,6 +66,7 @@ import io.ledgermall.core.spi.PromoAllocationStrategy.PromoTargetLine;
 import io.ledgermall.core.spi.SettlementStrategy;
 import io.ledgermall.core.spi.SettlementStrategy.SettlementEventType;
 import io.ledgermall.core.spi.SettlementStrategy.SettlementLeg;
+import io.ledgermall.core.spi.SettlementStrategy.SettlementLineItem;
 import io.ledgermall.core.spi.SettlementStrategy.SettlementPlan;
 import io.ledgermall.core.spi.SettlementStrategy.SettlementRequest;
 import io.vertx.core.Future;
@@ -75,6 +83,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.TreeSet;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import static io.ledgermall.core.internal.MallSql.*;
 
@@ -83,10 +93,12 @@ import static io.ledgermall.core.internal.MallSql.*;
  * deterministic lock ordering, out-of-transaction account provisioning, and rollback-before-reread idempotency.
  */
 public final class DefaultOrderService implements OrderService {
+    private static final Logger LOG = LoggerFactory.getLogger(DefaultOrderService.class);
     public static final String LEDGER_BALANCE_CHANNEL = "LEDGER_BALANCE";
     public static final String DEFAULT_PAY_CHANNEL = "MOCK_GATEWAY";
     public static final String DEFAULT_CURRENCY = "CNY";
     public static final String TOPIC_ORDER_TIMEOUT_CLOSE = "mall.order.timeout_close";
+    public static final String TOPIC_ORDER_AUTO_CONFIRM = "mall.order.auto_confirm";
     public static final String TOPIC_ORDER_PAID = "mall.order.paid";
     public static final String TOPIC_ORDER_CLOSED = "mall.order.closed";
     public static final String TOPIC_ORDER_COMPLETED = "mall.order.completed";
@@ -107,8 +119,11 @@ public final class DefaultOrderService implements OrderService {
     private final MallLedgerPort ledgerPort;
     private final MallOutboxPort outboxPort;
     private final BizIdGenerator idGenerator;
+    private final OrderLifecycleHook lifecycleHook;
     private final OrderRepository repository = new OrderRepository();
     private final CouponRepository couponRepository = new CouponRepository();
+    private final ShippingTemplateRepository shippingTemplateRepository = new ShippingTemplateRepository();
+    private final AfterSaleRepository afterSaleRepository = new AfterSaleRepository();
 
     public DefaultOrderService(Pool pool,
                                InventoryService inventoryService,
@@ -121,6 +136,23 @@ public final class DefaultOrderService implements OrderService {
                                MallLedgerPort ledgerPort,
                                MallOutboxPort outboxPort,
                                BizIdGenerator idGenerator) {
+        this(pool, inventoryService, scopePolicy, governancePolicy, orderSplitStrategy,
+                promoAllocationStrategy, settlementStrategy, paymentGatewayRegistry,
+                ledgerPort, outboxPort, idGenerator, OrderLifecycleHook.NOOP);
+    }
+
+    public DefaultOrderService(Pool pool,
+                               InventoryService inventoryService,
+                               MerchantScopePolicy scopePolicy,
+                               GovernancePolicy governancePolicy,
+                               OrderSplitStrategy orderSplitStrategy,
+                               PromoAllocationStrategy promoAllocationStrategy,
+                               SettlementStrategy settlementStrategy,
+                               PaymentGatewayRegistry paymentGatewayRegistry,
+                               MallLedgerPort ledgerPort,
+                               MallOutboxPort outboxPort,
+                               BizIdGenerator idGenerator,
+                               OrderLifecycleHook lifecycleHook) {
         this.pool = Objects.requireNonNull(pool, "pool");
         this.inventoryService = Objects.requireNonNull(inventoryService, "inventoryService");
         this.merchantGuard = new SqlMerchantGuard(Objects.requireNonNull(scopePolicy, "scopePolicy"));
@@ -132,6 +164,7 @@ public final class DefaultOrderService implements OrderService {
         this.ledgerPort = Objects.requireNonNull(ledgerPort, "ledgerPort");
         this.outboxPort = Objects.requireNonNull(outboxPort, "outboxPort");
         this.idGenerator = Objects.requireNonNull(idGenerator, "idGenerator");
+        this.lifecycleHook = lifecycleHook == null ? OrderLifecycleHook.NOOP : lifecycleHook;
     }
 
     @Override
@@ -140,8 +173,9 @@ public final class DefaultOrderService implements OrderService {
             require(scope != null, "scope", "scope is required");
             require(memberId > 0, "memberId", "memberId must be positive");
             require(command != null, "command", "command is required");
-            return buildCheckoutPlan(scope, memberId, command.items(), command.fromCart(), command.couponNo())
-                    .map(CheckoutPlan::preview);
+            String regionCode = normalizeRegionCode(command.receiverRegionCode());
+            return buildCheckoutPlan(scope, memberId, command.items(), command.fromCart(),
+                    command.couponNo(), regionCode).map(CheckoutPlan::preview);
         });
     }
 
@@ -156,6 +190,7 @@ public final class DefaultOrderService implements OrderService {
             String receiverMobile = requireNonBlank(command.receiverMobile(), "receiverMobile", 32);
             String receiverAddress = requireNonBlank(command.receiverAddress(), "receiverAddress", 512);
             String buyerRemark = normalizeOptional(command.buyerRemark(), "buyerRemark", 255);
+            String regionCode = normalizeRegionCode(command.receiverRegionCode());
             String payChannel = normalizePayChannel(command.payChannel());
             int ttlSeconds = command.ttlSeconds() == null ? DEFAULT_TTL_SECONDS : command.ttlSeconds();
             require(ttlSeconds >= 1 && ttlSeconds <= MAX_TTL_SECONDS, "ttlSeconds",
@@ -173,7 +208,8 @@ public final class DefaultOrderService implements OrderService {
                                     .map(details -> new PlaceOrderResult(existing, details, null, true))
                                     .compose(res -> completePlaceOrderPhaseC(scope, res));
                         }
-                        return buildCheckoutPlan(scope, memberId, command.items(), command.fromCart(), command.couponNo())
+                        return buildCheckoutPlan(scope, memberId, command.items(), command.fromCart(),
+                                        command.couponNo(), regionCode)
                                 .recover(cause -> repository.findPayOrderByIdempotencyKey(
                                                 pool, scope.tenantId(), memberId, idempotencyKey)
                                         .compose(replayed -> {
@@ -285,31 +321,105 @@ public final class DefaultOrderService implements OrderService {
                 if (order.status() == OrderStatus.COMPLETED) {
                     return loadOrderDetail(scope.tenantId(), order);
                 }
-                if (order.status() != OrderStatus.PAID && order.status() != OrderStatus.SHIPPED) {
-                    return Future.failedFuture(new MallException(
-                            MallErrorCode.ORDER_STATE_CONFLICT, "status",
-                            "Order cannot be completed in status " + order.status()));
+                return prepareOrderCompletion(scope, order)
+                        .compose(prep -> executeCompleteOrderTx(scope, memberId, normalizedOrderNo, prep, false));
+            });
+        });
+    }
+
+    @Override
+    public Future<Void> autoConfirmOrder(MallScope scope, String orderNo) {
+        return checked(() -> {
+            require(scope != null, "scope", "scope is required");
+            String normalizedOrderNo = requireNonBlank(orderNo, "orderNo", 64);
+            return repository.findOrderByNo(pool, scope.tenantId(), normalizedOrderNo).compose(order -> {
+                if (order == null || order.status() != OrderStatus.SHIPPED) {
+                    return Future.succeededFuture();
                 }
-                return repository.findPayOrderByNo(pool, scope.tenantId(), order.payOrderNo()).compose(payOrder -> {
-                    String currency = payOrder != null ? payOrder.currency() : DEFAULT_CURRENCY;
-                    Future<PreparedSettlement> prepFuture;
-                    if (order.payableAmountCents() > 0L) {
-                        prepFuture = settlementStrategy.planSettlement(scope, new SettlementRequest(
+                return afterSaleRepository.countInFlightByOrderId(pool, scope.tenantId(), order.id())
+                        .compose(inFlightCount -> {
+                            if (inFlightCount > 0L) {
+                                LOG.info("Skipping auto-confirm for order {} due to {} in-flight after-sale(s)",
+                                        normalizedOrderNo, inFlightCount);
+                                return Future.succeededFuture();
+                            }
+                            long remainingPay = order.payableAmountCents() - order.refundedAmountCents();
+                            if (remainingPay <= 0L) {
+                                return Future.succeededFuture();
+                            }
+                            return prepareOrderCompletion(scope, order)
+                                    .compose(prep -> executeCompleteOrderTx(
+                                            scope, order.memberId(), normalizedOrderNo, prep, true))
+                                    .mapEmpty();
+                        });
+            });
+        });
+    }
+
+    private Future<PreparedSettlement> prepareOrderCompletion(MallScope scope, MallOrder order) {
+        long remainingPay = order.payableAmountCents() - order.refundedAmountCents();
+        if (remainingPay <= 0L) {
+            return Future.failedFuture(new MallException(
+                    MallErrorCode.ORDER_STATE_CONFLICT, "status",
+                    "Fully refunded order cannot be completed"));
+        }
+        if (order.status() != OrderStatus.PAID && order.status() != OrderStatus.SHIPPED) {
+            return Future.failedFuture(new MallException(
+                    MallErrorCode.ORDER_STATE_CONFLICT, "status",
+                    "Order cannot be completed in status " + order.status()));
+        }
+        return repository.findItemsByOrderId(pool, scope.tenantId(), order.id()).compose(items -> {
+            if (order.status() == OrderStatus.PAID
+                    && items.stream().anyMatch(i -> i.itemType() == ItemType.PHYSICAL)) {
+                return Future.failedFuture(new MallException(
+                        MallErrorCode.ORDER_STATE_CONFLICT, "status",
+                        "Physical order must be shipped before completion"));
+            }
+            long remainingPlatformPromo = Math.max(0L,
+                    order.platformDiscountCents() - order.refundedPlatformPromoCents());
+            long remainingMerchantPromo = Math.max(0L,
+                    order.merchantDiscountCents() - sumRefundedMerchantDiscount(items));
+            List<Long> spuIds = items.stream().map(OrderItem::spuId).distinct().toList();
+            return Future.all(
+                            repository.findSpuCategoryIds(pool, scope.tenantId(), spuIds),
+                            repository.findPayOrderByNo(pool, scope.tenantId(), order.payOrderNo()))
+                    .compose(all -> {
+                        Map<Long, Long> categoriesBySpu = all.resultAt(0);
+                        PayOrder payOrder = all.resultAt(1);
+                        String currency = payOrder != null ? payOrder.currency() : DEFAULT_CURRENCY;
+                        var lineItems = new ArrayList<SettlementLineItem>(items.size());
+                        for (OrderItem item : items) {
+                            Long categoryId = categoriesBySpu.get(item.spuId());
+                            if (categoryId == null || categoryId <= 0L) {
+                                continue;
+                            }
+                            long lineRemainingPay = Math.max(0L,
+                                    item.payableAmountCents() - item.refundedAmountCents());
+                            long lineRemainingPromo = Math.max(0L,
+                                    item.platformDiscountCents() - item.refundedPlatformDiscountCents());
+                            long lineGrossBase = Math.addExact(lineRemainingPay, lineRemainingPromo);
+                            lineItems.add(new SettlementLineItem(
+                                    item.id(), item.spuId(), categoryId, lineGrossBase));
+                        }
+                        return settlementStrategy.planSettlement(scope, new SettlementRequest(
                                         SettlementEventType.ORDER_COMPLETED,
                                         order.orderNo(),
                                         order.merchantId(),
-                                        order.payableAmountCents(),
-                                        order.platformDiscountCents(),
-                                        order.merchantDiscountCents(),
-                                        null))
-                                .compose(plan -> ledgerPort.ensureAccounts(scope, collectAccountSpecs(List.of(plan), currency, null))
-                                        .map(accounts -> new PreparedSettlement(plan, accounts)));
-                    } else {
-                        prepFuture = Future.succeededFuture(new PreparedSettlement(null, Map.of()));
-                    }
-                    return prepFuture.compose(prep -> executeCompleteOrderTx(scope, memberId, normalizedOrderNo, prep));
-                });
-            });
+                                        remainingPay,
+                                        remainingPlatformPromo,
+                                        remainingMerchantPromo,
+                                        null,
+                                        true,
+                                        null,
+                                        null,
+                                        null,
+                                        null,
+                                        lineItems))
+                                .compose(plan -> ledgerPort.ensureAccounts(scope,
+                                                collectAccountSpecs(List.of(plan), currency, null))
+                                        .map(accounts -> new PreparedSettlement(
+                                                plan, accounts, remainingPay, remainingPlatformPromo)));
+                    });
         });
     }
 
@@ -386,7 +496,7 @@ public final class DefaultOrderService implements OrderService {
     // ---- Checkout planning (Phase A pure read) ----
 
     private Future<CheckoutPlan> buildCheckoutPlan(MallScope scope, long memberId, List<OrderLineInput> rawItems,
-                                                   boolean fromCart, String rawCouponNo) {
+                                                   boolean fromCart, String rawCouponNo, String regionCode) {
         return repository.findMemberStatus(pool, scope.tenantId(), memberId).compose(memberStatus -> {
             if (memberStatus == null) {
                 return Future.failedFuture(new MallException(
@@ -408,15 +518,18 @@ public final class DefaultOrderService implements OrderService {
                 List<OrderLineInput> sortedInputs = validateAndSortInputs(inputLines);
                 List<Long> skuIds = sortedInputs.stream().map(OrderLineInput::skuId).toList();
                 return repository.findSkuSnapshots(pool, scope.tenantId(), skuIds)
-                        .compose(snapshots -> evaluateAndPrice(scope, memberId, sortedInputs, snapshots, rawCouponNo));
+                        .compose(snapshots -> evaluateAndPrice(
+                                scope, memberId, sortedInputs, snapshots, rawCouponNo, regionCode));
             });
         });
     }
 
     private Future<CheckoutPlan> evaluateAndPrice(MallScope scope, long memberId, List<OrderLineInput> sortedInputs,
-                                                  Map<Long, SkuSnapshot> snapshots, String rawCouponNo) {
+                                                  Map<Long, SkuSnapshot> snapshots, String rawCouponNo,
+                                                  String regionCode) {
         var lineSpecs = new ArrayList<OrderLineSpec>(sortedInputs.size());
         var merchantIds = new TreeSet<Long>();
+        var shippingTemplateIds = new TreeSet<Long>();
         for (OrderLineInput input : sortedInputs) {
             SkuSnapshot snap = snapshots.get(input.skuId());
             if (snap == null) {
@@ -434,6 +547,9 @@ public final class DefaultOrderService implements OrderService {
             lineSpecs.add(new OrderLineSpec(snap.skuId(), snap.merchantId(), snap.salePriceCents(),
                     input.quantity(), subtotal));
             merchantIds.add(snap.merchantId());
+            if (snap.itemType() == ItemType.PHYSICAL && snap.shippingTemplateId() != null) {
+                shippingTemplateIds.add(snap.shippingTemplateId());
+            }
         }
 
         // Governance check per involved merchant
@@ -449,28 +565,35 @@ public final class DefaultOrderService implements OrderService {
             }));
         }
 
-        return govChain.compose(ignored -> orderSplitStrategy.split(scope, lineSpecs)).compose(splitPlan -> {
-            String couponNo = normalizeOptional(rawCouponNo, "couponNo", 64);
-            if (couponNo == null) {
-                return Future.succeededFuture(assembleCheckoutPlan(splitPlan, snapshots, null, null));
-            }
-            return couponRepository.findUserCouponByNo(pool, scope.tenantId(), couponNo).compose(coupon -> {
-                if (coupon == null || coupon.memberId() != memberId) {
-                    return Future.failedFuture(new MallException(
-                            MallErrorCode.COUPON_NOT_FOUND, "couponNo", "Coupon not found: " + couponNo));
-                }
-                Instant now = Instant.now();
-                if (coupon.status() != UserCouponStatus.AVAILABLE
-                        || now.isBefore(coupon.validFrom())
-                        || now.isAfter(coupon.validTo())) {
-                    return Future.failedFuture(new MallException(
-                            MallErrorCode.COUPON_NOT_AVAILABLE, "couponNo",
-                            "Coupon is not available: " + couponNo));
-                }
-                return allocateCouponDiscount(scope, splitPlan, coupon)
-                        .map(alloc -> assembleCheckoutPlan(splitPlan, snapshots, coupon, alloc));
-            });
-        });
+        Future<Map<Long, ShippingTemplateDetail>> templatesFuture = shippingTemplateIds.isEmpty()
+                ? Future.succeededFuture(Map.of())
+                : shippingTemplateRepository.findDetailsByIds(pool, scope.tenantId(), shippingTemplateIds);
+
+        return govChain.compose(ignored -> templatesFuture)
+                .compose(templatesById -> orderSplitStrategy.split(scope, lineSpecs).compose(splitPlan -> {
+                    String couponNo = normalizeOptional(rawCouponNo, "couponNo", 64);
+                    if (couponNo == null) {
+                        return Future.succeededFuture(assembleCheckoutPlan(
+                                splitPlan, snapshots, null, null, templatesById, regionCode));
+                    }
+                    return couponRepository.findUserCouponByNo(pool, scope.tenantId(), couponNo).compose(coupon -> {
+                        if (coupon == null || coupon.memberId() != memberId) {
+                            return Future.failedFuture(new MallException(
+                                    MallErrorCode.COUPON_NOT_FOUND, "couponNo", "Coupon not found: " + couponNo));
+                        }
+                        Instant now = Instant.now();
+                        if (coupon.status() != UserCouponStatus.AVAILABLE
+                                || now.isBefore(coupon.validFrom())
+                                || now.isAfter(coupon.validTo())) {
+                            return Future.failedFuture(new MallException(
+                                    MallErrorCode.COUPON_NOT_AVAILABLE, "couponNo",
+                                    "Coupon is not available: " + couponNo));
+                        }
+                        return allocateCouponDiscount(scope, splitPlan, coupon)
+                                .map(alloc -> assembleCheckoutPlan(
+                                        splitPlan, snapshots, coupon, alloc, templatesById, regionCode));
+                    });
+                }));
     }
 
     private Future<PromoAllocationResult> allocateCouponDiscount(MallScope scope, OrderSplitPlan splitPlan,
@@ -519,7 +642,9 @@ public final class DefaultOrderService implements OrderService {
     }
 
     private static CheckoutPlan assembleCheckoutPlan(OrderSplitPlan splitPlan, Map<Long, SkuSnapshot> snapshots,
-                                                     UserCoupon coupon, PromoAllocationResult promoResult) {
+                                                     UserCoupon coupon, PromoAllocationResult promoResult,
+                                                     Map<Long, ShippingTemplateDetail> templatesById,
+                                                     String regionCode) {
         var allocBySku = new LinkedHashMap<Long, AllocatedLineDiscount>();
         if (promoResult != null) {
             for (AllocatedLineDiscount alloc : promoResult.lineAllocations()) {
@@ -529,12 +654,14 @@ public final class DefaultOrderService implements OrderService {
 
         var previewGroups = new ArrayList<OrderPreviewGroup>(splitPlan.groups().size());
         long totalGoods = 0L;
+        long totalShipping = 0L;
         long totalDiscount = 0L;
         long totalPlatformDiscount = 0L;
         long totalMerchantDiscount = 0L;
 
         for (OrderSplitGroup group : splitPlan.groups()) {
             var previewLines = new ArrayList<OrderPreviewLine>(group.lines().size());
+            var shippingLines = new ArrayList<ShippingLine>(group.lines().size());
             long groupGoods = 0L;
             long groupDiscount = 0L;
             long groupPlatformDiscount = 0L;
@@ -553,26 +680,32 @@ public final class DefaultOrderService implements OrderService {
                 groupPlatformDiscount = Math.addExact(groupPlatformDiscount, linePlatform);
                 groupMerchantDiscount = Math.addExact(groupMerchantDiscount, lineMerchant);
 
+                shippingLines.add(new ShippingLine(
+                        snap.itemType(), snap.shippingTemplateId(), line.subtotalCents(),
+                        line.quantity(), snap.weightGrams()));
+
                 previewLines.add(new OrderPreviewLine(
                         line.skuId(), snap.spuId(), group.merchantId(), snap.spuTitle(), snap.skuName(),
                         snap.spec(), snap.itemType(), snap.warehouseCode(), line.unitPriceCents(),
                         line.quantity(), line.subtotalCents(), lineDiscount, linePlatform, lineMerchant,
                         linePayable));
             }
-            long groupPayable = groupGoods - groupDiscount;
+            long groupShipping = ShippingFeeCalculator.calculate(shippingLines, templatesById, regionCode);
+            long groupPayable = Math.addExact(groupGoods - groupDiscount, groupShipping);
             totalGoods = Math.addExact(totalGoods, groupGoods);
+            totalShipping = Math.addExact(totalShipping, groupShipping);
             totalDiscount = Math.addExact(totalDiscount, groupDiscount);
             totalPlatformDiscount = Math.addExact(totalPlatformDiscount, groupPlatformDiscount);
             totalMerchantDiscount = Math.addExact(totalMerchantDiscount, groupMerchantDiscount);
 
             previewGroups.add(new OrderPreviewGroup(
-                    group.merchantId(), groupGoods, 0L, groupDiscount, groupPlatformDiscount,
+                    group.merchantId(), groupGoods, groupShipping, groupDiscount, groupPlatformDiscount,
                     groupMerchantDiscount, groupPayable, previewLines));
         }
 
-        long payAmount = totalGoods - totalDiscount;
+        long payAmount = Math.addExact(totalGoods - totalDiscount, totalShipping);
         var preview = new OrderPreviewResult(
-                DEFAULT_CURRENCY, totalGoods, 0L, totalDiscount, totalPlatformDiscount,
+                DEFAULT_CURRENCY, totalGoods, totalShipping, totalDiscount, totalPlatformDiscount,
                 totalMerchantDiscount, payAmount, coupon != null ? coupon.couponNo() : null, previewGroups);
         return new CheckoutPlan(preview, coupon);
     }
@@ -1039,36 +1172,93 @@ public final class DefaultOrderService implements OrderService {
     // ---- Complete order (Phase B) ----
 
     private Future<OrderDetail> executeCompleteOrderTx(MallScope scope, long memberId, String orderNo,
-                                                       PreparedSettlement prep) {
+                                                       PreparedSettlement prep, boolean autoConfirmMode) {
         return pool.withTransaction(conn -> repository.lockOrderByNo(conn, scope.tenantId(), orderNo).compose(order -> {
-            if (order == null || order.memberId() != memberId) {
-                return Future.failedFuture(new MallException(
-                        MallErrorCode.ORDER_NOT_FOUND, "orderNo", "Order not found: " + orderNo));
+            if (autoConfirmMode) {
+                if (order == null || order.status() != OrderStatus.SHIPPED) {
+                    return Future.succeededFuture(null);
+                }
+            } else {
+                if (order == null || order.memberId() != memberId) {
+                    return Future.failedFuture(new MallException(
+                            MallErrorCode.ORDER_NOT_FOUND, "orderNo", "Order not found: " + orderNo));
+                }
+                if (order.status() == OrderStatus.COMPLETED) {
+                    return loadOrderDetail(conn, scope.tenantId(), order);
+                }
             }
-            if (order.status() == OrderStatus.COMPLETED) {
-                return loadOrderDetail(conn, scope.tenantId(), order);
+            long remainingPay = order.payableAmountCents() - order.refundedAmountCents();
+            if (remainingPay <= 0L) {
+                if (autoConfirmMode) {
+                    return Future.succeededFuture(null);
+                }
+                return Future.failedFuture(new MallException(
+                        MallErrorCode.ORDER_STATE_CONFLICT, "status",
+                        "Fully refunded order cannot be completed"));
             }
             if (order.status() != OrderStatus.PAID && order.status() != OrderStatus.SHIPPED) {
+                if (autoConfirmMode) {
+                    return Future.succeededFuture(null);
+                }
                 return Future.failedFuture(new MallException(
                         MallErrorCode.ORDER_STATE_CONFLICT, "status",
                         "Order cannot be completed in status " + order.status()));
             }
-            Future<Long> ledgerFuture = prep.plan() == null
-                    ? Future.succeededFuture(null)
-                    : ledgerPort.postSettlementWithConnection(
-                            conn, scope, prep.plan(), prep.resolvedAccounts(), null);
-            return ledgerFuture.compose(txId -> repository.markOrderCompleted(conn, scope.tenantId(), order.id(), txId))
-                    .compose(ignored -> {
-                        String payloadJson = new JsonObject()
-                                .put("tenantId", scope.tenantId())
-                                .put("orderNo", order.orderNo())
-                                .put("merchantId", order.merchantId())
-                                .encode();
-                        return outboxPort.publish(conn, TOPIC_ORDER_COMPLETED,
-                                "ORDER_COMPLETED:" + order.orderNo(), payloadJson, Instant.now());
-                    })
-                    .compose(ignored -> repository.findOrderById(conn, scope.tenantId(), order.id()))
-                    .compose(updated -> loadOrderDetail(conn, scope.tenantId(), updated));
+            long remainingPlatformPromo = Math.max(0L,
+                    order.platformDiscountCents() - order.refundedPlatformPromoCents());
+            if (remainingPay != prep.expectedRemainingPay()
+                    || remainingPlatformPromo != prep.expectedRemainingPlatformPromo()) {
+                return Future.failedFuture(new MallException(
+                        MallErrorCode.ORDER_STATE_CONFLICT, "status",
+                        "Order refundable amounts changed concurrently; please retry"));
+            }
+            Future<Boolean> blockedByAfterSale = autoConfirmMode
+                    ? afterSaleRepository.countInFlightByOrderId(conn, scope.tenantId(), order.id())
+                            .map(cnt -> cnt > 0L)
+                    : Future.succeededFuture(false);
+            return blockedByAfterSale.compose(blocked -> {
+                if (Boolean.TRUE.equals(blocked)) {
+                    LOG.info("Skipping auto-confirm in transaction for order {} due to in-flight after-sale",
+                            orderNo);
+                    return Future.succeededFuture(null);
+                }
+                return repository.lockItemsByOrderId(conn, scope.tenantId(), order.id()).compose(items -> {
+                    if (order.status() == OrderStatus.PAID
+                            && items.stream().anyMatch(i -> i.itemType() == ItemType.PHYSICAL)) {
+                        return Future.failedFuture(new MallException(
+                                MallErrorCode.ORDER_STATE_CONFLICT, "status",
+                                "Physical order must be shipped before completion"));
+                    }
+                    Future<Long> ledgerFuture = prep.plan() == null
+                            ? Future.succeededFuture(null)
+                            : ledgerPort.postSettlementWithConnection(
+                                    conn, scope, prep.plan(), prep.resolvedAccounts(), null);
+                    long settledCommission = prep.plan() == null ? 0L : prep.plan().platformCommissionCents();
+                    var completionItems = items.stream()
+                            .map(i -> new OrderCompletionItem(
+                                    i.id(), i.spuId(), i.skuId(), i.quantity(), i.refundedQty(),
+                                    i.payableAmountCents(), i.refundedAmountCents()))
+                            .toList();
+                    var completionEvent = new OrderCompletionEvent(
+                            scope.tenantId(), order.id(), order.orderNo(), order.memberId(),
+                            order.merchantId(), remainingPay, settledCommission, completionItems);
+                    return ledgerFuture.compose(txId -> repository.markOrderCompleted(
+                                    conn, scope.tenantId(), order.id(), txId,
+                                    remainingPlatformPromo, settledCommission))
+                            .compose(ignored -> {
+                                String payloadJson = new JsonObject()
+                                        .put("tenantId", scope.tenantId())
+                                        .put("orderNo", order.orderNo())
+                                        .put("merchantId", order.merchantId())
+                                        .encode();
+                                return outboxPort.publish(conn, TOPIC_ORDER_COMPLETED,
+                                        "ORDER_COMPLETED:" + order.orderNo(), payloadJson, Instant.now());
+                            })
+                            .compose(ignored -> lifecycleHook.onOrderCompleted(conn, completionEvent))
+                            .compose(ignored -> repository.findOrderById(conn, scope.tenantId(), order.id()))
+                            .compose(updated -> loadOrderDetail(conn, scope.tenantId(), updated));
+                });
+            });
         }));
     }
 
@@ -1140,11 +1330,29 @@ public final class DefaultOrderService implements OrderService {
         }
         for (SettlementPlan plan : plans) {
             for (SettlementLeg leg : plan.legs()) {
-                var spec = new AccountSpec(leg.accountRole(), leg.merchantId(), currency);
+                var spec = new AccountSpec(leg.accountRole(), leg.ledgerOwnerId(), currency);
                 unique.putIfAbsent(spec.key(), spec);
             }
         }
         return List.copyOf(unique.values());
+    }
+
+    private static long sumRefundedMerchantDiscount(List<OrderItem> items) {
+        long total = 0L;
+        for (OrderItem item : items) {
+            total = Math.addExact(total, item.refundedMerchantDiscountCents());
+        }
+        return total;
+    }
+
+    private static String normalizeRegionCode(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return ShippingFeeCalculator.DEFAULT_REGION;
+        }
+        String trimmed = raw.strip();
+        require(trimmed.codePointCount(0, trimmed.length()) <= 32,
+                "receiverRegionCode", "receiverRegionCode exceeds 32 characters");
+        return trimmed;
     }
 
     private static List<OrderLineInput> validateAndSortInputs(List<OrderLineInput> inputs) {
@@ -1187,7 +1395,8 @@ public final class DefaultOrderService implements OrderService {
 
     private record OrderItemPair(List<OrderItem> items, List<OrderPromoAllocation> allocations) {}
 
-    private record PreparedSettlement(SettlementPlan plan, Map<String, String> resolvedAccounts) {}
+    private record PreparedSettlement(SettlementPlan plan, Map<String, String> resolvedAccounts,
+                                      long expectedRemainingPay, long expectedRemainingPlatformPromo) {}
 
     private record PayOrderAndOrders(PayOrder payOrder, List<MallOrder> orders) {}
 

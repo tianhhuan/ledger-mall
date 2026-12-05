@@ -127,7 +127,7 @@ public final class MockPaymentGateway implements PaymentGateway {
         }
         return Future.succeededFuture(new GatewayRefundResult(
                 request.refundNo(),
-                "MGW-REF-" + request.refundNo(),
+                "GWREF-" + request.refundNo(),
                 true));
     }
 

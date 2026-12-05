@@ -9,8 +9,10 @@ import java.util.Objects;
 public record MallOrder(long id, String tenantId, String orderNo, long payOrderId, String payOrderNo,
                         long memberId, long merchantId, long goodsAmountCents, long shippingAmountCents,
                         long totalDiscountCents, long platformDiscountCents, long merchantDiscountCents,
-                        long payableAmountCents, long refundedAmountCents, OrderStatus status,
-                        String receiverName, String receiverMobile, String receiverAddress,
+                        long payableAmountCents, long refundedAmountCents, long shippingRefundedCents,
+                        long settledPlatformPromoCents, long settledCommissionCents,
+                        long refundedPlatformPromoCents, long refundedCommissionCents,
+                        OrderStatus status, String receiverName, String receiverMobile, String receiverAddress,
                         String buyerRemark, Long payLedgerTxId, Long settlementLedgerTxId,
                         Instant paidAt, Instant completedAt, Instant closedAt, String closeReason,
                         long version, Instant createdAt, Instant updatedAt) {

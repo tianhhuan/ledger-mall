@@ -5,6 +5,8 @@ import io.ledgermall.core.command.ConfirmInventoryCommand;
 import io.ledgermall.core.command.ReleaseInventoryCommand;
 import io.ledgermall.core.command.ReserveInventoryCommand;
 import io.ledgermall.core.command.ReserveInventoryLine;
+import io.ledgermall.core.command.RestockInventoryCommand;
+import io.ledgermall.core.command.RestockInventoryLine;
 import io.ledgermall.core.error.MallErrorCode;
 import io.ledgermall.core.error.MallException;
 import io.ledgermall.core.model.AdjustInventoryResult;
@@ -115,6 +117,53 @@ public final class DefaultInventoryService implements InventoryService {
             String bizNo = normalizeOptional(command.bizNo(), "bizNo", 64);
             String reason = normalizeOptional(command.releaseReason(), "releaseReason", 255);
             return executeRelease(conn, scope, reservationNo, bizNo, reason);
+        });
+    }
+
+    @Override
+    public Future<Void> restockWithConnection(
+            SqlConnection conn, MallScope scope, RestockInventoryCommand command) {
+        return checked(() -> {
+            require(conn != null, "conn", "conn is required");
+            require(scope != null, "scope", "scope is required");
+            require(command != null, "command", "command is required");
+            String afterSaleNo = requireNonBlank(command.afterSaleNo(), "afterSaleNo", 64);
+            String bizNo = normalizeOptional(command.bizNo(), "bizNo", 64);
+            String remark = normalizeOptional(command.remark(), "remark", 255);
+            List<RestockInventoryLine> sorted = command.sortedMergedLines();
+            List<Long> skuIds = sorted.stream().map(RestockInventoryLine::skuId).toList();
+
+            return repository.findMerchantIdsBySkuIds(conn, scope.tenantId(), skuIds).compose(merchantIds -> {
+                for (Long skuId : skuIds) {
+                    if (!merchantIds.containsKey(skuId)) {
+                        return Future.failedFuture(new MallException(
+                                MallErrorCode.SKU_NOT_FOUND, "skuId", "Inventory not found for SKU: " + skuId));
+                    }
+                }
+                Future<Void> chain = Future.succeededFuture();
+                for (RestockInventoryLine line : sorted) {
+                    long merchantId = merchantIds.get(line.skuId());
+                    String idemKey = "RESTOCK:" + afterSaleNo + ":" + line.skuId();
+                    chain = chain.compose(ignored -> repository.existsLogByIdempotencyKey(conn, scope.tenantId(), idemKey)
+                            .compose(exists -> {
+                                if (exists) {
+                                    return Future.succeededFuture();
+                                }
+                                return repository.insertLog(
+                                                conn, scope.tenantId(), merchantId, line.skuId(),
+                                                InventoryChangeType.REFUND_RESTOCK, bizNo, idemKey,
+                                                line.qty(), 0L, scope.operatorId(), remark)
+                                        .compose(v -> repository.restockAvailableStock(
+                                                conn, scope.tenantId(), line.skuId(), line.qty()))
+                                        .compose(rows -> rows > 0
+                                                ? Future.succeededFuture()
+                                                : Future.failedFuture(new MallException(
+                                                        MallErrorCode.SKU_NOT_FOUND, "skuId",
+                                                        "Inventory not found for SKU: " + line.skuId())));
+                            }));
+                }
+                return chain;
+            });
         });
     }
 

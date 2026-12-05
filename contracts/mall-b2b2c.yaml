@@ -1,0 +1,2139 @@
+openapi: 3.1.0
+info:
+  title: LedgerMall B2B2C Extension API
+  version: 0.1.0
+  description: LedgerMall Phase 2A B2B2C extension contract (merchant onboarding, MERCHANT_PORTAL JWT auth & sub-operators, merchant portal catalog/order/fulfillment adapters, settlement statements, and two-stage non-blocking withdrawal payouts).
+tags:
+  - name: MallB2b2cOnboarding
+    description: B2B2C 商户公开入驻与平台入驻审核管理
+  - name: MallMerchantAuth
+    description: 商户端操作员认证与子账号权限管理
+  - name: MallMerchantOperations
+    description: 商户端经营工作台（SPU/订单/发货/售后）
+  - name: MallB2b2cSettlements
+    description: 商户账期结算对账单生成、查询与确认
+  - name: MallB2b2cWithdrawals
+    description: 商户提现冻结、取消、两阶段打款与失败人工关单
+paths:
+  /api/v1/mall/b2b2c/onboarding/applications:
+    post:
+      tags:
+        - MallB2b2cOnboarding
+      operationId: mallB2b2cSubmitOnboardingApplication
+      summary: 提交 B2B2C 商户入驻申请
+      description: 公开入驻申请接口；银行卡号 AES-GCM 加密存储，响应仅返回脱敏卡号；相同 idempotencyKey 幂等重放。
+      x-extension: true
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallB2b2cSubmitApplicationRequest'
+      responses:
+        '201':
+          description: 入驻申请提交成功或幂等重放。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallB2b2cApplicationResult'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/admin/merchants/applications:
+    get:
+      tags:
+        - MallB2b2cOnboarding
+      operationId: mallAdminListMerchantApplications
+      summary: 平台分页查询商户入驻申请
+      x-extension: true
+      x-permission: mall:merchant:read
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/MallB2b2cApplicationStatus'
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallB2b2cApplicationPage'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/admin/merchants/applications/{applicationNo}/review:
+    post:
+      tags:
+        - MallB2b2cOnboarding
+      operationId: mallAdminReviewMerchantApplication
+      summary: 平台审核商户入驻申请
+      description: APPROVE 时原子建档商户主表、档案表、OWNER 操作员并核定抽佣率；REJECT 时记录驳回原因。
+      x-extension: true
+      x-permission: mall:merchant:audit
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: applicationNo
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallB2b2cReviewApplicationRequest'
+      responses:
+        '200':
+          description: 审核完成。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallB2b2cApplicationView'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/admin/merchants:
+    get:
+      tags:
+        - MallB2b2cOnboarding
+      operationId: mallAdminListMerchants
+      summary: 平台分页查询商户列表
+      x-extension: true
+      x-permission: mall:merchant:read
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - ACTIVE
+              - FROZEN
+              - CLOSED
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallB2b2cMerchantPage'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/admin/merchants/{merchantId}:
+    get:
+      tags:
+        - MallB2b2cOnboarding
+      operationId: mallAdminGetMerchant
+      summary: 平台查询商户详情与实时账本余额
+      x-extension: true
+      x-permission: mall:merchant:read
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: merchantId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallB2b2cMerchantView'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/admin/merchants/{merchantId}/status:
+    post:
+      tags:
+        - MallB2b2cOnboarding
+      operationId: mallAdminUpdateMerchantStatus
+      summary: 平台冻结或解冻商户
+      description: 同步更新数据库状态与 Redis 商户熔断键，冻结时即时踢下线全部商户存量令牌并拒绝新下单/提现。
+      x-extension: true
+      x-permission: mall:merchant:write
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: merchantId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallB2b2cUpdateMerchantStatusRequest'
+      responses:
+        '200':
+          description: 更新成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallB2b2cMerchantView'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/admin/merchants/{merchantId}/commission:
+    put:
+      tags:
+        - MallB2b2cOnboarding
+      operationId: mallAdminUpdateMerchantCommission
+      summary: 平台乐观锁更新商户默认抽佣率与最低提现额
+      x-extension: true
+      x-permission: mall:merchant:write
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: merchantId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallB2b2cUpdateMerchantCommissionRequest'
+      responses:
+        '200':
+          description: 更新成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallB2b2cMerchantView'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/merchant/auth/login:
+    post:
+      tags:
+        - MallMerchantAuth
+      operationId: mallMerchantLogin
+      summary: 商户操作员登录
+      description: 校验用户名、密码及商户/操作员激活状态后签发 merchantBearerAuth JWT。
+      x-extension: true
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallMerchantLoginRequest'
+      responses:
+        '200':
+          description: 登录成功。
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallMerchantLoginResponse'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/merchant/auth/logout:
+    post:
+      tags:
+        - MallMerchantAuth
+      operationId: mallMerchantLogout
+      summary: 商户操作员登出
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      responses:
+        '200':
+          description: 登出成功。
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallLogoutResponse'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/merchant/me:
+    get:
+      tags:
+        - MallMerchantAuth
+      operationId: mallMerchantMe
+      summary: 查询当前登录商户操作员及商户档案与账本余额
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallMerchantMeResponse'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/merchant/operators:
+    post:
+      tags:
+        - MallMerchantAuth
+      operationId: mallMerchantCreateOperator
+      summary: 商户 OWNER 创建子操作员（OPERATOR / FINANCE）
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallMerchantCreateOperatorRequest'
+      responses:
+        '201':
+          description: 创建成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallMerchantOperatorView'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/merchant/operators/{operatorId}/status:
+    post:
+      tags:
+        - MallMerchantAuth
+      operationId: mallMerchantUpdateOperatorStatus
+      summary: 商户 OWNER 冻结/启停子操作员（即时递增 token_version 踢下线）
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - name: operatorId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallMerchantUpdateOperatorStatusRequest'
+      responses:
+        '200':
+          description: 更新成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallMerchantOperatorView'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/merchant/spus:
+    get:
+      tags:
+        - MallMerchantOperations
+      operationId: mallMerchantListSpus
+      summary: 商户端分页查询本店 SPU
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: saleStatus
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/MallSaleStatus'
+        - name: auditStatus
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/MallAuditStatus'
+        - name: categoryId
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: keyword
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 64
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallSpuPage'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      tags:
+        - MallMerchantOperations
+      operationId: mallMerchantCreateSpu
+      summary: 商户端创建本店 SPU 与 SKU（OWNER/OPERATOR）
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallSpuCreateRequest'
+      responses:
+        '201':
+          description: 创建成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallSpuDetailView'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/merchant/spus/{id}/publish:
+    post:
+      tags:
+        - MallMerchantOperations
+      operationId: mallMerchantPublishSpu
+      summary: 商户端提审发布本店 SPU（OWNER/OPERATOR）
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: 提交审核成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallSpuDetailView'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/merchant/orders:
+    get:
+      tags:
+        - MallMerchantOperations
+      operationId: mallMerchantListOrders
+      summary: 商户端分页查询本店子订单
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/MallOrderStatus'
+        - name: orderNo
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 64
+        - name: payOrderNo
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 64
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallOrderPage'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/merchant/orders/{orderNo}/shipments:
+    post:
+      tags:
+        - MallMerchantOperations
+      operationId: mallMerchantCreateShipment
+      summary: 商户端拆单发货（OWNER/OPERATOR）
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - name: orderNo
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallCreateShipmentRequest'
+      responses:
+        '201':
+          description: 发货成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallShipmentDetailView'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/merchant/after-sales/{afterSaleNo}/review:
+    post:
+      tags:
+        - MallMerchantOperations
+      operationId: mallMerchantReviewAfterSale
+      summary: 商户端售后初审（OWNER/OPERATOR）
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - name: afterSaleNo
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallReviewAfterSaleRequest'
+      responses:
+        '200':
+          description: 初审完成。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallAfterSaleDetailView'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/admin/settlements/generate:
+    post:
+      tags:
+        - MallB2b2cSettlements
+      operationId: mallAdminGenerateSettlement
+      summary: 平台生成商户账期结算对账单
+      x-extension: true
+      x-permission: mall:settlement:write
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallB2b2cGenerateSettlementRequest'
+      responses:
+        '201':
+          description: 生成成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallB2b2cSettlementDetailView'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/admin/settlements:
+    get:
+      tags:
+        - MallB2b2cSettlements
+      operationId: mallAdminListSettlements
+      summary: 平台分页查询商户结算单
+      x-extension: true
+      x-permission: mall:settlement:read
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: merchantId
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/MallB2b2cSettlementStatus'
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallB2b2cSettlementPage'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/merchant/settlements:
+    get:
+      tags:
+        - MallB2b2cSettlements
+      operationId: mallMerchantListSettlements
+      summary: 商户端分页查询本店结算单（OWNER/FINANCE）
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/MallB2b2cSettlementStatus'
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallB2b2cSettlementPage'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/merchant/settlements/{settlementNo}/confirm:
+    post:
+      tags:
+        - MallB2b2cSettlements
+      operationId: mallMerchantConfirmSettlement
+      summary: 商户端确认结算对账单（OWNER/FINANCE）
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - name: settlementNo
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 64
+      responses:
+        '200':
+          description: 确认成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallB2b2cSettlementDetailView'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/merchant/withdrawals:
+    post:
+      tags:
+        - MallB2b2cWithdrawals
+      operationId: mallMerchantApplyWithdrawal
+      summary: 商户申请提现并冻结账本余额（OWNER/FINANCE）
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallMerchantApplyWithdrawalRequest'
+      responses:
+        '201':
+          description: 提现申请成功或幂等重放。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallB2b2cWithdrawalDetailView'
+        default:
+          $ref: '#/components/responses/Error'
+    get:
+      tags:
+        - MallB2b2cWithdrawals
+      operationId: mallMerchantListWithdrawals
+      summary: 商户端分页查询本店提现单（OWNER/FINANCE）
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/MallB2b2cWithdrawalStatus'
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallB2b2cWithdrawalPage'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/merchant/withdrawals/{withdrawalNo}/cancel:
+    post:
+      tags:
+        - MallB2b2cWithdrawals
+      operationId: mallMerchantCancelWithdrawal
+      summary: 商户撤销待审提现单并释放账本冻结（OWNER/FINANCE）
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - name: withdrawalNo
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 64
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallB2b2cRemarkRequest'
+      responses:
+        '200':
+          description: 撤回成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallB2b2cWithdrawalDetailView'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/admin/withdrawals:
+    get:
+      tags:
+        - MallB2b2cWithdrawals
+      operationId: mallAdminListWithdrawals
+      summary: 平台分页查询商户提现单
+      x-extension: true
+      x-permission: mall:settlement:read
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: merchantId
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/MallB2b2cWithdrawalStatus'
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallB2b2cWithdrawalPage'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/admin/withdrawals/{withdrawalNo}/approve-payout:
+    post:
+      tags:
+        - MallB2b2cWithdrawals
+      operationId: mallAdminApproveWithdrawalPayout
+      summary: 平台审核通过并执行两阶段非阻塞打款（支持 PAYOUT_FAILED 重试）
+      x-extension: true
+      x-permission: mall:settlement:payout
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: withdrawalNo
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 64
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallB2b2cRemarkRequest'
+      responses:
+        '200':
+          description: 打款完成（PAID）或通道失败保锁待处理（PAYOUT_FAILED）。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallB2b2cWithdrawalDetailView'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/admin/withdrawals/{withdrawalNo}/reject:
+    post:
+      tags:
+        - MallB2b2cWithdrawals
+      operationId: mallAdminRejectWithdrawal
+      summary: 平台驳回待审提现或人工关闭 PAYOUT_FAILED 提现并解冻账本 Hold
+      x-extension: true
+      x-permission: mall:settlement:payout
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: withdrawalNo
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 64
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallB2b2cRemarkRequest'
+      responses:
+        '200':
+          description: 已驳回/关单并解冻账本余额。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallB2b2cWithdrawalDetailView'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/admin/merchants/{merchantId}/category-commissions:
+    get:
+      tags:
+        - MallB2b2cOnboarding
+      operationId: mallAdminListMerchantCategoryCommissions
+      summary: 平台查询商户类目专属抽佣规则列表
+      x-extension: true
+      x-permission: mall:merchant:read
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: merchantId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallB2b2cCategoryCommissionListResponse'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/admin/merchants/{merchantId}/category-commissions/{categoryId}:
+    put:
+      tags:
+        - MallB2b2cOnboarding
+      operationId: mallAdminUpsertMerchantCategoryCommission
+      summary: 平台新增或更新商户类目专属抽佣率
+      x-extension: true
+      x-permission: mall:merchant:write
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: merchantId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: categoryId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallB2b2cUpsertCategoryCommissionRequest'
+      responses:
+        '200':
+          description: 保存成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallB2b2cCategoryCommissionView'
+        default:
+          $ref: '#/components/responses/Error'
+    delete:
+      tags:
+        - MallB2b2cOnboarding
+      operationId: mallAdminDeleteMerchantCategoryCommission
+      summary: 平台删除商户类目专属抽佣规则
+      x-extension: true
+      x-permission: mall:merchant:write
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: merchantId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: categoryId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: 删除成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallB2b2cDeleteCategoryCommissionResponse'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/admin/settlements/jobs/run:
+    post:
+      tags:
+        - MallB2b2cSettlements
+      operationId: mallAdminRunSettlementJob
+      summary: 平台手动触发全商户周期批量结算任务
+      description: 尝试获取 Redis 分布式锁 mall:lock:b2b2c_auto_settle；并发抢锁失败返回 409 MALL_SETTLEMENT_JOB_RUNNING。
+      x-extension: true
+      x-permission: mall:settlement:write
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallB2b2cRunSettlementJobRequest'
+      responses:
+        '200':
+          description: 批处理执行完成并记录审计日志。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallB2b2cSettlementJobRunView'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/admin/settlements/jobs:
+    get:
+      tags:
+        - MallB2b2cSettlements
+      operationId: mallAdminListSettlementJobs
+      summary: 平台分页查询批量结算任务审计日志
+      x-extension: true
+      x-permission: mall:settlement:read
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallB2b2cSettlementJobRunPage'
+        default:
+          $ref: '#/components/responses/Error'
+
+components:
+  securitySchemes:
+    merchantBearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: 商户端操作员 JWT（realm=mall-merchant，使用独立密钥、Redis 会话与商户熔断校验）。
+  schemas:
+    MallB2b2cApplicationStatus:
+      type: string
+      enum:
+        - SUBMITTED
+        - APPROVED
+        - REJECTED
+    MallB2b2cMerchantRole:
+      type: string
+      enum:
+        - OWNER
+        - OPERATOR
+        - FINANCE
+    MallB2b2cSettlementStatus:
+      type: string
+      enum:
+        - GENERATED
+        - CONFIRMED
+        - PAYOUT_PENDING
+        - PAID
+        - CANCELLED
+    MallB2b2cWithdrawalStatus:
+      type: string
+      enum:
+        - PENDING_APPROVAL
+        - PAYING
+        - PAID
+        - PAYOUT_FAILED
+        - REJECTED
+        - CANCELLED
+        - FAILED
+
+    MallB2b2cSubmitApplicationRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - idempotencyKey
+        - merchantCode
+        - merchantName
+        - businessLicenseNo
+        - contactName
+        - contactMobile
+        - settlementBankName
+        - settlementBankAccountHolder
+        - settlementBankAccountNo
+        - ownerUsername
+        - ownerPassword
+      properties:
+        idempotencyKey:
+          type: string
+          minLength: 1
+          maxLength: 128
+        merchantCode:
+          type: string
+          minLength: 1
+          maxLength: 64
+        merchantName:
+          type: string
+          minLength: 1
+          maxLength: 128
+        businessLicenseNo:
+          type: string
+          minLength: 1
+          maxLength: 64
+        contactName:
+          type: string
+          minLength: 1
+          maxLength: 64
+        contactMobile:
+          type: string
+          minLength: 1
+          maxLength: 32
+        settlementBankName:
+          type: string
+          minLength: 1
+          maxLength: 128
+        settlementBankAccountHolder:
+          type: string
+          minLength: 1
+          maxLength: 128
+        settlementBankAccountNo:
+          type: string
+          minLength: 8
+          maxLength: 32
+        ownerUsername:
+          type: string
+          minLength: 3
+          maxLength: 64
+        ownerPassword:
+          type: string
+          minLength: 6
+          maxLength: 128
+        requestedCommissionBps:
+          type:
+            - integer
+            - 'null'
+          minimum: 0
+          maximum: 5000
+
+    MallB2b2cReviewApplicationRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - decision
+      properties:
+        decision:
+          type: string
+          enum:
+            - APPROVE
+            - REJECT
+        overrideCommissionBps:
+          type:
+            - integer
+            - 'null'
+          minimum: 0
+          maximum: 5000
+        reviewRemark:
+          type:
+            - string
+            - 'null'
+          maxLength: 500
+
+    MallB2b2cApplicationView:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - tenantId
+        - applicationNo
+        - idempotencyKey
+        - merchantCode
+        - merchantName
+        - businessLicenseNo
+        - contactName
+        - contactMobile
+        - settlementBankName
+        - settlementBankAccountHolder
+        - settlementBankAccountMasked
+        - ownerUsername
+        - requestedCommissionBps
+        - status
+        - version
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        tenantId:
+          type: string
+          maxLength: 64
+        applicationNo:
+          type: string
+          maxLength: 64
+        idempotencyKey:
+          type: string
+          maxLength: 128
+        merchantCode:
+          type: string
+          maxLength: 64
+        merchantName:
+          type: string
+          maxLength: 128
+        businessLicenseNo:
+          type: string
+          maxLength: 64
+        contactName:
+          type: string
+          maxLength: 64
+        contactMobile:
+          type: string
+          maxLength: 32
+        settlementBankName:
+          type: string
+          maxLength: 128
+        settlementBankAccountHolder:
+          type: string
+          maxLength: 128
+        settlementBankAccountMasked:
+          type: string
+          maxLength: 64
+        ownerUsername:
+          type: string
+          maxLength: 64
+        requestedCommissionBps:
+          type: integer
+          minimum: 0
+          maximum: 5000
+        status:
+          $ref: '#/components/schemas/MallB2b2cApplicationStatus'
+        approvedMerchantId:
+          type:
+            - string
+            - 'null'
+        reviewedBy:
+          type:
+            - string
+            - 'null'
+        reviewedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        reviewRemark:
+          type:
+            - string
+            - 'null'
+          maxLength: 500
+        version:
+          type: integer
+          minimum: 1
+        createdAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+        updatedAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+
+    MallB2b2cApplicationResult:
+      type: object
+      additionalProperties: false
+      required:
+        - application
+        - idempotentReplay
+      properties:
+        application:
+          $ref: '#/components/schemas/MallB2b2cApplicationView'
+        idempotentReplay:
+          type: boolean
+
+    MallB2b2cApplicationPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - total
+        - page
+        - pageSize
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallB2b2cApplicationView'
+        total:
+          type: integer
+          minimum: 0
+        page:
+          $ref: '#/components/schemas/PageNumber'
+        pageSize:
+          $ref: '#/components/schemas/PageSize'
+
+    MallB2b2cLedgerBalanceView:
+      type: object
+      additionalProperties: false
+      required:
+        - totalBalanceCents
+        - frozenBalanceCents
+        - availableBalanceCents
+      properties:
+        totalBalanceCents:
+          type: integer
+        frozenBalanceCents:
+          type: integer
+          minimum: 0
+        availableBalanceCents:
+          type: integer
+
+    MallB2b2cMerchantView:
+      type: object
+      additionalProperties: false
+      required:
+        - merchantId
+        - tenantId
+        - merchantCode
+        - merchantName
+        - merchantType
+        - status
+        - version
+        - createdAt
+        - updatedAt
+      properties:
+        merchantId:
+          $ref: '#/components/schemas/Id'
+        tenantId:
+          type: string
+          maxLength: 64
+        merchantCode:
+          type: string
+          maxLength: 64
+        merchantName:
+          type: string
+          maxLength: 128
+        merchantType:
+          type: string
+          maxLength: 32
+        status:
+          type: string
+          maxLength: 16
+        operateStatus:
+          type:
+            - string
+            - 'null'
+          maxLength: 24
+        applicationNo:
+          type:
+            - string
+            - 'null'
+          maxLength: 64
+        businessLicenseNo:
+          type:
+            - string
+            - 'null'
+          maxLength: 64
+        contactName:
+          type:
+            - string
+            - 'null'
+          maxLength: 64
+        contactMobile:
+          type:
+            - string
+            - 'null'
+          maxLength: 32
+        settlementBankName:
+          type:
+            - string
+            - 'null'
+          maxLength: 128
+        settlementBankAccountHolder:
+          type:
+            - string
+            - 'null'
+          maxLength: 128
+        settlementBankAccountMasked:
+          type:
+            - string
+            - 'null'
+          maxLength: 64
+        defaultCommissionBps:
+          type:
+            - integer
+            - 'null'
+          minimum: 0
+          maximum: 5000
+        minWithdrawCents:
+          type:
+            - integer
+            - 'null'
+          minimum: 1
+        profileVersion:
+          type:
+            - integer
+            - 'null'
+          minimum: 1
+        version:
+          type: integer
+          minimum: 1
+        createdAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+        updatedAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+        settlementBalance:
+          $ref: '#/components/schemas/MallB2b2cLedgerBalanceView'
+
+    MallB2b2cMerchantPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - total
+        - page
+        - pageSize
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallB2b2cMerchantView'
+        total:
+          type: integer
+          minimum: 0
+        page:
+          $ref: '#/components/schemas/PageNumber'
+        pageSize:
+          $ref: '#/components/schemas/PageSize'
+
+    MallB2b2cUpdateMerchantStatusRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum:
+            - ACTIVE
+            - FROZEN
+            - DISABLED
+            - CLOSED
+
+    MallB2b2cUpdateMerchantCommissionRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - defaultCommissionBps
+        - minWithdrawCents
+        - version
+      properties:
+        defaultCommissionBps:
+          type: integer
+          minimum: 0
+          maximum: 5000
+        minWithdrawCents:
+          type: integer
+          minimum: 1
+        version:
+          type: integer
+          minimum: 1
+
+    MallMerchantLoginRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - username
+        - password
+      properties:
+        username:
+          type: string
+          minLength: 1
+          maxLength: 64
+        password:
+          type: string
+          minLength: 1
+          maxLength: 128
+
+    MallMerchantOperatorView:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - tenantId
+        - operatorNo
+        - merchantId
+        - username
+        - displayName
+        - roleCode
+        - status
+        - tokenVersion
+        - version
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        tenantId:
+          type: string
+          maxLength: 64
+        operatorNo:
+          type: string
+          maxLength: 64
+        merchantId:
+          $ref: '#/components/schemas/Id'
+        username:
+          type: string
+          maxLength: 64
+        displayName:
+          type: string
+          maxLength: 100
+        mobile:
+          type:
+            - string
+            - 'null'
+          maxLength: 32
+        roleCode:
+          $ref: '#/components/schemas/MallB2b2cMerchantRole'
+        status:
+          type: string
+          enum:
+            - ACTIVE
+            - FROZEN
+            - DISABLED
+        tokenVersion:
+          type: integer
+          minimum: 1
+        lastLoginAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        version:
+          type: integer
+          minimum: 1
+        createdAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+        updatedAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+
+    MallMerchantLoginResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - tokenType
+        - accessToken
+        - expiresIn
+        - operator
+      properties:
+        tokenType:
+          type: string
+          const: Bearer
+        accessToken:
+          type: string
+        expiresIn:
+          type: integer
+          minimum: 1
+        operator:
+          $ref: '#/components/schemas/MallMerchantOperatorView'
+
+    MallMerchantMeResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - operator
+        - merchant
+      properties:
+        operator:
+          $ref: '#/components/schemas/MallMerchantOperatorView'
+        merchant:
+          $ref: '#/components/schemas/MallB2b2cMerchantView'
+
+    MallMerchantCreateOperatorRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - username
+        - password
+        - displayName
+        - roleCode
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 64
+        password:
+          type: string
+          minLength: 6
+          maxLength: 128
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 100
+        mobile:
+          type:
+            - string
+            - 'null'
+          maxLength: 32
+        roleCode:
+          type: string
+          enum:
+            - OPERATOR
+            - FINANCE
+
+    MallMerchantUpdateOperatorStatusRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum:
+            - ACTIVE
+            - FROZEN
+            - DISABLED
+
+    MallB2b2cGenerateSettlementRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - merchantId
+        - periodStart
+        - periodEnd
+      properties:
+        merchantId:
+          $ref: '#/components/schemas/Id'
+        periodStart:
+          $ref: '#/components/schemas/UtcTimestamp'
+        periodEnd:
+          $ref: '#/components/schemas/UtcTimestamp'
+
+    MallB2b2cSettlementView:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - tenantId
+        - settlementNo
+        - merchantId
+        - periodStart
+        - periodEnd
+        - orderCount
+        - afterSaleCount
+        - grossOrderAmountCents
+        - commissionCents
+        - refundClawbackCents
+        - netSettlementCents
+        - ledgerBalanceSnapshotCents
+        - status
+        - version
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        tenantId:
+          type: string
+          maxLength: 64
+        settlementNo:
+          type: string
+          maxLength: 64
+        merchantId:
+          $ref: '#/components/schemas/Id'
+        periodStart:
+          $ref: '#/components/schemas/UtcTimestamp'
+        periodEnd:
+          $ref: '#/components/schemas/UtcTimestamp'
+        orderCount:
+          type: integer
+          minimum: 0
+        afterSaleCount:
+          type: integer
+          minimum: 0
+        grossOrderAmountCents:
+          type: integer
+        commissionCents:
+          type: integer
+        refundClawbackCents:
+          type: integer
+        netSettlementCents:
+          type: integer
+        ledgerBalanceSnapshotCents:
+          type: integer
+        status:
+          $ref: '#/components/schemas/MallB2b2cSettlementStatus'
+        withdrawalNo:
+          type:
+            - string
+            - 'null'
+          maxLength: 64
+        confirmedBy:
+          type:
+            - string
+            - 'null'
+        confirmedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        paidAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        version:
+          type: integer
+          minimum: 1
+        createdAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+        updatedAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+
+    MallB2b2cSettlementItemView:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - settlementId
+        - settlementNo
+        - merchantId
+        - itemType
+        - bizNo
+        - orderNo
+        - grossAmountCents
+        - platformPromoCents
+        - commissionCents
+        - netImpactCents
+        - bizSettledAt
+        - createdAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        settlementId:
+          $ref: '#/components/schemas/Id'
+        settlementNo:
+          type: string
+          maxLength: 64
+        merchantId:
+          $ref: '#/components/schemas/Id'
+        itemType:
+          type: string
+          enum:
+            - ORDER
+            - AFTER_SALE
+        bizNo:
+          type: string
+          maxLength: 64
+        orderNo:
+          type: string
+          maxLength: 64
+        grossAmountCents:
+          type: integer
+        platformPromoCents:
+          type: integer
+        commissionCents:
+          type: integer
+        netImpactCents:
+          type: integer
+        bizSettledAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+        createdAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+
+    MallB2b2cSettlementDetailView:
+      type: object
+      additionalProperties: false
+      required:
+        - settlement
+        - items
+      properties:
+        settlement:
+          $ref: '#/components/schemas/MallB2b2cSettlementView'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallB2b2cSettlementItemView'
+
+    MallB2b2cSettlementPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - total
+        - page
+        - pageSize
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallB2b2cSettlementDetailView'
+        total:
+          type: integer
+          minimum: 0
+        page:
+          $ref: '#/components/schemas/PageNumber'
+        pageSize:
+          $ref: '#/components/schemas/PageSize'
+
+    MallMerchantApplyWithdrawalRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - idempotencyKey
+      properties:
+        idempotencyKey:
+          type: string
+          minLength: 1
+          maxLength: 128
+        settlementNo:
+          type:
+            - string
+            - 'null'
+          maxLength: 64
+        amountCents:
+          type:
+            - integer
+            - 'null'
+          minimum: 1
+
+    MallB2b2cRemarkRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        remark:
+          type:
+            - string
+            - 'null'
+          maxLength: 500
+
+    MallB2b2cWithdrawalView:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - tenantId
+        - withdrawalNo
+        - idempotencyKey
+        - merchantId
+        - amountCents
+        - currency
+        - bankName
+        - bankAccountHolder
+        - bankAccountMasked
+        - status
+        - appliedBy
+        - version
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        tenantId:
+          type: string
+          maxLength: 64
+        withdrawalNo:
+          type: string
+          maxLength: 64
+        idempotencyKey:
+          type: string
+          maxLength: 128
+        merchantId:
+          $ref: '#/components/schemas/Id'
+        settlementNo:
+          type:
+            - string
+            - 'null'
+          maxLength: 64
+        amountCents:
+          type: integer
+          minimum: 1
+        currency:
+          type: string
+          maxLength: 16
+        bankName:
+          type: string
+          maxLength: 128
+        bankAccountHolder:
+          type: string
+          maxLength: 128
+        bankAccountMasked:
+          type: string
+          maxLength: 64
+        status:
+          $ref: '#/components/schemas/MallB2b2cWithdrawalStatus'
+        ledgerHoldId:
+          type:
+            - string
+            - 'null'
+          maxLength: 64
+        payoutChannel:
+          type:
+            - string
+            - 'null'
+          maxLength: 32
+        payoutRequestNo:
+          type:
+            - string
+            - 'null'
+          maxLength: 64
+        gatewayPayoutNo:
+          type:
+            - string
+            - 'null'
+          maxLength: 128
+        payoutLedgerTxId:
+          type:
+            - string
+            - 'null'
+          maxLength: 64
+        failedReason:
+          type:
+            - string
+            - 'null'
+          maxLength: 500
+        appliedBy:
+          $ref: '#/components/schemas/Id'
+        reviewedBy:
+          type:
+            - string
+            - 'null'
+        reviewedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        paidAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        version:
+          type: integer
+          minimum: 1
+        createdAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+        updatedAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+
+    MallB2b2cWithdrawalLogView:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - withdrawalId
+        - withdrawalNo
+        - toStatus
+        - action
+        - actorType
+        - createdAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        withdrawalId:
+          $ref: '#/components/schemas/Id'
+        withdrawalNo:
+          type: string
+          maxLength: 64
+        fromStatus:
+          type:
+            - string
+            - 'null'
+          maxLength: 24
+        toStatus:
+          type: string
+          maxLength: 24
+        action:
+          type: string
+          maxLength: 48
+        actorType:
+          type: string
+          maxLength: 24
+        actorId:
+          type:
+            - string
+            - 'null'
+        remark:
+          type:
+            - string
+            - 'null'
+          maxLength: 500
+        createdAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+
+    MallB2b2cWithdrawalDetailView:
+      type: object
+      additionalProperties: false
+      required:
+        - withdrawal
+        - logs
+        - idempotentReplay
+      properties:
+        withdrawal:
+          $ref: '#/components/schemas/MallB2b2cWithdrawalView'
+        logs:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallB2b2cWithdrawalLogView'
+        idempotentReplay:
+          type: boolean
+
+    MallB2b2cWithdrawalPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - total
+        - page
+        - pageSize
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallB2b2cWithdrawalDetailView'
+        total:
+          type: integer
+          minimum: 0
+        page:
+          $ref: '#/components/schemas/PageNumber'
+        pageSize:
+          $ref: '#/components/schemas/PageSize'
+
+    MallB2b2cCategoryCommissionView:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - tenantId
+        - merchantId
+        - categoryId
+        - commissionBps
+        - status
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        tenantId:
+          type: string
+          maxLength: 64
+        merchantId:
+          $ref: '#/components/schemas/Id'
+        categoryId:
+          $ref: '#/components/schemas/Id'
+        commissionBps:
+          type: integer
+          minimum: 0
+          maximum: 5000
+        status:
+          type: string
+          enum:
+            - ACTIVE
+            - DISABLED
+        remark:
+          type: string
+          maxLength: 255
+        createdAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+        updatedAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+
+    MallB2b2cCategoryCommissionListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallB2b2cCategoryCommissionView'
+
+    MallB2b2cUpsertCategoryCommissionRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - commissionBps
+      properties:
+        commissionBps:
+          type: integer
+          minimum: 0
+          maximum: 5000
+        status:
+          type: string
+          enum:
+            - ACTIVE
+            - DISABLED
+        remark:
+          type: string
+          maxLength: 255
+
+    MallB2b2cDeleteCategoryCommissionResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - deleted
+        - merchantId
+        - categoryId
+      properties:
+        deleted:
+          type: boolean
+        merchantId:
+          $ref: '#/components/schemas/Id'
+        categoryId:
+          $ref: '#/components/schemas/Id'
+
+    MallB2b2cRunSettlementJobRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        periodStart:
+          $ref: '#/components/schemas/UtcTimestamp'
+        periodEnd:
+          $ref: '#/components/schemas/UtcTimestamp'
+
+    MallB2b2cSettlementJobRunView:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - tenantId
+        - runNo
+        - triggerType
+        - periodStart
+        - periodEnd
+        - totalMerchants
+        - generatedCount
+        - skippedEmptyCount
+        - failedCount
+        - startedAt
+        - finishedAt
+        - createdAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        tenantId:
+          type: string
+          maxLength: 64
+        runNo:
+          type: string
+          maxLength: 64
+        triggerType:
+          type: string
+          enum:
+            - SCHEDULED
+            - MANUAL
+        periodStart:
+          $ref: '#/components/schemas/UtcTimestamp'
+        periodEnd:
+          $ref: '#/components/schemas/UtcTimestamp'
+        totalMerchants:
+          type: integer
+          minimum: 0
+        generatedCount:
+          type: integer
+          minimum: 0
+        skippedEmptyCount:
+          type: integer
+          minimum: 0
+        failedCount:
+          type: integer
+          minimum: 0
+        detail:
+          type:
+            - object
+            - 'null'
+          additionalProperties: true
+        startedAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+        finishedAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+        createdAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+
+    MallB2b2cSettlementJobRunPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - total
+        - page
+        - pageSize
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallB2b2cSettlementJobRunView'
+        total:
+          type: integer
+          minimum: 0
+        page:
+          $ref: '#/components/schemas/PageNumber'
+        pageSize:
+          $ref: '#/components/schemas/PageSize'

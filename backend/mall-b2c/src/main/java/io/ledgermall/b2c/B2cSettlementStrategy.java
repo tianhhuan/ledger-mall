@@ -32,11 +32,19 @@ public final class B2cSettlementStrategy implements SettlementStrategy {
                             "B2C order completed release for " + request.orderNo()),
                     new SettlementLeg("SELF_OPERATED_REVENUE", merchantId, SettlementSide.CREDIT, amount,
                             "B2C self-operated revenue for " + request.orderNo()));
-            case AFTER_SALE_REFUNDED -> List.of(
-                    new SettlementLeg("SELF_OPERATED_REVENUE", merchantId, SettlementSide.DEBIT, amount,
-                            "B2C refund reversal for " + request.orderNo()),
-                    new SettlementLeg("PLATFORM_REFUND_PAYABLE", merchantId, SettlementSide.CREDIT, amount,
-                            "B2C refund payable for " + request.orderNo()));
+            case AFTER_SALE_REFUNDED -> {
+                String debitRole = request.orderSettled() ? "SELF_OPERATED_REVENUE" : "PLATFORM_ESCROW_PAYABLE";
+                String targetRole = request.refundTargetAccountRole();
+                SettlementLeg creditLeg = "BUYER_BALANCE".equals(targetRole)
+                        ? new SettlementLeg("BUYER_BALANCE", merchantId, request.refundMemberId(),
+                                SettlementSide.CREDIT, amount, "B2C buyer balance refund for " + request.orderNo())
+                        : new SettlementLeg(targetRole, merchantId, SettlementSide.CREDIT, amount,
+                                "B2C refund payable for " + request.orderNo());
+                yield List.of(
+                        new SettlementLeg(debitRole, merchantId, SettlementSide.DEBIT, amount,
+                                "B2C refund reversal for " + request.orderNo()),
+                        creditLeg);
+            }
         };
         return Future.succeededFuture(new SettlementPlan(
                 request.eventType(),
@@ -44,6 +52,7 @@ public final class B2cSettlementStrategy implements SettlementStrategy {
                 merchantId,
                 0L,
                 amount,
-                legs));
+                legs,
+                request.txIdempotencyKey()));
     }
 }

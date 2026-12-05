@@ -14,6 +14,7 @@ import io.ledgermall.core.model.AuditStatus;
 import io.ledgermall.core.model.MallScope;
 import io.ledgermall.core.model.PageResult;
 import io.ledgermall.core.model.SaleStatus;
+import io.ledgermall.core.model.ShippingTemplateStatus;
 import io.ledgermall.core.model.SkuWithStock;
 import io.ledgermall.core.model.SpecHash;
 import io.ledgermall.core.model.Spu;
@@ -46,6 +47,7 @@ public final class DefaultProductService implements ProductService {
     private final GovernancePolicy governancePolicy;
     private final SqlMerchantGuard merchantGuard;
     private final ProductRepository repository = new ProductRepository();
+    private final ShippingTemplateRepository shippingTemplateRepository = new ShippingTemplateRepository();
 
     public DefaultProductService(Pool pool, MerchantScopePolicy scopePolicy, GovernancePolicy governancePolicy) {
         this.pool = Objects.requireNonNull(pool, "pool");
@@ -90,6 +92,8 @@ public final class DefaultProductService implements ProductService {
             return merchantGuard.resolveWriteMerchantId(scope, command.merchantId()).compose(targetMerchantId ->
                     verifyMerchantActive(scope.tenantId(), targetMerchantId)
                             .compose(ignored -> verifyCategoryActive(scope.tenantId(), command.categoryId()))
+                            .compose(ignored -> verifyShippingTemplate(
+                                    pool, scope.tenantId(), targetMerchantId, command.shippingTemplateId()))
                             .compose(ignored -> governancePolicy.evaluateMerchantOperation(
                                     scope, targetMerchantId, MerchantOperationType.PUBLISH_PRODUCT))
                             .compose(opDecision -> {
@@ -143,7 +147,9 @@ public final class DefaultProductService implements ProductService {
                             Future<Void> catCheck = current.categoryId() == command.categoryId()
                                     ? Future.succeededFuture()
                                     : verifyCategoryActive(conn, scope.tenantId(), command.categoryId()).mapEmpty();
-                            return catCheck.compose(v -> {
+                            Future<Void> tplCheck = verifyShippingTemplate(
+                                    conn, scope.tenantId(), current.merchantId(), command.shippingTemplateId());
+                            return catCheck.compose(v -> tplCheck).compose(v -> {
                                 boolean keyFieldsChanged = !Objects.equals(current.title(), title)
                                         || current.categoryId() != command.categoryId()
                                         || current.itemType() != command.itemType();
@@ -460,6 +466,28 @@ public final class DefaultProductService implements ProductService {
                         "Category is disabled: " + categoryId);
             }
             return meta;
+        });
+    }
+
+    private Future<Void> verifyShippingTemplate(io.vertx.sqlclient.SqlClient client, String tenantId,
+                                                long merchantId, Long shippingTemplateId) {
+        if (shippingTemplateId == null) {
+            return Future.succeededFuture();
+        }
+        return shippingTemplateRepository.findById(client, tenantId, shippingTemplateId).map(tpl -> {
+            if (tpl == null) {
+                throw new MallException(MallErrorCode.SHIPPING_TEMPLATE_NOT_FOUND, "shippingTemplateId",
+                        "Shipping template does not exist: " + shippingTemplateId);
+            }
+            if (tpl.merchantId() != merchantId) {
+                throw new MallException(MallErrorCode.MERCHANT_SCOPE_DENIED, "shippingTemplateId",
+                        "Shipping template does not belong to merchant " + merchantId);
+            }
+            if (tpl.status() != ShippingTemplateStatus.ACTIVE) {
+                throw new MallException(MallErrorCode.INVALID_ARGUMENT, "shippingTemplateId",
+                        "Shipping template is not ACTIVE: " + shippingTemplateId);
+            }
+            return null;
         });
     }
 

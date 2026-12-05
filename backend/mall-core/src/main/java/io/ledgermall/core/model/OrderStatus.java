@@ -6,6 +6,7 @@ package io.ledgermall.core.model;
 public enum OrderStatus {
     PENDING_PAYMENT,
     PAID,
+    PARTIALLY_SHIPPED,
     SHIPPED,
     COMPLETED,
     CLOSED

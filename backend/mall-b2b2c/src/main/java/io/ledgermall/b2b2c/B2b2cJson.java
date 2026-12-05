@@ -1,0 +1,617 @@
+package io.ledgermall.b2b2c;
+
+import io.ledgermall.b2b2c.MerchantApplication.ApplicationResult;
+import io.ledgermall.b2b2c.MerchantPortalAuthService.LoginResult;
+import io.ledgermall.b2b2c.MerchantPortalAuthService.MeResult;
+import io.ledgermall.b2b2c.MerchantSettlement.SettlementDetail;
+import io.ledgermall.b2b2c.MerchantSettlement.SettlementItem;
+import io.ledgermall.b2b2c.MerchantWithdrawal.WithdrawalDetail;
+import io.ledgermall.b2b2c.MerchantWithdrawal.WithdrawalLog;
+import io.ledgermall.core.model.AfterSale;
+import io.ledgermall.core.model.AfterSaleDetail;
+import io.ledgermall.core.model.AfterSaleItem;
+import io.ledgermall.core.model.AfterSaleLog;
+import io.ledgermall.core.model.MallOrder;
+import io.ledgermall.core.model.PageResult;
+import io.ledgermall.core.model.Shipment;
+import io.ledgermall.core.model.ShipmentDetail;
+import io.ledgermall.core.model.ShipmentItem;
+import io.ledgermall.core.model.Sku;
+import io.ledgermall.core.model.SkuWithStock;
+import io.ledgermall.core.model.Spu;
+import io.ledgermall.core.model.SpuDetail;
+import io.ledgermall.core.spi.MallLedgerPort.LedgerAccountBalance;
+import io.vertx.core.json.JsonArray;
+import io.vertx.core.json.JsonObject;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.function.Function;
+
+final class B2b2cJson {
+    private static final DateTimeFormatter UTC_MILLIS =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSSX").withZone(ZoneOffset.UTC);
+
+    private B2b2cJson() {}
+
+    static JsonObject application(MerchantApplication app) {
+        var json = new JsonObject()
+                .put("id", Long.toUnsignedString(app.id()))
+                .put("tenantId", app.tenantId())
+                .put("applicationNo", app.applicationNo())
+                .put("idempotencyKey", app.idempotencyKey())
+                .put("merchantCode", app.merchantCode())
+                .put("merchantName", app.merchantName())
+                .put("businessLicenseNo", app.businessLicenseNo())
+                .put("contactName", app.contactName())
+                .put("contactMobile", app.contactMobile())
+                .put("settlementBankName", app.settlementBankName())
+                .put("settlementBankAccountHolder", app.settlementBankAccountHolder())
+                .put("settlementBankAccountMasked", app.settlementBankAccountMasked())
+                .put("ownerUsername", app.ownerUsername())
+                .put("requestedCommissionBps", app.requestedCommissionBps())
+                .put("status", app.status())
+                .put("version", app.version())
+                .put("createdAt", utc(app.createdAt()))
+                .put("updatedAt", utc(app.updatedAt()));
+        if (app.approvedMerchantId() != null) {
+            json.put("approvedMerchantId", Long.toUnsignedString(app.approvedMerchantId()));
+        }
+        if (app.reviewedBy() != null) {
+            json.put("reviewedBy", Long.toUnsignedString(app.reviewedBy()));
+        }
+        if (app.reviewedAt() != null) {
+            json.put("reviewedAt", utc(app.reviewedAt()));
+        }
+        if (app.reviewRemark() != null) {
+            json.put("reviewRemark", app.reviewRemark());
+        }
+        return json;
+    }
+
+    static JsonObject applicationResult(ApplicationResult result) {
+        return new JsonObject()
+                .put("application", application(result.application()))
+                .put("idempotentReplay", result.idempotentReplay());
+    }
+
+    static JsonObject applicationPage(PageResult<MerchantApplication> page) {
+        return page(page, B2b2cJson::application);
+    }
+
+    static JsonObject ledgerBalance(LedgerAccountBalance bal) {
+        return new JsonObject()
+                .put("totalBalanceCents", bal.totalBalanceCents())
+                .put("frozenBalanceCents", bal.frozenBalanceCents())
+                .put("availableBalanceCents", bal.availableBalanceCents());
+    }
+
+    static JsonObject merchant(MerchantView m) {
+        var json = new JsonObject()
+                .put("merchantId", Long.toUnsignedString(m.merchantId()))
+                .put("tenantId", m.tenantId())
+                .put("merchantCode", m.merchantCode())
+                .put("merchantName", m.merchantName())
+                .put("merchantType", m.merchantType())
+                .put("status", m.status())
+                .put("version", m.version())
+                .put("createdAt", utc(m.createdAt()))
+                .put("updatedAt", utc(m.updatedAt()));
+        if (m.operateStatus() != null) {
+            json.put("operateStatus", m.operateStatus());
+        }
+        if (m.applicationNo() != null) {
+            json.put("applicationNo", m.applicationNo());
+        }
+        if (m.businessLicenseNo() != null) {
+            json.put("businessLicenseNo", m.businessLicenseNo());
+        }
+        if (m.contactName() != null) {
+            json.put("contactName", m.contactName());
+        }
+        if (m.contactMobile() != null) {
+            json.put("contactMobile", m.contactMobile());
+        }
+        if (m.settlementBankName() != null) {
+            json.put("settlementBankName", m.settlementBankName());
+        }
+        if (m.settlementBankAccountHolder() != null) {
+            json.put("settlementBankAccountHolder", m.settlementBankAccountHolder());
+        }
+        if (m.settlementBankAccountMasked() != null) {
+            json.put("settlementBankAccountMasked", m.settlementBankAccountMasked());
+        }
+        if (m.defaultCommissionBps() != null) {
+            json.put("defaultCommissionBps", m.defaultCommissionBps());
+        }
+        if (m.minWithdrawCents() != null) {
+            json.put("minWithdrawCents", m.minWithdrawCents());
+        }
+        if (m.profileVersion() != null) {
+            json.put("profileVersion", m.profileVersion());
+        }
+        if (m.settlementBalance() != null) {
+            json.put("settlementBalance", ledgerBalance(m.settlementBalance()));
+        }
+        return json;
+    }
+
+    static JsonObject merchantPage(PageResult<MerchantView> page) {
+        return page(page, B2b2cJson::merchant);
+    }
+
+    static JsonObject operator(MerchantOperator op) {
+        var json = new JsonObject()
+                .put("id", Long.toUnsignedString(op.id()))
+                .put("tenantId", op.tenantId())
+                .put("operatorNo", op.operatorNo())
+                .put("merchantId", Long.toUnsignedString(op.merchantId()))
+                .put("username", op.username())
+                .put("displayName", op.displayName())
+                .put("roleCode", op.roleCode().name())
+                .put("status", op.status())
+                .put("tokenVersion", op.tokenVersion())
+                .put("version", op.version())
+                .put("createdAt", utc(op.createdAt()))
+                .put("updatedAt", utc(op.updatedAt()));
+        if (op.mobile() != null) {
+            json.put("mobile", op.mobile());
+        }
+        if (op.lastLoginAt() != null) {
+            json.put("lastLoginAt", utc(op.lastLoginAt()));
+        }
+        return json;
+    }
+
+    static JsonObject loginResult(LoginResult result) {
+        return new JsonObject()
+                .put("tokenType", "Bearer")
+                .put("accessToken", result.token().accessToken())
+                .put("expiresIn", result.token().expiresInSeconds())
+                .put("operator", operator(result.operator()));
+    }
+
+    static JsonObject meResult(MeResult me) {
+        return new JsonObject()
+                .put("operator", operator(me.operator()))
+                .put("merchant", merchant(me.merchant()));
+    }
+
+    static JsonObject settlement(MerchantSettlement s) {
+        var json = new JsonObject()
+                .put("id", Long.toUnsignedString(s.id()))
+                .put("tenantId", s.tenantId())
+                .put("settlementNo", s.settlementNo())
+                .put("merchantId", Long.toUnsignedString(s.merchantId()))
+                .put("periodStart", utc(s.periodStart()))
+                .put("periodEnd", utc(s.periodEnd()))
+                .put("orderCount", s.orderCount())
+                .put("afterSaleCount", s.afterSaleCount())
+                .put("grossOrderAmountCents", s.grossOrderAmountCents())
+                .put("commissionCents", s.commissionCents())
+                .put("refundClawbackCents", s.refundClawbackCents())
+                .put("netSettlementCents", s.netSettlementCents())
+                .put("ledgerBalanceSnapshotCents", s.ledgerBalanceSnapshotCents())
+                .put("status", s.status())
+                .put("version", s.version())
+                .put("createdAt", utc(s.createdAt()))
+                .put("updatedAt", utc(s.updatedAt()));
+        if (s.withdrawalNo() != null) {
+            json.put("withdrawalNo", s.withdrawalNo());
+        }
+        if (s.confirmedBy() != null) {
+            json.put("confirmedBy", Long.toUnsignedString(s.confirmedBy()));
+        }
+        if (s.confirmedAt() != null) {
+            json.put("confirmedAt", utc(s.confirmedAt()));
+        }
+        if (s.paidAt() != null) {
+            json.put("paidAt", utc(s.paidAt()));
+        }
+        return json;
+    }
+
+    static JsonObject settlementItem(SettlementItem item) {
+        return new JsonObject()
+                .put("id", Long.toUnsignedString(item.id()))
+                .put("settlementId", Long.toUnsignedString(item.settlementId()))
+                .put("settlementNo", item.settlementNo())
+                .put("merchantId", Long.toUnsignedString(item.merchantId()))
+                .put("itemType", item.itemType())
+                .put("bizNo", item.bizNo())
+                .put("orderNo", item.orderNo())
+                .put("grossAmountCents", item.grossAmountCents())
+                .put("platformPromoCents", item.platformPromoCents())
+                .put("commissionCents", item.commissionCents())
+                .put("netImpactCents", item.netImpactCents())
+                .put("bizSettledAt", utc(item.bizSettledAt()))
+                .put("createdAt", utc(item.createdAt()));
+    }
+
+    static JsonObject settlementDetail(SettlementDetail detail) {
+        var items = new JsonArray();
+        for (SettlementItem item : detail.items()) {
+            items.add(settlementItem(item));
+        }
+        return new JsonObject()
+                .put("settlement", settlement(detail.settlement()))
+                .put("items", items);
+    }
+
+    static JsonObject settlementPage(PageResult<SettlementDetail> page) {
+        return page(page, B2b2cJson::settlementDetail);
+    }
+
+    static JsonObject withdrawal(MerchantWithdrawal wd) {
+        var json = new JsonObject()
+                .put("id", Long.toUnsignedString(wd.id()))
+                .put("tenantId", wd.tenantId())
+                .put("withdrawalNo", wd.withdrawalNo())
+                .put("idempotencyKey", wd.idempotencyKey())
+                .put("merchantId", Long.toUnsignedString(wd.merchantId()))
+                .put("amountCents", wd.amountCents())
+                .put("currency", wd.currency())
+                .put("bankName", wd.bankName())
+                .put("bankAccountHolder", wd.bankAccountHolder())
+                .put("bankAccountMasked", wd.bankAccountMasked())
+                .put("status", wd.status())
+                .put("appliedBy", Long.toUnsignedString(wd.appliedBy()))
+                .put("version", wd.version())
+                .put("createdAt", utc(wd.createdAt()))
+                .put("updatedAt", utc(wd.updatedAt()));
+        if (wd.settlementNo() != null) {
+            json.put("settlementNo", wd.settlementNo());
+        }
+        if (wd.ledgerHoldId() != null) {
+            json.put("ledgerHoldId", wd.ledgerHoldId());
+        }
+        if (wd.payoutChannel() != null) {
+            json.put("payoutChannel", wd.payoutChannel());
+        }
+        if (wd.payoutRequestNo() != null) {
+            json.put("payoutRequestNo", wd.payoutRequestNo());
+        }
+        if (wd.gatewayPayoutNo() != null) {
+            json.put("gatewayPayoutNo", wd.gatewayPayoutNo());
+        }
+        if (wd.payoutLedgerTxId() != null) {
+            json.put("payoutLedgerTxId", wd.payoutLedgerTxId());
+        }
+        if (wd.failedReason() != null) {
+            json.put("failedReason", wd.failedReason());
+        }
+        if (wd.reviewedBy() != null) {
+            json.put("reviewedBy", Long.toUnsignedString(wd.reviewedBy()));
+        }
+        if (wd.reviewedAt() != null) {
+            json.put("reviewedAt", utc(wd.reviewedAt()));
+        }
+        if (wd.paidAt() != null) {
+            json.put("paidAt", utc(wd.paidAt()));
+        }
+        return json;
+    }
+
+    static JsonObject withdrawalLog(WithdrawalLog log) {
+        var json = new JsonObject()
+                .put("id", Long.toUnsignedString(log.id()))
+                .put("withdrawalId", Long.toUnsignedString(log.withdrawalId()))
+                .put("withdrawalNo", log.withdrawalNo())
+                .put("toStatus", log.toStatus())
+                .put("action", log.action())
+                .put("actorType", log.actorType())
+                .put("createdAt", utc(log.createdAt()));
+        if (log.fromStatus() != null) {
+            json.put("fromStatus", log.fromStatus());
+        }
+        if (log.actorId() != null) {
+            json.put("actorId", Long.toUnsignedString(log.actorId()));
+        }
+        if (log.remark() != null) {
+            json.put("remark", log.remark());
+        }
+        return json;
+    }
+
+    static JsonObject withdrawalDetail(WithdrawalDetail detail) {
+        var logs = new JsonArray();
+        for (WithdrawalLog log : detail.logs()) {
+            logs.add(withdrawalLog(log));
+        }
+        return new JsonObject()
+                .put("withdrawal", withdrawal(detail.withdrawal()))
+                .put("logs", logs)
+                .put("idempotentReplay", detail.idempotentReplay());
+    }
+
+    static JsonObject withdrawalPage(PageResult<WithdrawalDetail> page) {
+        return page(page, B2b2cJson::withdrawalDetail);
+    }
+
+    // ---- Core domain views adapted for merchant portal endpoints ----
+
+    static JsonObject spu(Spu spu) {
+        var json = new JsonObject()
+                .put("id", Long.toUnsignedString(spu.id()))
+                .put("tenantId", spu.tenantId())
+                .put("merchantId", Long.toUnsignedString(spu.merchantId()))
+                .put("spuCode", spu.spuCode())
+                .put("categoryId", Long.toUnsignedString(spu.categoryId()))
+                .put("title", spu.title())
+                .put("itemType", spu.itemType().name())
+                .put("saleStatus", spu.saleStatus().name())
+                .put("auditStatus", spu.auditStatus().name())
+                .put("minPriceCents", spu.minPriceCents())
+                .put("maxPriceCents", spu.maxPriceCents())
+                .put("version", spu.version())
+                .put("createdAt", utc(spu.createdAt()))
+                .put("updatedAt", utc(spu.updatedAt()));
+        if (spu.subtitle() != null) json.put("subtitle", spu.subtitle());
+        if (spu.mainImageUrl() != null) json.put("mainImageUrl", spu.mainImageUrl());
+        if (spu.auditRemark() != null) json.put("auditRemark", spu.auditRemark());
+        if (spu.auditedBy() != null) json.put("auditedBy", spu.auditedBy());
+        if (spu.auditedAt() != null) json.put("auditedAt", utc(spu.auditedAt()));
+        if (spu.shippingTemplateId() != null) json.put("shippingTemplateId", Long.toUnsignedString(spu.shippingTemplateId()));
+        if (spu.attributes() != null) json.put("attributes", new JsonObject(spu.attributes()));
+        return json;
+    }
+
+    static JsonObject spuPage(PageResult<Spu> page) {
+        return page(page, B2b2cJson::spu);
+    }
+
+    static JsonObject adminSku(SkuWithStock item) {
+        Sku sku = item.sku();
+        return new JsonObject()
+                .put("id", Long.toUnsignedString(sku.id()))
+                .put("tenantId", sku.tenantId())
+                .put("merchantId", Long.toUnsignedString(sku.merchantId()))
+                .put("spuId", Long.toUnsignedString(sku.spuId()))
+                .put("skuCode", sku.skuCode())
+                .put("skuName", sku.skuName())
+                .put("spec", new JsonObject(sku.spec()))
+                .put("specHash", sku.specHash())
+                .put("salePriceCents", sku.salePriceCents())
+                .put("marketPriceCents", sku.marketPriceCents())
+                .put("costPriceCents", sku.costPriceCents())
+                .put("weightGrams", sku.weightGrams())
+                .put("warehouseCode", sku.warehouseCode())
+                .put("status", sku.status().name())
+                .put("availableQty", item.availableQty())
+                .put("reservedQty", item.reservedQty())
+                .put("soldQty", item.soldQty())
+                .put("version", sku.version())
+                .put("createdAt", utc(sku.createdAt()))
+                .put("updatedAt", utc(sku.updatedAt()));
+    }
+
+    static JsonObject adminSpuDetail(SpuDetail detail) {
+        var skus = new JsonArray();
+        for (SkuWithStock sku : detail.skus()) {
+            skus.add(adminSku(sku));
+        }
+        return new JsonObject()
+                .put("spu", spu(detail.spu()))
+                .put("skus", skus);
+    }
+
+    static JsonObject order(MallOrder order) {
+        var json = new JsonObject()
+                .put("id", Long.toUnsignedString(order.id()))
+                .put("tenantId", order.tenantId())
+                .put("orderNo", order.orderNo())
+                .put("payOrderId", Long.toUnsignedString(order.payOrderId()))
+                .put("payOrderNo", order.payOrderNo())
+                .put("memberId", Long.toUnsignedString(order.memberId()))
+                .put("merchantId", Long.toUnsignedString(order.merchantId()))
+                .put("goodsAmountCents", order.goodsAmountCents())
+                .put("shippingAmountCents", order.shippingAmountCents())
+                .put("totalDiscountCents", order.totalDiscountCents())
+                .put("platformDiscountCents", order.platformDiscountCents())
+                .put("merchantDiscountCents", order.merchantDiscountCents())
+                .put("payableAmountCents", order.payableAmountCents())
+                .put("refundedAmountCents", order.refundedAmountCents())
+                .put("shippingRefundedCents", order.shippingRefundedCents())
+                .put("settledPlatformPromoCents", order.settledPlatformPromoCents())
+                .put("settledCommissionCents", order.settledCommissionCents())
+                .put("refundedPlatformPromoCents", order.refundedPlatformPromoCents())
+                .put("refundedCommissionCents", order.refundedCommissionCents())
+                .put("status", order.status().name())
+                .put("receiverName", order.receiverName())
+                .put("receiverMobile", order.receiverMobile())
+                .put("receiverAddress", order.receiverAddress())
+                .put("version", order.version())
+                .put("createdAt", utc(order.createdAt()))
+                .put("updatedAt", utc(order.updatedAt()));
+        if (order.buyerRemark() != null) json.put("buyerRemark", order.buyerRemark());
+        if (order.payLedgerTxId() != null) json.put("payLedgerTxId", Long.toUnsignedString(order.payLedgerTxId()));
+        if (order.settlementLedgerTxId() != null) json.put("settlementLedgerTxId", Long.toUnsignedString(order.settlementLedgerTxId()));
+        if (order.paidAt() != null) json.put("paidAt", utc(order.paidAt()));
+        if (order.completedAt() != null) json.put("completedAt", utc(order.completedAt()));
+        if (order.closedAt() != null) json.put("closedAt", utc(order.closedAt()));
+        if (order.closeReason() != null) json.put("closeReason", order.closeReason());
+        return json;
+    }
+
+    static JsonObject orderPage(PageResult<MallOrder> page) {
+        return page(page, B2b2cJson::order);
+    }
+
+    static JsonObject shipmentDetail(ShipmentDetail detail) {
+        Shipment s = detail.shipment();
+        var sJson = new JsonObject()
+                .put("id", Long.toUnsignedString(s.id()))
+                .put("tenantId", s.tenantId())
+                .put("shipmentNo", s.shipmentNo())
+                .put("orderId", Long.toUnsignedString(s.orderId()))
+                .put("orderNo", s.orderNo())
+                .put("merchantId", Long.toUnsignedString(s.merchantId()))
+                .put("carrierCode", s.carrierCode())
+                .put("carrierName", s.carrierName())
+                .put("trackingNo", s.trackingNo())
+                .put("status", s.status().name())
+                .put("shippedAt", utc(s.shippedAt()))
+                .put("createdAt", utc(s.createdAt()));
+        if (s.remark() != null) sJson.put("remark", s.remark());
+        if (s.shippedBy() != null) sJson.put("shippedBy", Long.toUnsignedString(s.shippedBy()));
+        var items = new JsonArray();
+        for (ShipmentItem item : detail.items()) {
+            items.add(new JsonObject()
+                    .put("id", Long.toUnsignedString(item.id()))
+                    .put("shipmentId", Long.toUnsignedString(item.shipmentId()))
+                    .put("shipmentNo", item.shipmentNo())
+                    .put("orderId", Long.toUnsignedString(item.orderId()))
+                    .put("orderItemId", Long.toUnsignedString(item.orderItemId()))
+                    .put("skuId", Long.toUnsignedString(item.skuId()))
+                    .put("quantity", item.quantity())
+                    .put("createdAt", utc(item.createdAt())));
+        }
+        return new JsonObject().put("shipment", sJson).put("items", items);
+    }
+
+    static JsonObject afterSaleDetail(AfterSaleDetail detail) {
+        AfterSale as = detail.afterSale();
+        var asJson = new JsonObject()
+                .put("id", Long.toUnsignedString(as.id()))
+                .put("tenantId", as.tenantId())
+                .put("afterSaleNo", as.afterSaleNo())
+                .put("idempotencyKey", as.idempotencyKey())
+                .put("orderId", Long.toUnsignedString(as.orderId()))
+                .put("orderNo", as.orderNo())
+                .put("payOrderNo", as.payOrderNo())
+                .put("memberId", Long.toUnsignedString(as.memberId()))
+                .put("merchantId", Long.toUnsignedString(as.merchantId()))
+                .put("afterSaleType", as.afterSaleType().name())
+                .put("status", as.status().name())
+                .put("reasonCode", as.reasonCode())
+                .put("orderSettledSnapshot", as.orderSettledSnapshot())
+                .put("refundGoodsCents", as.refundGoodsCents())
+                .put("refundShippingCents", as.refundShippingCents())
+                .put("refundBuyerCents", as.refundBuyerCents())
+                .put("refundPlatformPromoCents", as.refundPlatformPromoCents())
+                .put("refundMerchantPromoCents", as.refundMerchantPromoCents())
+                .put("refundCommissionCents", as.refundCommissionCents())
+                .put("restockOnRefund", as.restockOnRefund())
+                .put("version", as.version())
+                .put("createdAt", utc(as.createdAt()))
+                .put("updatedAt", utc(as.updatedAt()));
+        if (as.refundNo() != null) asJson.put("refundNo", as.refundNo());
+        if (as.description() != null) asJson.put("description", as.description());
+        if (as.returnCarrierCode() != null) asJson.put("returnCarrierCode", as.returnCarrierCode());
+        if (as.returnTrackingNo() != null) asJson.put("returnTrackingNo", as.returnTrackingNo());
+        if (as.returnShippedAt() != null) asJson.put("returnShippedAt", utc(as.returnShippedAt()));
+        if (as.merchantReviewedBy() != null) asJson.put("merchantReviewedBy", Long.toUnsignedString(as.merchantReviewedBy()));
+        if (as.merchantReviewedAt() != null) asJson.put("merchantReviewedAt", utc(as.merchantReviewedAt()));
+        if (as.merchantReviewRemark() != null) asJson.put("merchantReviewRemark", as.merchantReviewRemark());
+        if (as.merchantDeadlineAt() != null) asJson.put("merchantDeadlineAt", utc(as.merchantDeadlineAt()));
+        if (as.arbitratedBy() != null) asJson.put("arbitratedBy", Long.toUnsignedString(as.arbitratedBy()));
+        if (as.arbitratedAt() != null) asJson.put("arbitratedAt", utc(as.arbitratedAt()));
+        if (as.arbitrationRemark() != null) asJson.put("arbitrationRemark", as.arbitrationRemark());
+        if (as.gatewayRefundNo() != null) asJson.put("gatewayRefundNo", as.gatewayRefundNo());
+        if (as.refundLedgerTxId() != null) asJson.put("refundLedgerTxId", Long.toUnsignedString(as.refundLedgerTxId()));
+        if (as.refundedAt() != null) asJson.put("refundedAt", utc(as.refundedAt()));
+
+        var items = new JsonArray();
+        for (AfterSaleItem item : detail.items()) {
+            items.add(new JsonObject()
+                    .put("id", Long.toUnsignedString(item.id()))
+                    .put("afterSaleId", Long.toUnsignedString(item.afterSaleId()))
+                    .put("afterSaleNo", item.afterSaleNo())
+                    .put("orderId", Long.toUnsignedString(item.orderId()))
+                    .put("orderItemId", Long.toUnsignedString(item.orderItemId()))
+                    .put("skuId", Long.toUnsignedString(item.skuId()))
+                    .put("quantity", item.quantity())
+                    .put("refundBuyerCents", item.refundBuyerCents())
+                    .put("refundPlatformPromoCents", item.refundPlatformPromoCents())
+                    .put("refundMerchantPromoCents", item.refundMerchantPromoCents())
+                    .put("createdAt", utc(item.createdAt())));
+        }
+        var logs = new JsonArray();
+        for (AfterSaleLog log : detail.logs()) {
+            var logJson = new JsonObject()
+                    .put("id", Long.toUnsignedString(log.id()))
+                    .put("afterSaleId", Long.toUnsignedString(log.afterSaleId()))
+                    .put("afterSaleNo", log.afterSaleNo())
+                    .put("toStatus", log.toStatus().name())
+                    .put("action", log.action())
+                    .put("actorType", log.actorType().name())
+                    .put("createdAt", utc(log.createdAt()));
+            if (log.fromStatus() != null) logJson.put("fromStatus", log.fromStatus().name());
+            if (log.actorId() != null) logJson.put("actorId", Long.toUnsignedString(log.actorId()));
+            if (log.remark() != null) logJson.put("remark", log.remark());
+            logs.add(logJson);
+        }
+        return new JsonObject()
+                .put("afterSale", asJson)
+                .put("items", items)
+                .put("logs", logs)
+                .put("idempotentReplay", detail.idempotentReplay());
+    }
+
+    static JsonObject categoryCommissionRule(MerchantCategoryCommissionService.CategoryCommissionRule rule) {
+        var json = new JsonObject()
+                .put("id", Long.toUnsignedString(rule.id()))
+                .put("tenantId", rule.tenantId())
+                .put("merchantId", Long.toUnsignedString(rule.merchantId()))
+                .put("categoryId", Long.toUnsignedString(rule.categoryId()))
+                .put("commissionBps", rule.commissionBps())
+                .put("status", rule.status())
+                .put("createdAt", utc(rule.createdAt()))
+                .put("updatedAt", utc(rule.updatedAt()));
+        if (rule.remark() != null) {
+            json.put("remark", rule.remark());
+        }
+        return json;
+    }
+
+    static JsonObject categoryCommissionList(List<MerchantCategoryCommissionService.CategoryCommissionRule> rules) {
+        var items = new JsonArray();
+        for (MerchantCategoryCommissionService.CategoryCommissionRule rule : rules) {
+            items.add(categoryCommissionRule(rule));
+        }
+        return new JsonObject().put("items", items);
+    }
+
+    static JsonObject settlementJobRun(B2b2cSettlementBatchService.SettlementJobRun run) {
+        var json = new JsonObject()
+                .put("id", Long.toUnsignedString(run.id()))
+                .put("tenantId", run.tenantId())
+                .put("runNo", run.runNo())
+                .put("triggerType", run.triggerType())
+                .put("periodStart", utc(run.periodStart()))
+                .put("periodEnd", utc(run.periodEnd()))
+                .put("totalMerchants", run.totalMerchants())
+                .put("generatedCount", run.generatedCount())
+                .put("skippedEmptyCount", run.skippedEmptyCount())
+                .put("failedCount", run.failedCount())
+                .put("startedAt", utc(run.startedAt()))
+                .put("finishedAt", utc(run.finishedAt()))
+                .put("createdAt", utc(run.createdAt()));
+        if (run.detailJson() != null) {
+            json.put("detail", run.detailJson());
+        }
+        return json;
+    }
+
+    static JsonObject settlementJobRunPage(PageResult<B2b2cSettlementBatchService.SettlementJobRun> page) {
+        return page(page, B2b2cJson::settlementJobRun);
+    }
+
+    private static <T> JsonObject page(PageResult<T> page, Function<T, JsonObject> mapper) {
+        var items = new JsonArray();
+        for (T item : page.items()) {
+            items.add(mapper.apply(item));
+        }
+        return new JsonObject()
+                .put("items", items)
+                .put("total", page.total())
+                .put("page", page.page())
+                .put("pageSize", page.pageSize());
+    }
+
+    private static String utc(Instant instant) {
+        return UTC_MILLIS.format(instant.truncatedTo(ChronoUnit.MILLIS));
+    }
+}

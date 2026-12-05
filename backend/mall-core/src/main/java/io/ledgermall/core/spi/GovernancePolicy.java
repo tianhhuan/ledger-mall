@@ -2,6 +2,7 @@ package io.ledgermall.core.spi;
 
 import io.ledgermall.core.error.MallErrorCode;
 import io.ledgermall.core.error.MallException;
+import io.ledgermall.core.model.AfterSaleType;
 import io.ledgermall.core.model.MallScope;
 import io.vertx.core.Future;
 import java.util.Objects;
@@ -17,6 +18,14 @@ public interface GovernancePolicy {
 
     Future<AfterSaleWorkflow> resolveAfterSaleWorkflow(MallScope scope, long merchantId, String reasonCode);
 
+    default Future<AfterSaleWorkflow> resolveAfterSaleWorkflow(MallScope scope, AfterSaleRouteContext context) {
+        if (context == null) {
+            return Future.failedFuture(new MallException(
+                    MallErrorCode.INVALID_ARGUMENT, "context", "context is required"));
+        }
+        return resolveAfterSaleWorkflow(scope, context.merchantId(), context.afterSaleType().name());
+    }
+
     enum PublishDecision {
         AUTO_APPROVED,
         REQUIRE_AUDIT,
@@ -28,6 +37,7 @@ public interface GovernancePolicy {
         UPDATE_PRODUCT,
         PUBLISH_PRODUCT,
         SUBMIT_SETTLEMENT,
+        WITHDRAW_SETTLEMENT,
         HANDLE_AFTER_SALE,
         MANAGE_PROMO,
         ACCEPT_ORDER
@@ -60,6 +70,20 @@ public interface GovernancePolicy {
     record MerchantOperationDecision(boolean allowed, boolean requiresPlatformReview, String reason) {
         public MerchantOperationDecision {
             Objects.requireNonNull(reason, "reason");
+        }
+    }
+
+    record AfterSaleRouteContext(long merchantId, AfterSaleType afterSaleType,
+                                 long refundAmountCents, boolean disputed) {
+        public AfterSaleRouteContext {
+            if (merchantId <= 0) {
+                throw new MallException(MallErrorCode.INVALID_ARGUMENT, "merchantId", "merchantId must be positive");
+            }
+            Objects.requireNonNull(afterSaleType, "afterSaleType");
+            if (refundAmountCents < 0) {
+                throw new MallException(MallErrorCode.INVALID_ARGUMENT, "refundAmountCents",
+                        "refundAmountCents must be >= 0");
+            }
         }
     }
 

@@ -143,6 +143,23 @@ final class InventoryRepository {
                 .map(io.vertx.sqlclient.RowSet::rowCount);
     }
 
+    Future<Integer> restockAvailableStock(SqlConnection conn, String tenantId, long skuId, long qty) {
+        return query(conn, """
+                UPDATE mall_inventory
+                SET available_qty = available_qty + ?,
+                    sold_qty = GREATEST(0, sold_qty - ?),
+                    version = version + 1,
+                    updated_at = ?
+                WHERE sku_id = ? AND tenant_id = ?
+                """, qty, qty, now(), skuId, tenantId)
+                .map(io.vertx.sqlclient.RowSet::rowCount);
+    }
+
+    Future<Boolean> existsLogByIdempotencyKey(SqlClient client, String tenantId, String idempotencyKey) {
+        return first(client, "SELECT id FROM mall_inventory_log WHERE tenant_id = ? AND idempotency_key = ?",
+                tenantId, idempotencyKey).map(row -> row != null);
+    }
+
     Future<Void> insertLog(SqlConnection conn, String tenantId, long merchantId, long skuId,
                            InventoryChangeType changeType, String bizNo, String idempotencyKey,
                            long deltaAvailable, long deltaReserved, Long operatorId, String remark) {

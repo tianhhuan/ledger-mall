@@ -41,4 +41,12 @@ public final class B2cGovernancePolicy implements GovernancePolicy {
         }
         return Future.succeededFuture(new AfterSaleWorkflow(false, 0, true, false));
     }
+
+    @Override
+    public Future<AfterSaleWorkflow> resolveAfterSaleWorkflow(MallScope scope, AfterSaleRouteContext context) {
+        if (scope == null || context == null) {
+            return Future.failedFuture(new MallException(MallErrorCode.INVALID_ARGUMENT, "scope/context is required"));
+        }
+        return Future.succeededFuture(new AfterSaleWorkflow(false, 0, true, false));
+    }
 }

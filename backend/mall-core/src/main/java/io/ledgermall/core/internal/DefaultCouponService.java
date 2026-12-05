@@ -18,6 +18,7 @@ import io.ledgermall.core.spi.MerchantScopePolicy;
 import io.ledgermall.core.spi.PromoAllocationStrategy.FundingParty;
 import io.vertx.core.Future;
 import io.vertx.sqlclient.Pool;
+import io.vertx.sqlclient.SqlConnection;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
@@ -119,7 +120,19 @@ public final class DefaultCouponService implements CouponService {
             require(scope != null, "scope", "scope is required");
             require(memberId > 0, "memberId", "memberId must be positive");
             require(templateId > 0, "templateId", "templateId must be positive");
-            return pool.withTransaction(conn -> repository.incrementIssuedQuota(conn, scope.tenantId(), templateId)
+            return pool.withTransaction(conn -> claimCouponWithConnection(conn, scope, memberId, templateId));
+        });
+    }
+
+    @Override
+    public Future<UserCoupon> claimCouponWithConnection(SqlConnection conn, MallScope scope, long memberId,
+                                                        long templateId) {
+        return checked(() -> {
+            require(conn != null, "conn", "conn is required");
+            require(scope != null, "scope", "scope is required");
+            require(memberId > 0, "memberId", "memberId must be positive");
+            require(templateId > 0, "templateId", "templateId must be positive");
+            return repository.incrementIssuedQuota(conn, scope.tenantId(), templateId)
                     .compose(rows -> {
                         if (rows == 0) {
                             return repository.findTemplateById(conn, scope.tenantId(), templateId).compose(tpl -> {
@@ -155,7 +168,7 @@ public final class DefaultCouponService implements CouponService {
                                         return repository.insertUserCoupon(conn, scope.tenantId(), couponNo, tpl, memberId);
                                     });
                         });
-                    }));
+                    });
         });
     }
 

@@ -1,6 +1,10 @@
 package io.ledgermall.extension;
 
 import io.ledgermall.core.model.AdjustInventoryResult;
+import io.ledgermall.core.model.AfterSale;
+import io.ledgermall.core.model.AfterSaleDetail;
+import io.ledgermall.core.model.AfterSaleItem;
+import io.ledgermall.core.model.AfterSaleLog;
 import io.ledgermall.core.model.CartItem;
 import io.ledgermall.core.model.CartView;
 import io.ledgermall.core.model.Category;
@@ -20,6 +24,12 @@ import io.ledgermall.core.model.PageResult;
 import io.ledgermall.core.model.PayOrder;
 import io.ledgermall.core.model.PaymentCallbackResult;
 import io.ledgermall.core.model.PlaceOrderResult;
+import io.ledgermall.core.model.Shipment;
+import io.ledgermall.core.model.ShipmentDetail;
+import io.ledgermall.core.model.ShipmentItem;
+import io.ledgermall.core.model.ShippingTemplate;
+import io.ledgermall.core.model.ShippingTemplateDetail;
+import io.ledgermall.core.model.ShippingTemplateRule;
 import io.ledgermall.core.model.Sku;
 import io.ledgermall.core.model.SkuWithStock;
 import io.ledgermall.core.model.Spu;
@@ -479,6 +489,11 @@ final class MallJson {
                 .put("merchantDiscountCents", order.merchantDiscountCents())
                 .put("payableAmountCents", order.payableAmountCents())
                 .put("refundedAmountCents", order.refundedAmountCents())
+                .put("shippingRefundedCents", order.shippingRefundedCents())
+                .put("settledPlatformPromoCents", order.settledPlatformPromoCents())
+                .put("settledCommissionCents", order.settledCommissionCents())
+                .put("refundedPlatformPromoCents", order.refundedPlatformPromoCents())
+                .put("refundedCommissionCents", order.refundedCommissionCents())
                 .put("status", order.status().name())
                 .put("receiverName", order.receiverName())
                 .put("receiverMobile", order.receiverMobile())
@@ -535,8 +550,11 @@ final class MallJson {
                 .put("platformDiscountCents", item.platformDiscountCents())
                 .put("merchantDiscountCents", item.merchantDiscountCents())
                 .put("payableAmountCents", item.payableAmountCents())
+                .put("shippedQty", item.shippedQty())
                 .put("refundedQty", item.refundedQty())
                 .put("refundedAmountCents", item.refundedAmountCents())
+                .put("refundedPlatformDiscountCents", item.refundedPlatformDiscountCents())
+                .put("refundedMerchantDiscountCents", item.refundedMerchantDiscountCents())
                 .put("createdAt", utc(item.createdAt()));
     }
 
@@ -608,6 +626,252 @@ final class MallJson {
                 .put("payOrder", payOrder(result.payOrder()))
                 .put("orders", orders)
                 .put("idempotentReplay", result.idempotentReplay());
+    }
+
+    // ---- Slice 1.4 Shipping templates, Shipments & After-sales ----
+
+    static JsonObject shippingTemplate(ShippingTemplate tpl) {
+        return new JsonObject()
+                .put("id", Long.toUnsignedString(tpl.id()))
+                .put("tenantId", tpl.tenantId())
+                .put("merchantId", Long.toUnsignedString(tpl.merchantId()))
+                .put("templateCode", tpl.templateCode())
+                .put("name", tpl.name())
+                .put("chargeType", tpl.chargeType().name())
+                .put("freeThresholdCents", tpl.freeThresholdCents())
+                .put("status", tpl.status().name())
+                .put("version", tpl.version())
+                .put("createdAt", utc(tpl.createdAt()))
+                .put("updatedAt", utc(tpl.updatedAt()));
+    }
+
+    static JsonObject shippingTemplateRule(ShippingTemplateRule rule) {
+        return new JsonObject()
+                .put("id", Long.toUnsignedString(rule.id()))
+                .put("templateId", Long.toUnsignedString(rule.templateId()))
+                .put("regionCode", rule.regionCode())
+                .put("firstUnit", rule.firstUnit())
+                .put("firstFeeCents", rule.firstFeeCents())
+                .put("extraUnit", rule.extraUnit())
+                .put("extraFeeCents", rule.extraFeeCents());
+    }
+
+    static JsonObject shippingTemplateDetail(ShippingTemplateDetail detail) {
+        var rules = new JsonArray();
+        for (ShippingTemplateRule rule : detail.rules()) {
+            rules.add(shippingTemplateRule(rule));
+        }
+        return new JsonObject()
+                .put("template", shippingTemplate(detail.template()))
+                .put("rules", rules);
+    }
+
+    static JsonObject shippingTemplatePage(PageResult<ShippingTemplateDetail> page) {
+        return page(page, MallJson::shippingTemplateDetail);
+    }
+
+    static JsonObject shipment(Shipment s) {
+        var json = new JsonObject()
+                .put("id", Long.toUnsignedString(s.id()))
+                .put("tenantId", s.tenantId())
+                .put("shipmentNo", s.shipmentNo())
+                .put("orderId", Long.toUnsignedString(s.orderId()))
+                .put("orderNo", s.orderNo())
+                .put("merchantId", Long.toUnsignedString(s.merchantId()))
+                .put("carrierCode", s.carrierCode())
+                .put("carrierName", s.carrierName())
+                .put("trackingNo", s.trackingNo())
+                .put("status", s.status().name())
+                .put("shippedAt", utc(s.shippedAt()))
+                .put("createdAt", utc(s.createdAt()));
+        if (s.remark() != null) {
+            json.put("remark", s.remark());
+        }
+        if (s.shippedBy() != null) {
+            json.put("shippedBy", Long.toUnsignedString(s.shippedBy()));
+        }
+        return json;
+    }
+
+    static JsonObject shipmentItem(ShipmentItem item) {
+        return new JsonObject()
+                .put("id", Long.toUnsignedString(item.id()))
+                .put("shipmentId", Long.toUnsignedString(item.shipmentId()))
+                .put("shipmentNo", item.shipmentNo())
+                .put("orderId", Long.toUnsignedString(item.orderId()))
+                .put("orderItemId", Long.toUnsignedString(item.orderItemId()))
+                .put("skuId", Long.toUnsignedString(item.skuId()))
+                .put("quantity", item.quantity())
+                .put("createdAt", utc(item.createdAt()));
+    }
+
+    static JsonObject shipmentDetail(ShipmentDetail detail) {
+        var items = new JsonArray();
+        for (ShipmentItem item : detail.items()) {
+            items.add(shipmentItem(item));
+        }
+        return new JsonObject()
+                .put("shipment", shipment(detail.shipment()))
+                .put("items", items);
+    }
+
+    static JsonObject shipmentDetailList(List<ShipmentDetail> details) {
+        var items = new JsonArray();
+        for (ShipmentDetail detail : details) {
+            items.add(shipmentDetail(detail));
+        }
+        return new JsonObject().put("items", items);
+    }
+
+    static JsonObject afterSale(AfterSale as) {
+        var json = new JsonObject()
+                .put("id", Long.toUnsignedString(as.id()))
+                .put("tenantId", as.tenantId())
+                .put("afterSaleNo", as.afterSaleNo())
+                .put("idempotencyKey", as.idempotencyKey())
+                .put("orderId", Long.toUnsignedString(as.orderId()))
+                .put("orderNo", as.orderNo())
+                .put("payOrderNo", as.payOrderNo())
+                .put("memberId", Long.toUnsignedString(as.memberId()))
+                .put("merchantId", Long.toUnsignedString(as.merchantId()))
+                .put("afterSaleType", as.afterSaleType().name())
+                .put("status", as.status().name())
+                .put("reasonCode", as.reasonCode())
+                .put("orderSettledSnapshot", as.orderSettledSnapshot())
+                .put("refundGoodsCents", as.refundGoodsCents())
+                .put("refundShippingCents", as.refundShippingCents())
+                .put("refundBuyerCents", as.refundBuyerCents())
+                .put("refundPlatformPromoCents", as.refundPlatformPromoCents())
+                .put("refundMerchantPromoCents", as.refundMerchantPromoCents())
+                .put("refundCommissionCents", as.refundCommissionCents())
+                .put("restockOnRefund", as.restockOnRefund())
+                .put("version", as.version())
+                .put("createdAt", utc(as.createdAt()))
+                .put("updatedAt", utc(as.updatedAt()));
+        if (as.refundNo() != null) {
+            json.put("refundNo", as.refundNo());
+        }
+        if (as.description() != null) {
+            json.put("description", as.description());
+        }
+        if (as.returnCarrierCode() != null) {
+            json.put("returnCarrierCode", as.returnCarrierCode());
+        }
+        if (as.returnTrackingNo() != null) {
+            json.put("returnTrackingNo", as.returnTrackingNo());
+        }
+        if (as.returnShippedAt() != null) {
+            json.put("returnShippedAt", utc(as.returnShippedAt()));
+        }
+        if (as.merchantReviewedBy() != null) {
+            json.put("merchantReviewedBy", Long.toUnsignedString(as.merchantReviewedBy()));
+        }
+        if (as.merchantReviewedAt() != null) {
+            json.put("merchantReviewedAt", utc(as.merchantReviewedAt()));
+        }
+        if (as.merchantReviewRemark() != null) {
+            json.put("merchantReviewRemark", as.merchantReviewRemark());
+        }
+        if (as.merchantDeadlineAt() != null) {
+            json.put("merchantDeadlineAt", utc(as.merchantDeadlineAt()));
+        }
+        if (as.arbitratedBy() != null) {
+            json.put("arbitratedBy", Long.toUnsignedString(as.arbitratedBy()));
+        }
+        if (as.arbitratedAt() != null) {
+            json.put("arbitratedAt", utc(as.arbitratedAt()));
+        }
+        if (as.arbitrationRemark() != null) {
+            json.put("arbitrationRemark", as.arbitrationRemark());
+        }
+        if (as.gatewayRefundNo() != null) {
+            json.put("gatewayRefundNo", as.gatewayRefundNo());
+        }
+        if (as.refundLedgerTxId() != null) {
+            json.put("refundLedgerTxId", Long.toUnsignedString(as.refundLedgerTxId()));
+        }
+        if (as.refundedAt() != null) {
+            json.put("refundedAt", utc(as.refundedAt()));
+        }
+        return json;
+    }
+
+    static JsonObject afterSaleItem(AfterSaleItem item) {
+        return new JsonObject()
+                .put("id", Long.toUnsignedString(item.id()))
+                .put("afterSaleId", Long.toUnsignedString(item.afterSaleId()))
+                .put("afterSaleNo", item.afterSaleNo())
+                .put("orderId", Long.toUnsignedString(item.orderId()))
+                .put("orderItemId", Long.toUnsignedString(item.orderItemId()))
+                .put("skuId", Long.toUnsignedString(item.skuId()))
+                .put("quantity", item.quantity())
+                .put("refundBuyerCents", item.refundBuyerCents())
+                .put("refundPlatformPromoCents", item.refundPlatformPromoCents())
+                .put("refundMerchantPromoCents", item.refundMerchantPromoCents())
+                .put("createdAt", utc(item.createdAt()));
+    }
+
+    static JsonObject afterSaleLog(AfterSaleLog log) {
+        var json = new JsonObject()
+                .put("id", Long.toUnsignedString(log.id()))
+                .put("afterSaleId", Long.toUnsignedString(log.afterSaleId()))
+                .put("afterSaleNo", log.afterSaleNo())
+                .put("toStatus", log.toStatus().name())
+                .put("action", log.action())
+                .put("actorType", log.actorType().name())
+                .put("createdAt", utc(log.createdAt()));
+        if (log.fromStatus() != null) {
+            json.put("fromStatus", log.fromStatus().name());
+        }
+        if (log.actorId() != null) {
+            json.put("actorId", Long.toUnsignedString(log.actorId()));
+        }
+        if (log.remark() != null) {
+            json.put("remark", log.remark());
+        }
+        return json;
+    }
+
+    static JsonObject afterSaleDetail(AfterSaleDetail detail) {
+        var items = new JsonArray();
+        for (AfterSaleItem item : detail.items()) {
+            items.add(afterSaleItem(item));
+        }
+        var logs = new JsonArray();
+        for (AfterSaleLog log : detail.logs()) {
+            logs.add(afterSaleLog(log));
+        }
+        return new JsonObject()
+                .put("afterSale", afterSale(detail.afterSale()))
+                .put("items", items)
+                .put("logs", logs)
+                .put("idempotentReplay", detail.idempotentReplay());
+    }
+
+    static JsonObject afterSalePage(PageResult<AfterSale> page) {
+        return page(page, MallJson::afterSale);
+    }
+
+    static JsonObject reconcileLog(MallOpsReconcileService.ReconcileLogRecord log) {
+        var json = new JsonObject()
+                .put("id", Long.toUnsignedString(log.id()))
+                .put("runNo", log.runNo())
+                .put("triggerType", log.triggerType())
+                .put("ledgerCode", log.ledgerCode())
+                .put("balanced", log.balanced())
+                .put("accountCount", log.accountCount())
+                .put("discrepancyCount", log.discrepancyCount())
+                .put("startedAt", utc(log.startedAt()))
+                .put("finishedAt", utc(log.finishedAt()))
+                .put("createdAt", utc(log.createdAt()));
+        if (log.detailJson() != null) {
+            json.put("detail", log.detailJson());
+        }
+        return json;
+    }
+
+    static JsonObject reconcileLogPage(PageResult<MallOpsReconcileService.ReconcileLogRecord> page) {
+        return page(page, MallJson::reconcileLog);
     }
 
     private static <T> JsonObject page(PageResult<T> page, Function<T, JsonObject> mapper) {

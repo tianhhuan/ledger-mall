@@ -1,0 +1,14 @@
+package io.ledgermall.core.model;
+
+public enum AfterSaleStatus {
+    MERCHANT_REVIEWING,
+    MERCHANT_REJECTED,
+    PLATFORM_REVIEWING,
+    PLATFORM_ARBITRATING,
+    WAIT_BUYER_RETURN,
+    BUYER_RETURNED,
+    REFUNDING,
+    REFUNDED,
+    CLOSED_REJECTED,
+    CANCELLED
+}

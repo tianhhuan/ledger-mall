@@ -5,5 +5,6 @@ public enum InventoryChangeType {
     ADJUST,
     RESERVE,
     CONFIRM,
-    RELEASE
+    RELEASE,
+    REFUND_RESTOCK
 }

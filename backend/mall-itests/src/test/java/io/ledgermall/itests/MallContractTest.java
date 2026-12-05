@@ -58,23 +58,100 @@ final class MallContractTest {
             "mallCompleteOrder",
             "mallPaymentCallback",
             "mallAdminListOrders",
-            "mallAdminGetOrder");
+            "mallAdminGetOrder",
+            // Slice 1.4 (17 endpoints)
+            "mallAdminCreateShippingTemplate",
+            "mallAdminListShippingTemplates",
+            "mallAdminUpdateShippingTemplate",
+            "mallAdminCreateShipment",
+            "mallAdminListOrderShipments",
+            "mallListMyOrderShipments",
+            "mallApplyAfterSale",
+            "mallListMyAfterSales",
+            "mallGetMyAfterSale",
+            "mallCancelAfterSale",
+            "mallSubmitReturnShipment",
+            "mallEscalateAfterSale",
+            "mallAdminListAfterSales",
+            "mallAdminGetAfterSale",
+            "mallAdminMerchantReviewAfterSale",
+            "mallAdminConfirmReturnReceipt",
+            "mallAdminArbitrateAfterSale",
+            // Phase 2B ops reconciliation (2 endpoints)
+            "mallAdminListOpsReconcileLogs",
+            "mallAdminTriggerOpsReconcile");
+
+    private static final Set<String> EXPECTED_B2C_OPERATIONS = Set.of(
+            "mallB2cAdminListTiers",
+            "mallB2cAdminUpdateTier",
+            "mallB2cAdminGetMemberLoyalty",
+            "mallB2cAdminAdjustMemberPoints",
+            "mallB2cGetMyLoyalty",
+            "mallB2cListMyPointsLedger",
+            "mallB2cRedeemCoupon");
+
+    private static final Set<String> EXPECTED_B2B2C_OPERATIONS = Set.of(
+            "mallB2b2cSubmitOnboardingApplication",
+            "mallAdminListMerchantApplications",
+            "mallAdminReviewMerchantApplication",
+            "mallAdminListMerchants",
+            "mallAdminGetMerchant",
+            "mallAdminUpdateMerchantStatus",
+            "mallAdminUpdateMerchantCommission",
+            "mallMerchantLogin",
+            "mallMerchantLogout",
+            "mallMerchantMe",
+            "mallMerchantCreateOperator",
+            "mallMerchantUpdateOperatorStatus",
+            "mallMerchantListSpus",
+            "mallMerchantCreateSpu",
+            "mallMerchantPublishSpu",
+            "mallMerchantListOrders",
+            "mallMerchantCreateShipment",
+            "mallMerchantReviewAfterSale",
+            "mallAdminGenerateSettlement",
+            "mallAdminListSettlements",
+            "mallMerchantListSettlements",
+            "mallMerchantConfirmSettlement",
+            "mallMerchantApplyWithdrawal",
+            "mallMerchantListWithdrawals",
+            "mallMerchantCancelWithdrawal",
+            "mallAdminListWithdrawals",
+            "mallAdminApproveWithdrawalPayout",
+            "mallAdminRejectWithdrawal",
+            // Phase 2B category commissions & batch settlement jobs (5 endpoints)
+            "mallAdminListMerchantCategoryCommissions",
+            "mallAdminUpsertMerchantCategoryCommission",
+            "mallAdminDeleteMerchantCategoryCommission",
+            "mallAdminRunSettlementJob",
+            "mallAdminListSettlementJobs");
 
     @Test
     @SuppressWarnings("unchecked")
     void mallYamlMatchesBundledJsonMergesWithBaseAndAlignsPermissions(@TempDir Path tempDir) throws Exception {
         Path root = repoRoot();
         Path yamlPath = root.resolve("contracts/mall-core.yaml");
+        Path b2cYamlPath = root.resolve("contracts/mall-b2c.yaml");
         Path bundledJsonPath = root.resolve("backend/mall-extension/src/main/resources/META-INF/contracts/mall-core.json");
+        Path bundledB2cJsonPath = root.resolve("backend/mall-b2c/src/main/resources/META-INF/contracts/mall-b2c.json");
         assertTrue(Files.isRegularFile(yamlPath));
+        assertTrue(Files.isRegularFile(b2cYamlPath));
         assertTrue(Files.isRegularFile(bundledJsonPath));
+        assertTrue(Files.isRegularFile(bundledB2cJsonPath));
 
         Map<String, Object> parsedYaml = new Yaml().load(Files.readString(yamlPath));
         String regeneratedJson = OpenApiTool.toContractJson(parsedYaml);
         assertEquals(new JsonObject(Files.readString(bundledJsonPath)), new JsonObject(regeneratedJson),
                 "mall-core.json has drifted from contracts/mall-core.yaml; re-run scripts/mall-openapi.sh");
 
-        Contract merged = Contract.load(List.of("META-INF/contracts/mall-core.json"));
+        Map<String, Object> parsedB2cYaml = new Yaml().load(Files.readString(b2cYamlPath));
+        String regeneratedB2cJson = OpenApiTool.toContractJson(parsedB2cYaml);
+        assertEquals(new JsonObject(Files.readString(bundledB2cJsonPath)), new JsonObject(regeneratedB2cJson),
+                "mall-b2c.json has drifted from contracts/mall-b2c.yaml; re-run scripts/mall-openapi.sh");
+
+        Contract merged = Contract.load(List.of(
+                "META-INF/contracts/mall-core.json",
+                "META-INF/contracts/mall-b2c.json"));
         Map<String, Contract.Operation> byId = merged.operations().stream()
                 .collect(Collectors.toMap(Contract.Operation::id, op -> op));
 
@@ -84,8 +161,10 @@ final class MallContractTest {
         List<Contract.Operation> mallOps = merged.operations().stream()
                 .filter(op -> op.extension() && op.path().startsWith("/api/v1/mall/"))
                 .toList();
-        assertEquals(40, mallOps.size());
-        assertEquals(EXPECTED_OPERATIONS, mallOps.stream().map(Contract.Operation::id).collect(Collectors.toSet()));
+        assertEquals(66, mallOps.size());
+        Set<String> expectedPathA = new java.util.HashSet<>(EXPECTED_OPERATIONS);
+        expectedPathA.addAll(EXPECTED_B2C_OPERATIONS);
+        assertEquals(expectedPathA, mallOps.stream().map(Contract.Operation::id).collect(Collectors.toSet()));
 
         // Slice 1.1 auth & member routes
         assertPublic(byId.get("mallRegisterMember"));
@@ -135,8 +214,38 @@ final class MallContractTest {
         assertSecured(byId.get("mallAdminListOrders"), "bearerAuth", "mall:order:read");
         assertSecured(byId.get("mallAdminGetOrder"), "bearerAuth", "mall:order:read");
 
-        Path mergedYamlOut = tempDir.resolve("merged-openapi.yaml");
-        OpenApiTool.mergeYamlFromClasspath(mergedYamlOut, List.of(yamlPath));
+        // Slice 1.4 shipping templates, shipments & after-sales routes
+        assertSecured(byId.get("mallAdminCreateShippingTemplate"), "bearerAuth", "mall:shipping:write");
+        assertSecured(byId.get("mallAdminListShippingTemplates"), "bearerAuth", "mall:shipping:read");
+        assertSecured(byId.get("mallAdminUpdateShippingTemplate"), "bearerAuth", "mall:shipping:write");
+        assertSecured(byId.get("mallAdminCreateShipment"), "bearerAuth", "mall:shipment:write");
+        assertSecured(byId.get("mallAdminListOrderShipments"), "bearerAuth", "mall:shipment:read");
+        assertSecured(byId.get("mallListMyOrderShipments"), "mallBearerAuth", null);
+        assertSecured(byId.get("mallApplyAfterSale"), "mallBearerAuth", null);
+        assertSecured(byId.get("mallListMyAfterSales"), "mallBearerAuth", null);
+        assertSecured(byId.get("mallGetMyAfterSale"), "mallBearerAuth", null);
+        assertSecured(byId.get("mallCancelAfterSale"), "mallBearerAuth", null);
+        assertSecured(byId.get("mallSubmitReturnShipment"), "mallBearerAuth", null);
+        assertSecured(byId.get("mallEscalateAfterSale"), "mallBearerAuth", null);
+        assertSecured(byId.get("mallAdminListAfterSales"), "bearerAuth", "mall:after-sale:read");
+        assertSecured(byId.get("mallAdminGetAfterSale"), "bearerAuth", "mall:after-sale:read");
+        assertSecured(byId.get("mallAdminMerchantReviewAfterSale"), "bearerAuth", "mall:after-sale:write");
+        assertSecured(byId.get("mallAdminConfirmReturnReceipt"), "bearerAuth", "mall:after-sale:write");
+        assertSecured(byId.get("mallAdminArbitrateAfterSale"), "bearerAuth", "mall:after-sale:arbitrate");
+        assertSecured(byId.get("mallAdminListOpsReconcileLogs"), "bearerAuth", "mall:ops:read");
+        assertSecured(byId.get("mallAdminTriggerOpsReconcile"), "bearerAuth", "mall:ops:write");
+
+        // Phase 2B Path A B2C loyalty routes (7 endpoints)
+        assertSecured(byId.get("mallB2cAdminListTiers"), "bearerAuth", "mall:b2c-loyalty:read");
+        assertSecured(byId.get("mallB2cAdminUpdateTier"), "bearerAuth", "mall:b2c-loyalty:write");
+        assertSecured(byId.get("mallB2cAdminGetMemberLoyalty"), "bearerAuth", "mall:b2c-loyalty:read");
+        assertSecured(byId.get("mallB2cAdminAdjustMemberPoints"), "bearerAuth", "mall:b2c-loyalty:write");
+        assertSecured(byId.get("mallB2cGetMyLoyalty"), "mallBearerAuth", null);
+        assertSecured(byId.get("mallB2cListMyPointsLedger"), "mallBearerAuth", null);
+        assertSecured(byId.get("mallB2cRedeemCoupon"), "mallBearerAuth", null);
+
+        Path mergedYamlOut = tempDir.resolve("merged-openapi-b2c.yaml");
+        OpenApiTool.mergeYamlFromClasspath(mergedYamlOut, List.of(yamlPath, b2cYamlPath));
         Map<String, Object> mergedDoc = new Yaml().load(Files.readString(mergedYamlOut));
         Map<String, Object> paths = (Map<String, Object>) mergedDoc.get("paths");
         assertTrue(paths.containsKey("/api/v1/auth/login"));
@@ -148,12 +257,22 @@ final class MallContractTest {
         assertTrue(paths.containsKey("/api/v1/mall/orders"));
         assertTrue(paths.containsKey("/api/v1/mall/payments/callback/{channel}"));
         assertTrue(paths.containsKey("/api/v1/mall/admin/orders/{orderNo}"));
+        assertTrue(paths.containsKey("/api/v1/mall/admin/ops/reconcile-logs"));
+        assertTrue(paths.containsKey("/api/v1/mall/admin/ops/reconcile-now"));
+        assertTrue(paths.containsKey("/api/v1/mall/b2c/loyalty/me"));
+        assertTrue(paths.containsKey("/api/v1/mall/b2c/loyalty/points/redeem-coupon"));
+        assertTrue(paths.keySet().stream().noneMatch(p -> p.startsWith("/api/v1/mall/merchant/")));
+        assertTrue(paths.keySet().stream().noneMatch(p -> p.startsWith("/api/v1/mall/b2b2c/")));
 
         String seedV002 = Files.readString(root.resolve("db/migrations/modules/mall-core/V002__mall_admin_seed.sql"));
         String seedV004 = Files.readString(root.resolve("db/migrations/modules/mall-core/V004__mall_catalog_admin_seed.sql"));
         String seedV006 = Files.readString(root.resolve("db/migrations/modules/mall-core/V006__mall_trade_admin_seed.sql"));
-        Set<String> seededPerms = Pattern.compile("'(mall:[a-z0-9-]+:[a-z0-9-]+)'")
-                .matcher(seedV002 + "\n" + seedV004 + "\n" + seedV006)
+        String seedV008 = Files.readString(root.resolve("db/migrations/modules/mall-core/V008__mall_fulfillment_admin_seed.sql"));
+        String seedV010 = Files.readString(root.resolve("db/migrations/modules/mall-core/V010__mall_core_ops_seed.sql"));
+        String seedB2cV002 = Files.readString(root.resolve("db/migrations/modules/mall-b2c/V002__mall_b2c_admin_seed.sql"));
+        Set<String> seededPerms = Pattern.compile("'(mall:[a-z0-9-]+(?::[a-z0-9-]+)+)'")
+                .matcher(seedV002 + "\n" + seedV004 + "\n" + seedV006 + "\n" + seedV008
+                        + "\n" + seedV010 + "\n" + seedB2cV002)
                 .results()
                 .map(m -> m.group(1))
                 .collect(Collectors.toSet());
@@ -171,7 +290,19 @@ final class MallContractTest {
                 "mall:coupon:read",
                 "mall:coupon:write",
                 "mall:order:read",
-                "mall:order:write");
+                "mall:order:write",
+                "mall:shipping:read",
+                "mall:shipping:write",
+                "mall:shipment:read",
+                "mall:shipment:write",
+                "mall:after-sale:read",
+                "mall:after-sale:write",
+                "mall:after-sale:arbitrate",
+                "mall:ops:read",
+                "mall:ops:write",
+                "mall:b2c-loyalty:read",
+                "mall:b2c-loyalty:write");
+        assertEquals(25, seededPerms.size());
         assertEquals(expectedPerms, seededPerms);
 
         Set<String> contractPerms = mallOps.stream()
@@ -179,7 +310,122 @@ final class MallContractTest {
                 .filter(Objects::nonNull)
                 .collect(Collectors.toSet());
         assertTrue(seededPerms.containsAll(contractPerms),
-                "Missing permissions in V002+V004+V006 seed: " + contractPerms);
+                "Missing permissions in Path A seeds: " + contractPerms);
+
+        // Path A isolation: no merchantBearerAuth, /api/v1/mall/merchant/*, or /api/v1/mall/b2b2c/*
+        assertTrue(mallOps.stream().noneMatch(op -> "merchantBearerAuth".equals(op.securityScheme())));
+        assertTrue(mallOps.stream().noneMatch(op -> op.path().startsWith("/api/v1/mall/merchant/")));
+        assertTrue(mallOps.stream().noneMatch(op -> op.path().startsWith("/api/v1/mall/b2b2c/")));
+        assertFalse(merged.specification().getJsonObject("components")
+                .getJsonObject("securitySchemes").containsKey("merchantBearerAuth"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void pathBMallB2b2cYamlMatchesBundledJsonMergesAll92EndpointsAndAligns28Permissions(@TempDir Path tempDir)
+            throws Exception {
+        Path root = repoRoot();
+        Path coreYamlPath = root.resolve("contracts/mall-core.yaml");
+        Path b2b2cYamlPath = root.resolve("contracts/mall-b2b2c.yaml");
+        Path bundledB2b2cJsonPath = root.resolve(
+                "backend/mall-b2b2c/src/main/resources/META-INF/contracts/mall-b2b2c.json");
+        assertTrue(Files.isRegularFile(b2b2cYamlPath));
+        assertTrue(Files.isRegularFile(bundledB2b2cJsonPath));
+
+        Map<String, Object> parsedB2b2cYaml = new Yaml().load(Files.readString(b2b2cYamlPath));
+        String regeneratedB2b2cJson = OpenApiTool.toContractJson(parsedB2b2cYaml);
+        assertEquals(new JsonObject(Files.readString(bundledB2b2cJsonPath)), new JsonObject(regeneratedB2b2cJson),
+                "mall-b2b2c.json has drifted from contracts/mall-b2b2c.yaml; re-run scripts/mall-openapi.sh");
+
+        Contract mergedB2b2c = Contract.load(List.of(
+                "META-INF/contracts/mall-core.json",
+                "META-INF/contracts/mall-b2b2c.json"));
+        Map<String, Contract.Operation> byId = mergedB2b2c.operations().stream()
+                .collect(Collectors.toMap(Contract.Operation::id, op -> op));
+
+        List<Contract.Operation> mallOps = mergedB2b2c.operations().stream()
+                .filter(op -> op.extension() && op.path().startsWith("/api/v1/mall/"))
+                .toList();
+        assertEquals(92, mallOps.size());
+
+        Set<String> expectedAll = new java.util.HashSet<>(EXPECTED_OPERATIONS);
+        expectedAll.addAll(EXPECTED_B2B2C_OPERATIONS);
+        assertEquals(expectedAll, mallOps.stream().map(Contract.Operation::id).collect(Collectors.toSet()));
+
+        // Verify all 28 mall-b2b2c endpoints security & permissions
+        assertPublic(byId.get("mallB2b2cSubmitOnboardingApplication"));
+        assertSecured(byId.get("mallAdminListMerchantApplications"), "bearerAuth", "mall:merchant:read");
+        assertSecured(byId.get("mallAdminReviewMerchantApplication"), "bearerAuth", "mall:merchant:audit");
+        assertSecured(byId.get("mallAdminListMerchants"), "bearerAuth", "mall:merchant:read");
+        assertSecured(byId.get("mallAdminGetMerchant"), "bearerAuth", "mall:merchant:read");
+        assertSecured(byId.get("mallAdminUpdateMerchantStatus"), "bearerAuth", "mall:merchant:write");
+        assertSecured(byId.get("mallAdminUpdateMerchantCommission"), "bearerAuth", "mall:merchant:write");
+
+        assertPublic(byId.get("mallMerchantLogin"));
+        assertSecured(byId.get("mallMerchantLogout"), "merchantBearerAuth", null);
+        assertSecured(byId.get("mallMerchantMe"), "merchantBearerAuth", null);
+        assertSecured(byId.get("mallMerchantCreateOperator"), "merchantBearerAuth", null);
+        assertSecured(byId.get("mallMerchantUpdateOperatorStatus"), "merchantBearerAuth", null);
+
+        assertSecured(byId.get("mallMerchantListSpus"), "merchantBearerAuth", null);
+        assertSecured(byId.get("mallMerchantCreateSpu"), "merchantBearerAuth", null);
+        assertSecured(byId.get("mallMerchantPublishSpu"), "merchantBearerAuth", null);
+        assertSecured(byId.get("mallMerchantListOrders"), "merchantBearerAuth", null);
+        assertSecured(byId.get("mallMerchantCreateShipment"), "merchantBearerAuth", null);
+        assertSecured(byId.get("mallMerchantReviewAfterSale"), "merchantBearerAuth", null);
+
+        assertSecured(byId.get("mallAdminGenerateSettlement"), "bearerAuth", "mall:settlement:write");
+        assertSecured(byId.get("mallAdminListSettlements"), "bearerAuth", "mall:settlement:read");
+        assertSecured(byId.get("mallMerchantListSettlements"), "merchantBearerAuth", null);
+        assertSecured(byId.get("mallMerchantConfirmSettlement"), "merchantBearerAuth", null);
+
+        assertSecured(byId.get("mallMerchantApplyWithdrawal"), "merchantBearerAuth", null);
+        assertSecured(byId.get("mallMerchantListWithdrawals"), "merchantBearerAuth", null);
+        assertSecured(byId.get("mallMerchantCancelWithdrawal"), "merchantBearerAuth", null);
+        assertSecured(byId.get("mallAdminListWithdrawals"), "bearerAuth", "mall:settlement:read");
+        assertSecured(byId.get("mallAdminApproveWithdrawalPayout"), "bearerAuth", "mall:settlement:payout");
+        assertSecured(byId.get("mallAdminRejectWithdrawal"), "bearerAuth", "mall:settlement:payout");
+        assertSecured(byId.get("mallAdminListMerchantCategoryCommissions"), "bearerAuth", "mall:merchant:read");
+        assertSecured(byId.get("mallAdminUpsertMerchantCategoryCommission"), "bearerAuth", "mall:merchant:write");
+        assertSecured(byId.get("mallAdminDeleteMerchantCategoryCommission"), "bearerAuth", "mall:merchant:write");
+        assertSecured(byId.get("mallAdminRunSettlementJob"), "bearerAuth", "mall:settlement:write");
+        assertSecured(byId.get("mallAdminListSettlementJobs"), "bearerAuth", "mall:settlement:read");
+
+        Path mergedYamlOut = tempDir.resolve("merged-openapi-b2b2c.yaml");
+        OpenApiTool.mergeYamlFromClasspath(mergedYamlOut, List.of(coreYamlPath, b2b2cYamlPath));
+        Map<String, Object> mergedDoc = new Yaml().load(Files.readString(mergedYamlOut));
+        Map<String, Object> paths = (Map<String, Object>) mergedDoc.get("paths");
+        assertTrue(paths.containsKey("/api/v1/mall/b2b2c/onboarding/applications"));
+        assertTrue(paths.containsKey("/api/v1/mall/merchant/auth/login"));
+        assertTrue(paths.containsKey("/api/v1/mall/merchant/withdrawals"));
+        assertTrue(paths.containsKey("/api/v1/mall/admin/withdrawals/{withdrawalNo}/approve-payout"));
+        assertTrue(paths.containsKey("/api/v1/mall/admin/merchants/{merchantId}/category-commissions"));
+        assertTrue(paths.containsKey("/api/v1/mall/admin/settlements/jobs/run"));
+        assertTrue(paths.containsKey("/api/v1/mall/admin/ops/reconcile-now"));
+        assertTrue(paths.keySet().stream().noneMatch(p -> p.startsWith("/api/v1/mall/b2c/")));
+        assertTrue(paths.keySet().stream().noneMatch(p -> p.startsWith("/api/v1/mall/admin/b2c/")));
+        assertTrue(mallOps.stream().noneMatch(op -> op.path().startsWith("/api/v1/mall/b2c/")));
+        assertTrue(mallOps.stream().noneMatch(op -> op.path().startsWith("/api/v1/mall/admin/b2c/")));
+
+        String allSeeds = Files.readString(root.resolve("db/migrations/modules/mall-core/V002__mall_admin_seed.sql"))
+                + "\n" + Files.readString(root.resolve("db/migrations/modules/mall-core/V004__mall_catalog_admin_seed.sql"))
+                + "\n" + Files.readString(root.resolve("db/migrations/modules/mall-core/V006__mall_trade_admin_seed.sql"))
+                + "\n" + Files.readString(root.resolve("db/migrations/modules/mall-core/V008__mall_fulfillment_admin_seed.sql"))
+                + "\n" + Files.readString(root.resolve("db/migrations/modules/mall-core/V010__mall_core_ops_seed.sql"))
+                + "\n" + Files.readString(root.resolve("db/migrations/modules/mall-b2b2c/V002__mall_b2b2c_admin_seed.sql"));
+        Set<String> seededPerms = Pattern.compile("'(mall:[a-z0-9-]+(?::[a-z0-9-]+)+)'")
+                .matcher(allSeeds)
+                .results()
+                .map(m -> m.group(1))
+                .collect(Collectors.toSet());
+        assertEquals(28, seededPerms.size());
+
+        Set<String> contractPerms = mallOps.stream()
+                .map(Contract.Operation::permission)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        assertTrue(seededPerms.containsAll(contractPerms),
+                "Missing permissions in mall-core + mall-b2b2c seeds: " + contractPerms);
     }
 
     private static void assertPublic(Contract.Operation op) {

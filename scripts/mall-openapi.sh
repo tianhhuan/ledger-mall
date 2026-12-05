@@ -4,7 +4,7 @@ export LC_ALL=C
 
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 m2_repo="${MAVEN_REPO_LOCAL:-${HOME}/.m2/repository}"
-core_version="${ADMINPLATFORM_VERSION:-1.8.0-SNAPSHOT}"
+core_version="${ADMINPLATFORM_VERSION:-1.8.0}"
 core_testkit_jar="${CORE_TESTKIT_JAR:-$m2_repo/io/adminplatform/core-testkit/$core_version/core-testkit-$core_version.jar}"
 
 [[ -f "$core_testkit_jar" ]] || {
@@ -47,9 +47,24 @@ cp_file="$tmp_dir/classpath.txt"
 mvn -B -q -f "$tmp_dir/pom.xml" dependency:build-classpath -Dmdep.outputFile="$cp_file"
 classpath="$core_testkit_jar:$(cat "$cp_file")"
 
-input_yaml="$repo_root/contracts/mall-core.yaml"
-output_json="$repo_root/backend/mall-extension/src/main/resources/META-INF/contracts/mall-core.json"
+core_yaml="$repo_root/contracts/mall-core.yaml"
+b2c_yaml="$repo_root/contracts/mall-b2c.yaml"
+b2b2c_yaml="$repo_root/contracts/mall-b2b2c.yaml"
+
+core_json="$repo_root/backend/mall-extension/src/main/resources/META-INF/contracts/mall-core.json"
+b2c_json="$repo_root/backend/mall-b2c/src/main/resources/META-INF/contracts/mall-b2c.json"
+b2b2c_json="$repo_root/backend/mall-b2b2c/src/main/resources/META-INF/contracts/mall-b2b2c.json"
+
+merged_b2c_yaml="$repo_root/contracts/generated/merged-openapi-b2c.yaml"
+merged_b2b2c_yaml="$repo_root/contracts/generated/merged-openapi-b2b2c.yaml"
 merged_yaml="$repo_root/contracts/generated/merged-openapi.yaml"
 
-java -cp "$classpath" io.adminplatform.testkit.openapi.OpenApiTool yaml-to-json "$input_yaml" "$output_json"
-java -cp "$classpath" io.adminplatform.testkit.openapi.OpenApiTool merge-yaml "$merged_yaml" --base-classpath "$input_yaml"
+mkdir -p "$(dirname "$core_json")" "$(dirname "$b2c_json")" "$(dirname "$b2b2c_json")" "$(dirname "$merged_b2c_yaml")"
+
+java -cp "$classpath" io.adminplatform.testkit.openapi.OpenApiTool yaml-to-json "$core_yaml" "$core_json"
+java -cp "$classpath" io.adminplatform.testkit.openapi.OpenApiTool yaml-to-json "$b2c_yaml" "$b2c_json"
+java -cp "$classpath" io.adminplatform.testkit.openapi.OpenApiTool yaml-to-json "$b2b2c_yaml" "$b2b2c_json"
+
+java -cp "$classpath" io.adminplatform.testkit.openapi.OpenApiTool merge-yaml "$merged_b2c_yaml" --base-classpath "$core_yaml" "$b2c_yaml"
+java -cp "$classpath" io.adminplatform.testkit.openapi.OpenApiTool merge-yaml "$merged_b2b2c_yaml" --base-classpath "$core_yaml" "$b2b2c_yaml"
+cp "$merged_b2b2c_yaml" "$merged_yaml"

@@ -19,6 +19,7 @@ import io.vertx.sqlclient.SqlConnection;
 import io.vertx.sqlclient.Tuple;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -40,7 +41,9 @@ final class OrderRepository {
             id, tenant_id, order_no, pay_order_id, pay_order_no, member_id, merchant_id,
             goods_amount_cents, shipping_amount_cents, total_discount_cents,
             platform_discount_cents, merchant_discount_cents, payable_amount_cents,
-            refunded_amount_cents, status, receiver_name, receiver_mobile,
+            refunded_amount_cents, shipping_refunded_cents, settled_platform_promo_cents,
+            settled_commission_cents, refunded_platform_promo_cents, refunded_commission_cents,
+            status, receiver_name, receiver_mobile,
             receiver_address, buyer_remark, pay_ledger_tx_id, settlement_ledger_tx_id,
             paid_at, completed_at, closed_at, close_reason, version, created_at, updated_at
             """;
@@ -50,7 +53,8 @@ final class OrderRepository {
             spu_title, sku_name, spec_snapshot_json, item_type, warehouse_code,
             unit_price_cents, quantity, line_subtotal_cents, total_discount_cents,
             platform_discount_cents, merchant_discount_cents, payable_amount_cents,
-            refunded_qty, refunded_amount_cents, created_at
+            shipped_qty, refunded_qty, refunded_amount_cents,
+            refunded_platform_discount_cents, refunded_merchant_discount_cents, created_at
             """;
 
     private static final String PROMO_ALLOC_COLUMNS = """
@@ -61,7 +65,8 @@ final class OrderRepository {
 
     record SkuSnapshot(long skuId, long spuId, long merchantId, String spuTitle, String skuName,
                        Map<String, Object> spec, ItemType itemType, String warehouseCode,
-                       long salePriceCents, String skuStatus, String saleStatus, String auditStatus) {}
+                       long salePriceCents, int weightGrams, Long shippingTemplateId,
+                       String skuStatus, String saleStatus, String auditStatus) {}
 
     Future<String> findMemberStatus(SqlClient client, String tenantId, long memberId) {
         return first(client, "SELECT status FROM mall_member WHERE tenant_id = ? AND id = ?", tenantId, memberId)
@@ -89,6 +94,7 @@ final class OrderRepository {
         return client.preparedQuery("""
                 SELECT k.id AS sku_id, k.spu_id, k.merchant_id, p.title AS spu_title, k.sku_name,
                        k.spec_json, p.item_type, k.warehouse_code, k.sale_price_cents,
+                       k.weight_grams, p.shipping_template_id,
                        k.status AS sku_status, p.sale_status, p.audit_status
                 FROM mall_sku k
                 JOIN mall_spu p ON p.id = k.spu_id AND p.tenant_id = k.tenant_id
@@ -106,6 +112,8 @@ final class OrderRepository {
                         ItemType.valueOf(row.getString("item_type")),
                         row.getString("warehouse_code"),
                         row.getLong("sale_price_cents"),
+                        row.getInteger("weight_grams"),
+                        row.getLong("shipping_template_id"),
                         row.getString("sku_status"),
                         row.getString("sale_status"),
                         row.getString("audit_status"));
@@ -372,16 +380,66 @@ final class OrderRepository {
                 """, closeReason, tenantId, payOrderNo).mapEmpty();
     }
 
-    Future<Void> markOrderCompleted(SqlConnection conn, String tenantId, long orderId, Long settlementLedgerTxId) {
+    Future<Void> markOrderCompleted(SqlConnection conn, String tenantId, long orderId, Long settlementLedgerTxId,
+                                    long settledPlatformPromoCents, long settledCommissionCents) {
         return query(conn, """
                 UPDATE mall_order
                 SET status = 'COMPLETED',
                     settlement_ledger_tx_id = ?,
+                    settled_platform_promo_cents = ?,
+                    settled_commission_cents = ?,
                     completed_at = UTC_TIMESTAMP(3),
                     version = version + 1,
                     updated_at = UTC_TIMESTAMP(3)
                 WHERE tenant_id = ? AND id = ?
-                """, settlementLedgerTxId, tenantId, orderId).mapEmpty();
+                """, settlementLedgerTxId, settledPlatformPromoCents, settledCommissionCents,
+                tenantId, orderId).mapEmpty();
+    }
+
+    Future<Void> updateOrderShipmentStatus(SqlConnection conn, String tenantId, long orderId, OrderStatus status) {
+        return query(conn, """
+                UPDATE mall_order
+                SET status = ?, version = version + 1, updated_at = UTC_TIMESTAMP(3)
+                WHERE tenant_id = ? AND id = ?
+                """, status.name(), tenantId, orderId).mapEmpty();
+    }
+
+    Future<Void> incrementOrderItemShippedQty(SqlConnection conn, String tenantId, long orderItemId, int addQty) {
+        return query(conn, """
+                UPDATE mall_order_item
+                SET shipped_qty = shipped_qty + ?
+                WHERE tenant_id = ? AND id = ?
+                """, addQty, tenantId, orderItemId).mapEmpty();
+    }
+
+    Future<Void> applyOrderRefundTotals(SqlConnection conn, String tenantId, long orderId,
+                                        long addRefundBuyerCents, long addRefundShippingCents,
+                                        long addRefundPlatformPromoCents, long addRefundCommissionCents) {
+        return query(conn, """
+                UPDATE mall_order
+                SET refunded_amount_cents = refunded_amount_cents + ?,
+                    shipping_refunded_cents = shipping_refunded_cents + ?,
+                    refunded_platform_promo_cents = refunded_platform_promo_cents + ?,
+                    refunded_commission_cents = refunded_commission_cents + ?,
+                    version = version + 1,
+                    updated_at = UTC_TIMESTAMP(3)
+                WHERE tenant_id = ? AND id = ?
+                """, addRefundBuyerCents, addRefundShippingCents, addRefundPlatformPromoCents,
+                addRefundCommissionCents, tenantId, orderId).mapEmpty();
+    }
+
+    Future<Void> applyOrderItemRefundTotals(SqlConnection conn, String tenantId, long orderItemId,
+                                            int addQty, long addRefundBuyerCents,
+                                            long addRefundPlatformPromoCents, long addRefundMerchantPromoCents) {
+        return query(conn, """
+                UPDATE mall_order_item
+                SET refunded_qty = refunded_qty + ?,
+                    refunded_amount_cents = refunded_amount_cents + ?,
+                    refunded_platform_discount_cents = refunded_platform_discount_cents + ?,
+                    refunded_merchant_discount_cents = refunded_merchant_discount_cents + ?
+                WHERE tenant_id = ? AND id = ?
+                """, addQty, addRefundBuyerCents, addRefundPlatformPromoCents, addRefundMerchantPromoCents,
+                tenantId, orderItemId).mapEmpty();
     }
 
     Future<OrderItem> findOrderItemById(SqlClient client, String tenantId, long id) {
@@ -393,6 +451,32 @@ final class OrderRepository {
         return query(client, "SELECT " + ORDER_ITEM_COLUMNS
                         + " FROM mall_order_item WHERE tenant_id = ? AND order_id = ? ORDER BY id ASC",
                 tenantId, orderId).map(rs -> rows(rs, OrderRepository::mapOrderItem));
+    }
+
+    Future<List<OrderItem>> lockItemsByOrderId(SqlConnection conn, String tenantId, long orderId) {
+        return query(conn, "SELECT " + ORDER_ITEM_COLUMNS
+                        + " FROM mall_order_item WHERE tenant_id = ? AND order_id = ? ORDER BY id ASC FOR UPDATE",
+                tenantId, orderId).map(rs -> rows(rs, OrderRepository::mapOrderItem));
+    }
+
+    Future<Map<Long, Long>> findSpuCategoryIds(SqlClient client, String tenantId, Collection<Long> spuIds) {
+        if (spuIds == null || spuIds.isEmpty()) {
+            return Future.succeededFuture(Map.of());
+        }
+        var uniqueIds = spuIds.stream().distinct().toList();
+        String marks = String.join(",", Collections.nCopies(uniqueIds.size(), "?"));
+        var params = new ArrayList<Object>(uniqueIds.size() + 1);
+        params.add(tenantId);
+        params.addAll(uniqueIds);
+        return client.preparedQuery("SELECT id, category_id FROM mall_spu WHERE tenant_id = ? AND id IN (" + marks + ")")
+                .execute(Tuple.from(params))
+                .map(rs -> {
+                    var map = new LinkedHashMap<Long, Long>();
+                    for (Row row : rs) {
+                        map.put(row.getLong("id"), row.getLong("category_id"));
+                    }
+                    return map;
+                });
     }
 
     Future<Map<Long, List<OrderItem>>> findItemsByOrderIds(SqlClient client, String tenantId, List<Long> orderIds) {
@@ -544,6 +628,11 @@ final class OrderRepository {
                 row.getLong("merchant_discount_cents"),
                 row.getLong("payable_amount_cents"),
                 row.getLong("refunded_amount_cents"),
+                row.getLong("shipping_refunded_cents"),
+                row.getLong("settled_platform_promo_cents"),
+                row.getLong("settled_commission_cents"),
+                row.getLong("refunded_platform_promo_cents"),
+                row.getLong("refunded_commission_cents"),
                 OrderStatus.valueOf(row.getString("status")),
                 row.getString("receiver_name"),
                 row.getString("receiver_mobile"),
@@ -582,8 +671,11 @@ final class OrderRepository {
                 row.getLong("platform_discount_cents"),
                 row.getLong("merchant_discount_cents"),
                 row.getLong("payable_amount_cents"),
+                row.getInteger("shipped_qty"),
                 row.getInteger("refunded_qty"),
                 row.getLong("refunded_amount_cents"),
+                row.getLong("refunded_platform_discount_cents"),
+                row.getLong("refunded_merchant_discount_cents"),
                 instant(row, "created_at"));
     }
 

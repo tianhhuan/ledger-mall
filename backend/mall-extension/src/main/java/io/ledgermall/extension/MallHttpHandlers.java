@@ -5,25 +5,42 @@ import io.adminplatform.api.AuthPrincipal;
 import io.adminplatform.api.TenantScope;
 import io.ledgermall.core.command.AddSkuCommand;
 import io.ledgermall.core.command.AdjustInventoryCommand;
+import io.ledgermall.core.command.ApplyAfterSaleCommand;
+import io.ledgermall.core.command.ApplyAfterSaleItemInput;
+import io.ledgermall.core.command.ArbitrateAfterSaleCommand;
 import io.ledgermall.core.command.AuditSpuCommand;
+import io.ledgermall.core.command.ConfirmReturnReceiptCommand;
 import io.ledgermall.core.command.CreateCategoryCommand;
 import io.ledgermall.core.command.CreateCouponTemplateCommand;
+import io.ledgermall.core.command.CreateShipmentCommand;
+import io.ledgermall.core.command.CreateShipmentItemInput;
+import io.ledgermall.core.command.CreateShippingTemplateCommand;
 import io.ledgermall.core.command.CreateSkuSpec;
 import io.ledgermall.core.command.CreateSpuCommand;
+import io.ledgermall.core.command.EscalateAfterSaleCommand;
 import io.ledgermall.core.command.ListAdminSpusQuery;
+import io.ledgermall.core.command.ListAfterSalesQuery;
 import io.ledgermall.core.command.ListCouponTemplatesQuery;
 import io.ledgermall.core.command.ListMembersQuery;
 import io.ledgermall.core.command.ListOrdersQuery;
+import io.ledgermall.core.command.ListShippingTemplatesQuery;
 import io.ledgermall.core.command.ListStoreSpusQuery;
 import io.ledgermall.core.command.LoginMemberCommand;
 import io.ledgermall.core.command.OrderLineInput;
 import io.ledgermall.core.command.PlaceOrderCommand;
 import io.ledgermall.core.command.PreviewOrderCommand;
 import io.ledgermall.core.command.RegisterMemberCommand;
+import io.ledgermall.core.command.ReviewAfterSaleCommand;
+import io.ledgermall.core.command.ShippingTemplateRuleSpec;
+import io.ledgermall.core.command.SubmitReturnShipmentCommand;
 import io.ledgermall.core.command.UpdateCategoryCommand;
+import io.ledgermall.core.command.UpdateShippingTemplateCommand;
 import io.ledgermall.core.command.UpdateSpuCommand;
 import io.ledgermall.core.command.UpsertCartItemCommand;
 import io.ledgermall.core.error.MallException;
+import io.ledgermall.core.model.AfterSaleDecision;
+import io.ledgermall.core.model.AfterSaleStatus;
+import io.ledgermall.core.model.AfterSaleType;
 import io.ledgermall.core.model.AuditDecision;
 import io.ledgermall.core.model.AuditStatus;
 import io.ledgermall.core.model.CategoryStatus;
@@ -35,7 +52,10 @@ import io.ledgermall.core.model.MallScope;
 import io.ledgermall.core.model.MemberStatus;
 import io.ledgermall.core.model.OrderStatus;
 import io.ledgermall.core.model.SaleStatus;
+import io.ledgermall.core.model.ShippingChargeType;
+import io.ledgermall.core.model.ShippingTemplateStatus;
 import io.ledgermall.core.model.UserCouponStatus;
+import io.ledgermall.core.service.AfterSaleService;
 import io.ledgermall.core.service.CartService;
 import io.ledgermall.core.service.CategoryService;
 import io.ledgermall.core.service.CouponService;
@@ -43,6 +63,8 @@ import io.ledgermall.core.service.InventoryService;
 import io.ledgermall.core.service.MemberService;
 import io.ledgermall.core.service.OrderService;
 import io.ledgermall.core.service.ProductService;
+import io.ledgermall.core.service.ShipmentService;
+import io.ledgermall.core.service.ShippingTemplateService;
 import io.ledgermall.core.spi.PaymentGateway.RawPaymentCallback;
 import io.ledgermall.core.spi.PromoAllocationStrategy.FundingParty;
 import io.vertx.core.Future;
@@ -66,6 +88,10 @@ final class MallHttpHandlers {
     private final CartService cartService;
     private final CouponService couponService;
     private final OrderService orderService;
+    private final ShippingTemplateService shippingTemplateService;
+    private final ShipmentService shipmentService;
+    private final AfterSaleService afterSaleService;
+    private final MallOpsReconcileService opsReconcileService;
     private final MallRealmAuthenticator authenticator;
 
     MallHttpHandlers(MemberService memberService,
@@ -75,6 +101,10 @@ final class MallHttpHandlers {
                      CartService cartService,
                      CouponService couponService,
                      OrderService orderService,
+                     ShippingTemplateService shippingTemplateService,
+                     ShipmentService shipmentService,
+                     AfterSaleService afterSaleService,
+                     MallOpsReconcileService opsReconcileService,
                      MallRealmAuthenticator authenticator) {
         this.memberService = Objects.requireNonNull(memberService, "memberService");
         this.categoryService = Objects.requireNonNull(categoryService, "categoryService");
@@ -83,6 +113,10 @@ final class MallHttpHandlers {
         this.cartService = Objects.requireNonNull(cartService, "cartService");
         this.couponService = Objects.requireNonNull(couponService, "couponService");
         this.orderService = Objects.requireNonNull(orderService, "orderService");
+        this.shippingTemplateService = Objects.requireNonNull(shippingTemplateService, "shippingTemplateService");
+        this.shipmentService = Objects.requireNonNull(shipmentService, "shipmentService");
+        this.afterSaleService = Objects.requireNonNull(afterSaleService, "afterSaleService");
+        this.opsReconcileService = Objects.requireNonNull(opsReconcileService, "opsReconcileService");
         this.authenticator = Objects.requireNonNull(authenticator, "authenticator");
     }
 
@@ -128,7 +162,28 @@ final class MallHttpHandlers {
                 Map.entry("mallCompleteOrder", this::completeOrder),
                 Map.entry("mallPaymentCallback", this::paymentCallback),
                 Map.entry("mallAdminListOrders", this::adminListOrders),
-                Map.entry("mallAdminGetOrder", this::adminGetOrder));
+                Map.entry("mallAdminGetOrder", this::adminGetOrder),
+                // Slice 1.4 shipping templates, shipments, after-sales
+                Map.entry("mallAdminCreateShippingTemplate", this::adminCreateShippingTemplate),
+                Map.entry("mallAdminListShippingTemplates", this::adminListShippingTemplates),
+                Map.entry("mallAdminUpdateShippingTemplate", this::adminUpdateShippingTemplate),
+                Map.entry("mallAdminCreateShipment", this::adminCreateShipment),
+                Map.entry("mallAdminListOrderShipments", this::adminListOrderShipments),
+                Map.entry("mallListMyOrderShipments", this::listMyOrderShipments),
+                Map.entry("mallApplyAfterSale", this::applyAfterSale),
+                Map.entry("mallListMyAfterSales", this::listMyAfterSales),
+                Map.entry("mallGetMyAfterSale", this::getMyAfterSale),
+                Map.entry("mallCancelAfterSale", this::cancelAfterSale),
+                Map.entry("mallSubmitReturnShipment", this::submitReturnShipment),
+                Map.entry("mallEscalateAfterSale", this::escalateAfterSale),
+                Map.entry("mallAdminListAfterSales", this::adminListAfterSales),
+                Map.entry("mallAdminGetAfterSale", this::adminGetAfterSale),
+                Map.entry("mallAdminMerchantReviewAfterSale", this::adminMerchantReviewAfterSale),
+                Map.entry("mallAdminConfirmReturnReceipt", this::adminConfirmReturnReceipt),
+                Map.entry("mallAdminArbitrateAfterSale", this::adminArbitrateAfterSale),
+                // Phase 2B ops reconciliation patrol
+                Map.entry("mallAdminListOpsReconcileLogs", this::adminListOpsReconcileLogs),
+                Map.entry("mallAdminTriggerOpsReconcile", this::adminTriggerOpsReconcile));
         return operations.entrySet().stream().collect(Collectors.toUnmodifiableMap(
                 Map.Entry::getKey,
                 entry -> ctx -> Future.succeededFuture(ctx)
@@ -473,8 +528,10 @@ final class MallHttpHandlers {
         List<OrderLineInput> items = parseOrderLines(body.getJsonArray("items"));
         boolean fromCart = body.getBoolean("fromCart", false);
         String couponNo = body.getString("couponNo");
+        String receiverRegionCode = body.getString("receiverRegionCode");
         return orderService.previewOrder(memberScope(principal), principal.id(),
-                new PreviewOrderCommand(items, fromCart, couponNo)).map(MallJson::orderPreview);
+                new PreviewOrderCommand(items, fromCart, couponNo, receiverRegionCode))
+                .map(MallJson::orderPreview);
     }
 
     private Future<JsonObject> placeOrder(RoutingContext ctx) {
@@ -493,7 +550,8 @@ final class MallHttpHandlers {
                 body.getString("receiverMobile"),
                 body.getString("receiverAddress"),
                 body.getString("buyerRemark"),
-                ttlSeconds)).map(MallJson::placeOrderResult);
+                ttlSeconds,
+                body.getString("receiverRegionCode"))).map(MallJson::placeOrderResult);
     }
 
     private Future<JsonObject> listMyOrders(RoutingContext ctx) {
@@ -563,6 +621,233 @@ final class MallHttpHandlers {
         return orderService.getAdminOrder(adminScope(principal), orderNo).map(MallJson::orderDetail);
     }
 
+    // ---- Slice 1.4 handlers ----
+
+    private Future<JsonObject> adminCreateShippingTemplate(RoutingContext ctx) {
+        AuthPrincipal principal = requireAdminPrincipal(ctx);
+        JsonObject body = body(ctx);
+        Long merchantId = parseOptionalId(body.getString("merchantId"), "merchantId");
+        ShippingChargeType chargeType = requireEnum(body.getString("chargeType"),
+                ShippingChargeType.class, "chargeType");
+        long freeThresholdCents = body.getLong("freeThresholdCents", 0L);
+        List<ShippingTemplateRuleSpec> rules = parseShippingRules(body.getJsonArray("rules"));
+        return shippingTemplateService.createTemplate(adminScope(principal), new CreateShippingTemplateCommand(
+                merchantId,
+                body.getString("templateCode"),
+                body.getString("name"),
+                chargeType,
+                freeThresholdCents,
+                rules)).map(MallJson::shippingTemplateDetail);
+    }
+
+    private Future<JsonObject> adminListShippingTemplates(RoutingContext ctx) {
+        AuthPrincipal principal = requireAdminPrincipal(ctx);
+        Map<String, Object> params = parameters(ctx);
+        int page = ((Number) params.getOrDefault("page", 1)).intValue();
+        int pageSize = ((Number) params.getOrDefault("pageSize", 20)).intValue();
+        Long merchantId = parseOptionalId((String) params.get("merchantId"), "merchantId");
+        ShippingTemplateStatus status = parseEnum((String) params.get("status"),
+                ShippingTemplateStatus.class, "status", null);
+        return shippingTemplateService.listAdminTemplates(adminScope(principal),
+                new ListShippingTemplatesQuery(merchantId, status, page, pageSize))
+                .map(MallJson::shippingTemplatePage);
+    }
+
+    private Future<JsonObject> adminUpdateShippingTemplate(RoutingContext ctx) {
+        AuthPrincipal principal = requireAdminPrincipal(ctx);
+        long templateId = parsePositiveId(ctx.pathParam("id"));
+        JsonObject body = body(ctx);
+        ShippingChargeType chargeType = requireEnum(body.getString("chargeType"),
+                ShippingChargeType.class, "chargeType");
+        long freeThresholdCents = body.getLong("freeThresholdCents", 0L);
+        ShippingTemplateStatus status = requireEnum(body.getString("status"),
+                ShippingTemplateStatus.class, "status");
+        long version = body.getLong("version");
+        List<ShippingTemplateRuleSpec> rules = parseShippingRules(body.getJsonArray("rules"));
+        return shippingTemplateService.updateTemplate(adminScope(principal), new UpdateShippingTemplateCommand(
+                templateId,
+                body.getString("name"),
+                chargeType,
+                freeThresholdCents,
+                status,
+                version,
+                rules)).map(MallJson::shippingTemplateDetail);
+    }
+
+    private Future<JsonObject> adminCreateShipment(RoutingContext ctx) {
+        AuthPrincipal principal = requireAdminPrincipal(ctx);
+        String orderNo = ctx.pathParam("orderNo");
+        JsonObject body = body(ctx);
+        JsonArray itemsArray = body.getJsonArray("items");
+        List<CreateShipmentItemInput> items = new ArrayList<>(itemsArray == null ? 0 : itemsArray.size());
+        if (itemsArray != null) {
+            for (int i = 0; i < itemsArray.size(); i++) {
+                JsonObject obj = itemsArray.getJsonObject(i);
+                long orderItemId = parsePositiveIdFromField(obj.getString("orderItemId"), "items.orderItemId");
+                int quantity = obj.getInteger("quantity");
+                items.add(new CreateShipmentItemInput(orderItemId, quantity));
+            }
+        }
+        return shipmentService.createShipment(adminScope(principal), orderNo, new CreateShipmentCommand(
+                body.getString("carrierCode"),
+                body.getString("carrierName"),
+                body.getString("trackingNo"),
+                body.getString("remark"),
+                items)).map(MallJson::shipmentDetail);
+    }
+
+    private Future<JsonObject> adminListOrderShipments(RoutingContext ctx) {
+        AuthPrincipal principal = requireAdminPrincipal(ctx);
+        String orderNo = ctx.pathParam("orderNo");
+        return shipmentService.listAdminOrderShipments(adminScope(principal), orderNo)
+                .map(MallJson::shipmentDetailList);
+    }
+
+    private Future<JsonObject> listMyOrderShipments(RoutingContext ctx) {
+        MallPrincipal principal = requireMallPrincipal(ctx);
+        String orderNo = ctx.pathParam("orderNo");
+        return shipmentService.listMemberOrderShipments(memberScope(principal), principal.id(), orderNo)
+                .map(MallJson::shipmentDetailList);
+    }
+
+    private Future<JsonObject> applyAfterSale(RoutingContext ctx) {
+        MallPrincipal principal = requireMallPrincipal(ctx);
+        JsonObject body = body(ctx);
+        AfterSaleType afterSaleType = requireEnum(body.getString("afterSaleType"),
+                AfterSaleType.class, "afterSaleType");
+        long refundShippingCents = body.getLong("refundShippingCents", 0L);
+        Boolean restockOnRefund = body.getBoolean("restockOnRefund");
+        JsonArray itemsArray = body.getJsonArray("items");
+        List<ApplyAfterSaleItemInput> items = new ArrayList<>(itemsArray == null ? 0 : itemsArray.size());
+        if (itemsArray != null) {
+            for (int i = 0; i < itemsArray.size(); i++) {
+                JsonObject obj = itemsArray.getJsonObject(i);
+                long orderItemId = parsePositiveIdFromField(obj.getString("orderItemId"), "items.orderItemId");
+                int quantity = obj.getInteger("quantity");
+                items.add(new ApplyAfterSaleItemInput(orderItemId, quantity));
+            }
+        }
+        return afterSaleService.apply(memberScope(principal), principal.id(), new ApplyAfterSaleCommand(
+                body.getString("idempotencyKey"),
+                body.getString("orderNo"),
+                afterSaleType,
+                body.getString("reasonCode"),
+                body.getString("description"),
+                refundShippingCents,
+                restockOnRefund,
+                items)).map(MallJson::afterSaleDetail);
+    }
+
+    private Future<JsonObject> listMyAfterSales(RoutingContext ctx) {
+        MallPrincipal principal = requireMallPrincipal(ctx);
+        Map<String, Object> params = parameters(ctx);
+        int page = ((Number) params.getOrDefault("page", 1)).intValue();
+        int pageSize = ((Number) params.getOrDefault("pageSize", 20)).intValue();
+        AfterSaleStatus status = parseEnum((String) params.get("status"), AfterSaleStatus.class, "status", null);
+        return afterSaleService.listMemberAfterSales(memberScope(principal), principal.id(),
+                new ListAfterSalesQuery(status, null, (String) params.get("orderNo"),
+                        (String) params.get("afterSaleNo"), page, pageSize)).map(MallJson::afterSalePage);
+    }
+
+    private Future<JsonObject> getMyAfterSale(RoutingContext ctx) {
+        MallPrincipal principal = requireMallPrincipal(ctx);
+        String afterSaleNo = ctx.pathParam("afterSaleNo");
+        return afterSaleService.getMemberAfterSale(memberScope(principal), principal.id(), afterSaleNo)
+                .map(MallJson::afterSaleDetail);
+    }
+
+    private Future<JsonObject> cancelAfterSale(RoutingContext ctx) {
+        MallPrincipal principal = requireMallPrincipal(ctx);
+        String afterSaleNo = ctx.pathParam("afterSaleNo");
+        return afterSaleService.cancel(memberScope(principal), principal.id(), afterSaleNo)
+                .map(MallJson::afterSaleDetail);
+    }
+
+    private Future<JsonObject> submitReturnShipment(RoutingContext ctx) {
+        MallPrincipal principal = requireMallPrincipal(ctx);
+        String afterSaleNo = ctx.pathParam("afterSaleNo");
+        JsonObject body = body(ctx);
+        return afterSaleService.submitReturnShipment(memberScope(principal), principal.id(), afterSaleNo,
+                new SubmitReturnShipmentCommand(
+                        body.getString("returnCarrierCode"),
+                        body.getString("returnTrackingNo"))).map(MallJson::afterSaleDetail);
+    }
+
+    private Future<JsonObject> escalateAfterSale(RoutingContext ctx) {
+        MallPrincipal principal = requireMallPrincipal(ctx);
+        String afterSaleNo = ctx.pathParam("afterSaleNo");
+        JsonObject body = body(ctx);
+        String reason = body == null ? null : body.getString("reason");
+        return afterSaleService.escalate(memberScope(principal), principal.id(), afterSaleNo,
+                new EscalateAfterSaleCommand(reason)).map(MallJson::afterSaleDetail);
+    }
+
+    private Future<JsonObject> adminListAfterSales(RoutingContext ctx) {
+        AuthPrincipal principal = requireAdminPrincipal(ctx);
+        Map<String, Object> params = parameters(ctx);
+        int page = ((Number) params.getOrDefault("page", 1)).intValue();
+        int pageSize = ((Number) params.getOrDefault("pageSize", 20)).intValue();
+        AfterSaleStatus status = parseEnum((String) params.get("status"), AfterSaleStatus.class, "status", null);
+        Long merchantId = parseOptionalId((String) params.get("merchantId"), "merchantId");
+        return afterSaleService.listAdminAfterSales(adminScope(principal),
+                new ListAfterSalesQuery(status, merchantId, (String) params.get("orderNo"),
+                        (String) params.get("afterSaleNo"), page, pageSize)).map(MallJson::afterSalePage);
+    }
+
+    private Future<JsonObject> adminGetAfterSale(RoutingContext ctx) {
+        AuthPrincipal principal = requireAdminPrincipal(ctx);
+        String afterSaleNo = ctx.pathParam("afterSaleNo");
+        return afterSaleService.getAdminAfterSale(adminScope(principal), afterSaleNo)
+                .map(MallJson::afterSaleDetail);
+    }
+
+    private Future<JsonObject> adminMerchantReviewAfterSale(RoutingContext ctx) {
+        AuthPrincipal principal = requireAdminPrincipal(ctx);
+        String afterSaleNo = ctx.pathParam("afterSaleNo");
+        JsonObject body = body(ctx);
+        AfterSaleDecision decision = requireEnum(body.getString("decision"),
+                AfterSaleDecision.class, "decision");
+        return afterSaleService.merchantReview(adminScope(principal), afterSaleNo,
+                new ReviewAfterSaleCommand(decision, body.getString("remark"))).map(MallJson::afterSaleDetail);
+    }
+
+    private Future<JsonObject> adminConfirmReturnReceipt(RoutingContext ctx) {
+        AuthPrincipal principal = requireAdminPrincipal(ctx);
+        String afterSaleNo = ctx.pathParam("afterSaleNo");
+        JsonObject body = body(ctx);
+        Boolean restockOnRefund = body == null ? null : body.getBoolean("restockOnRefund");
+        String remark = body == null ? null : body.getString("remark");
+        return afterSaleService.confirmReturnReceipt(adminScope(principal), afterSaleNo,
+                new ConfirmReturnReceiptCommand(restockOnRefund, remark)).map(MallJson::afterSaleDetail);
+    }
+
+    private Future<JsonObject> adminArbitrateAfterSale(RoutingContext ctx) {
+        AuthPrincipal principal = requireAdminPrincipal(ctx);
+        String afterSaleNo = ctx.pathParam("afterSaleNo");
+        JsonObject body = body(ctx);
+        AfterSaleDecision decision = requireEnum(body.getString("decision"),
+                AfterSaleDecision.class, "decision");
+        return afterSaleService.arbitrate(adminScope(principal), afterSaleNo,
+                new ArbitrateAfterSaleCommand(decision, body.getString("remark"))).map(MallJson::afterSaleDetail);
+    }
+
+    private static List<ShippingTemplateRuleSpec> parseShippingRules(JsonArray array) {
+        if (array == null || array.isEmpty()) {
+            return List.of();
+        }
+        var list = new ArrayList<ShippingTemplateRuleSpec>(array.size());
+        for (int i = 0; i < array.size(); i++) {
+            JsonObject obj = array.getJsonObject(i);
+            list.add(new ShippingTemplateRuleSpec(
+                    obj.getString("regionCode"),
+                    obj.getLong("firstUnit", 1L),
+                    obj.getLong("firstFeeCents", 0L),
+                    obj.getLong("extraUnit", 1L),
+                    obj.getLong("extraFeeCents", 0L)));
+        }
+        return list;
+    }
+
     // ---- Parsing & scope helpers ----
 
     private static List<OrderLineInput> parseOrderLines(JsonArray array) {
@@ -588,6 +873,19 @@ final class MallHttpHandlers {
         } catch (RuntimeException bad) {
             throw ApiException.invalid(field, "Invalid UTC timestamp for " + field + ": " + raw);
         }
+    }
+
+    private Future<JsonObject> adminListOpsReconcileLogs(RoutingContext ctx) {
+        requireAdminPrincipal(ctx);
+        Map<String, Object> params = parameters(ctx);
+        int page = ((Number) params.getOrDefault("page", 1)).intValue();
+        int pageSize = ((Number) params.getOrDefault("pageSize", 20)).intValue();
+        return opsReconcileService.listLogs(page, pageSize).map(MallJson::reconcileLogPage);
+    }
+
+    private Future<JsonObject> adminTriggerOpsReconcile(RoutingContext ctx) {
+        requireAdminPrincipal(ctx);
+        return opsReconcileService.triggerManual().map(MallJson::reconcileLog);
     }
 
     private static CreateSkuSpec parseSkuSpec(JsonObject obj) {
@@ -760,7 +1058,8 @@ final class MallHttpHandlers {
                 case MEMBER_NOT_FOUND, MERCHANT_NOT_FOUND, CATEGORY_NOT_FOUND, SPU_NOT_FOUND,
                         SKU_NOT_FOUND, RESERVATION_NOT_FOUND, CART_ITEM_NOT_FOUND,
                         COUPON_TEMPLATE_NOT_FOUND, COUPON_NOT_FOUND, PAY_ORDER_NOT_FOUND,
-                        ORDER_NOT_FOUND, PAYMENT_CHANNEL_NOT_FOUND ->
+                        ORDER_NOT_FOUND, PAYMENT_CHANNEL_NOT_FOUND,
+                        SHIPPING_TEMPLATE_NOT_FOUND, SHIPMENT_NOT_FOUND, AFTER_SALE_NOT_FOUND ->
                         new ApiException(404, "MALL_" + mall.code().name(), mall.getMessage());
                 case MEMBER_MOBILE_EXISTS, CATEGORY_CODE_EXISTS, SPU_CODE_EXISTS, SKU_CODE_EXISTS,
                         SKU_SPEC_DUPLICATE, SPU_EDIT_NOT_ALLOWED, PRODUCT_NOT_APPROVED, PRODUCT_NOT_AVAILABLE,
@@ -768,8 +1067,13 @@ final class MallHttpHandlers {
                         RESERVATION_DUPLICATE, OPTIMISTIC_LOCK_CONFLICT, COUPON_QUOTA_EXCEEDED,
                         COUPON_CLAIM_LIMIT_EXCEEDED, COUPON_NOT_AVAILABLE, COUPON_THRESHOLD_NOT_MET,
                         COUPON_MERCHANT_MISMATCH, PAY_ORDER_ALREADY_CLOSED, PAYMENT_AMOUNT_MISMATCH,
-                        ORDER_STATE_CONFLICT, INSUFFICIENT_BALANCE, CONFLICT ->
+                        ORDER_STATE_CONFLICT, INSUFFICIENT_BALANCE,
+                        SHIPPING_TEMPLATE_CODE_EXISTS, SHIPMENT_EXCEEDS_ORDER_QTY,
+                        AFTER_SALE_EXCEEDS_REFUNDABLE, AFTER_SALE_STATE_CONFLICT,
+                        AFTER_SALE_ARBITRATION_NOT_ALLOWED, CONFLICT ->
                         new ApiException(409, "MALL_" + mall.code().name(), mall.getMessage());
+                case PAYMENT_REFUND_FAILED ->
+                        new ApiException(502, "MALL_PAYMENT_REFUND_FAILED", mall.getMessage());
             };
             return Future.failedFuture(mapped);
         }

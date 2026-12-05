@@ -16,10 +16,18 @@ import io.ledgermall.core.model.ItemType;
 import io.ledgermall.core.model.MallChannel;
 import io.ledgermall.core.model.MallScope;
 import io.ledgermall.core.model.SaleStatus;
+import io.ledgermall.core.model.ShippingChargeType;
+import io.ledgermall.core.model.ShippingTemplate;
+import io.ledgermall.core.model.ShippingTemplateDetail;
+import io.ledgermall.core.model.ShippingTemplateRule;
+import io.ledgermall.core.model.ShippingTemplateStatus;
 import io.ledgermall.core.model.Sku;
 import io.ledgermall.core.model.SkuStatus;
 import io.ledgermall.core.model.SpecHash;
 import io.ledgermall.core.model.Spu;
+import io.ledgermall.core.service.AfterSaleRefundCalculator;
+import io.ledgermall.core.service.ShippingFeeCalculator;
+import io.ledgermall.core.service.ShippingFeeCalculator.ShippingLine;
 import io.ledgermall.core.service.SqlMerchantGuard;
 import io.ledgermall.core.spi.MerchantScopePolicy;
 import io.ledgermall.core.spi.PromoAllocationStrategy.AllocatedLineDiscount;
@@ -225,5 +233,88 @@ final class MallDomainInvariantsTest {
                 new ReserveInventoryLine(20L, 1L)));
         List<ReserveInventoryLine> sorted = cmd.sortedLines();
         assertEquals(List.of(10L, 20L, 30L), sorted.stream().map(ReserveInventoryLine::skuId).toList());
+    }
+
+    @Test
+    void shippingFeeCalculatorCoversAllChargeTypesRegionsFreeThresholdAndVirtualItems() {
+        Instant now = Instant.now();
+        var byQtyTpl = new ShippingTemplateDetail(
+                new ShippingTemplate(1L, "default", 1L, "T-QTY", "按件模板",
+                        ShippingChargeType.BY_QTY, 15_000L, ShippingTemplateStatus.ACTIVE, 1L, now, now),
+                List.of(
+                        new ShippingTemplateRule(1L, "default", 1L, "DEFAULT", 1L, 800L, 1L, 300L, now, now),
+                        new ShippingTemplateRule(2L, "default", 1L, "CN-31", 1L, 500L, 1L, 200L, now, now)));
+        var byWeightTpl = new ShippingTemplateDetail(
+                new ShippingTemplate(2L, "default", 1L, "T-WT", "按重模板",
+                        ShippingChargeType.BY_WEIGHT, 0L, ShippingTemplateStatus.ACTIVE, 1L, now, now),
+                List.of(new ShippingTemplateRule(3L, "default", 2L, "DEFAULT", 1000L, 1200L, 500L, 400L, now, now)));
+        var flatTpl = new ShippingTemplateDetail(
+                new ShippingTemplate(3L, "default", 1L, "T-FLAT", "固定模板",
+                        ShippingChargeType.FLAT, 0L, ShippingTemplateStatus.ACTIVE, 1L, now, now),
+                List.of(new ShippingTemplateRule(4L, "default", 3L, "DEFAULT", 1L, 600L, 1L, 0L, now, now)));
+        var freeTpl = new ShippingTemplateDetail(
+                new ShippingTemplate(4L, "default", 1L, "T-FREE", "包邮模板",
+                        ShippingChargeType.FREE, 0L, ShippingTemplateStatus.ACTIVE, 1L, now, now),
+                List.of(new ShippingTemplateRule(5L, "default", 4L, "DEFAULT", 1L, 999L, 1L, 999L, now, now)));
+        var tpls = Map.of(1L, byQtyTpl, 2L, byWeightTpl, 3L, flatTpl, 4L, freeTpl);
+
+        // Regional match CN-31: 2 qty -> 500 + 200 = 700
+        assertEquals(700L, ShippingFeeCalculator.calculate(
+                List.of(new ShippingLine(ItemType.PHYSICAL, 1L, 10_000L, 2, 100)), tpls, "CN-31"));
+        // Region fallback DEFAULT: 2 qty -> 800 + 300 = 1100
+        assertEquals(1100L, ShippingFeeCalculator.calculate(
+                List.of(new ShippingLine(ItemType.PHYSICAL, 1L, 10_000L, 2, 100)), tpls, "CN-44"));
+        // Free threshold hit (15000 >= 15000) -> 0
+        assertEquals(0L, ShippingFeeCalculator.calculate(
+                List.of(new ShippingLine(ItemType.PHYSICAL, 1L, 15_000L, 3, 100)), tpls, "CN-31"));
+        // Weight ceiling rounding: 2 * 600g = 1200g -> excess 200g -> ceil(200/500)=1 -> 1200 + 400 = 1600
+        assertEquals(1600L, ShippingFeeCalculator.calculate(
+                List.of(new ShippingLine(ItemType.PHYSICAL, 2L, 5_000L, 2, 600)), tpls, "DEFAULT"));
+        // FLAT -> 600
+        assertEquals(600L, ShippingFeeCalculator.calculate(
+                List.of(new ShippingLine(ItemType.PHYSICAL, 3L, 2_000L, 5, 100)), tpls, "DEFAULT"));
+        // FREE -> 0
+        assertEquals(0L, ShippingFeeCalculator.calculate(
+                List.of(new ShippingLine(ItemType.PHYSICAL, 4L, 2_000L, 2, 100)), tpls, "DEFAULT"));
+        // VIRTUAL and null template -> 0
+        assertEquals(0L, ShippingFeeCalculator.calculate(
+                List.of(
+                        new ShippingLine(ItemType.VIRTUAL, 1L, 10_000L, 2, 0),
+                        new ShippingLine(ItemType.PHYSICAL, null, 10_000L, 2, 100)),
+                tpls, "DEFAULT"));
+    }
+
+    @Test
+    void partialRefundLineAllocatorEliminatesTailRoundingLoss() {
+        // Case 1: 1000 cents over 3 items refunded in 2 chunks (1 + 2) -> 333 + 667 = 1000
+        var chunk1 = AfterSaleRefundCalculator.allocateLine(
+                1000L, 300L, 100L, 3, 0, 1, 0L, 0L, 0L);
+        assertEquals(333L, chunk1.refundBuyerCents());
+        assertEquals(100L, chunk1.refundPlatformPromoCents());
+        assertEquals(33L, chunk1.refundMerchantPromoCents());
+
+        var chunk2 = AfterSaleRefundCalculator.allocateLine(
+                1000L, 300L, 100L, 3, 1, 2,
+                chunk1.refundBuyerCents(), chunk1.refundPlatformPromoCents(), chunk1.refundMerchantPromoCents());
+        assertEquals(667L, chunk2.refundBuyerCents());
+        assertEquals(200L, chunk2.refundPlatformPromoCents());
+        assertEquals(67L, chunk2.refundMerchantPromoCents());
+        assertEquals(1000L, chunk1.refundBuyerCents() + chunk2.refundBuyerCents());
+        assertEquals(300L, chunk1.refundPlatformPromoCents() + chunk2.refundPlatformPromoCents());
+        assertEquals(100L, chunk1.refundMerchantPromoCents() + chunk2.refundMerchantPromoCents());
+
+        // Case 2: Scenario 6 numbers: 9002 buyer, 600 plat, 400 mch over 3 items (1 + 2)
+        var s6First = AfterSaleRefundCalculator.allocateLine(
+                9002L, 600L, 400L, 3, 0, 1, 0L, 0L, 0L);
+        assertEquals(3000L, s6First.refundBuyerCents());
+        assertEquals(200L, s6First.refundPlatformPromoCents());
+        assertEquals(133L, s6First.refundMerchantPromoCents());
+
+        var s6Second = AfterSaleRefundCalculator.allocateLine(
+                9002L, 600L, 400L, 3, 1, 2,
+                s6First.refundBuyerCents(), s6First.refundPlatformPromoCents(), s6First.refundMerchantPromoCents());
+        assertEquals(6002L, s6Second.refundBuyerCents());
+        assertEquals(400L, s6Second.refundPlatformPromoCents());
+        assertEquals(267L, s6Second.refundMerchantPromoCents());
     }
 }

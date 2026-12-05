@@ -12,7 +12,7 @@
   <properties>
     <maven.compiler.release>21</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-    <adminplatform.version>1.8.0-SNAPSHOT</adminplatform.version>
+    <adminplatform.version>1.8.0</adminplatform.version>
   </properties>
 
   <dependencyManagement>

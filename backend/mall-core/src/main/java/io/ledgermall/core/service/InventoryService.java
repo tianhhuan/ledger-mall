@@ -4,6 +4,7 @@ import io.ledgermall.core.command.AdjustInventoryCommand;
 import io.ledgermall.core.command.ConfirmInventoryCommand;
 import io.ledgermall.core.command.ReleaseInventoryCommand;
 import io.ledgermall.core.command.ReserveInventoryCommand;
+import io.ledgermall.core.command.RestockInventoryCommand;
 import io.ledgermall.core.internal.DefaultInventoryService;
 import io.ledgermall.core.model.AdjustInventoryResult;
 import io.ledgermall.core.model.Inventory;
@@ -34,6 +35,9 @@ public interface InventoryService {
 
     Future<InventoryReservationResult> releaseWithConnection(
             SqlConnection conn, MallScope scope, ReleaseInventoryCommand command);
+
+    Future<Void> restockWithConnection(
+            SqlConnection conn, MallScope scope, RestockInventoryCommand command);
 
     Future<AdjustInventoryResult> adjustAvailable(MallScope scope, AdjustInventoryCommand command);
 

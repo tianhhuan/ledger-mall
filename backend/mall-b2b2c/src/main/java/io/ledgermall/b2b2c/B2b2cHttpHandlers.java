@@ -1,0 +1,681 @@
+package io.ledgermall.b2b2c;
+
+import io.adminplatform.api.ApiException;
+import io.adminplatform.api.AuthPrincipal;
+import io.ledgermall.b2b2c.MerchantOnboardingService.SubmitApplicationCommand;
+import io.ledgermall.core.command.CreateShipmentCommand;
+import io.ledgermall.core.command.CreateShipmentItemInput;
+import io.ledgermall.core.command.CreateSkuSpec;
+import io.ledgermall.core.command.CreateSpuCommand;
+import io.ledgermall.core.command.ListAdminSpusQuery;
+import io.ledgermall.core.command.ListOrdersQuery;
+import io.ledgermall.core.command.ReviewAfterSaleCommand;
+import io.ledgermall.core.error.MallException;
+import io.ledgermall.core.model.AfterSaleDecision;
+import io.ledgermall.core.model.AuditStatus;
+import io.ledgermall.core.model.ItemType;
+import io.ledgermall.core.model.MallChannel;
+import io.ledgermall.core.model.MallScope;
+import io.ledgermall.core.model.OrderStatus;
+import io.ledgermall.core.model.SaleStatus;
+import io.ledgermall.core.service.AfterSaleService;
+import io.ledgermall.core.service.OrderService;
+import io.ledgermall.core.service.ProductService;
+import io.ledgermall.core.service.ShipmentService;
+import io.vertx.core.Future;
+import io.vertx.core.json.JsonArray;
+import io.vertx.core.json.JsonObject;
+import io.vertx.ext.web.RoutingContext;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+final class B2b2cHttpHandlers {
+    private static final Set<MerchantRole> ALL_ROLES =
+            EnumSet.of(MerchantRole.OWNER, MerchantRole.OPERATOR, MerchantRole.FINANCE);
+    private static final Set<MerchantRole> OPS_ROLES =
+            EnumSet.of(MerchantRole.OWNER, MerchantRole.OPERATOR);
+    private static final Set<MerchantRole> FINANCE_ROLES =
+            EnumSet.of(MerchantRole.OWNER, MerchantRole.FINANCE);
+    private static final Set<MerchantRole> OWNER_ONLY =
+            EnumSet.of(MerchantRole.OWNER);
+
+    private final MerchantOnboardingService onboardingService;
+    private final MerchantPortalAuthService portalAuthService;
+    private final MerchantSettlementService settlementService;
+    private final MerchantWithdrawalService withdrawalService;
+    private final MerchantCategoryCommissionService categoryCommissionService;
+    private final B2b2cSettlementBatchService settlementBatchService;
+    private final ProductService productService;
+    private final OrderService orderService;
+    private final ShipmentService shipmentService;
+    private final AfterSaleService afterSaleService;
+
+    B2b2cHttpHandlers(MerchantOnboardingService onboardingService,
+                      MerchantPortalAuthService portalAuthService,
+                      MerchantSettlementService settlementService,
+                      MerchantWithdrawalService withdrawalService,
+                      MerchantCategoryCommissionService categoryCommissionService,
+                      B2b2cSettlementBatchService settlementBatchService,
+                      ProductService productService,
+                      OrderService orderService,
+                      ShipmentService shipmentService,
+                      AfterSaleService afterSaleService) {
+        this.onboardingService = Objects.requireNonNull(onboardingService, "onboardingService");
+        this.portalAuthService = Objects.requireNonNull(portalAuthService, "portalAuthService");
+        this.settlementService = Objects.requireNonNull(settlementService, "settlementService");
+        this.withdrawalService = Objects.requireNonNull(withdrawalService, "withdrawalService");
+        this.categoryCommissionService = Objects.requireNonNull(categoryCommissionService, "categoryCommissionService");
+        this.settlementBatchService = Objects.requireNonNull(settlementBatchService, "settlementBatchService");
+        this.productService = Objects.requireNonNull(productService, "productService");
+        this.orderService = Objects.requireNonNull(orderService, "orderService");
+        this.shipmentService = Objects.requireNonNull(shipmentService, "shipmentService");
+        this.afterSaleService = Objects.requireNonNull(afterSaleService, "afterSaleService");
+    }
+
+    Map<String, Function<RoutingContext, Future<?>>> handlers() {
+        Map<String, Function<RoutingContext, Future<?>>> operations = Map.ofEntries(
+                // Onboarding & Admin merchant management (7)
+                Map.entry("mallB2b2cSubmitOnboardingApplication", this::submitOnboardingApplication),
+                Map.entry("mallAdminListMerchantApplications", this::adminListApplications),
+                Map.entry("mallAdminReviewMerchantApplication", this::adminReviewApplication),
+                Map.entry("mallAdminListMerchants", this::adminListMerchants),
+                Map.entry("mallAdminGetMerchant", this::adminGetMerchant),
+                Map.entry("mallAdminUpdateMerchantStatus", this::adminUpdateMerchantStatus),
+                Map.entry("mallAdminUpdateMerchantCommission", this::adminUpdateMerchantCommission),
+                // Merchant auth & sub-operators (5)
+                Map.entry("mallMerchantLogin", this::merchantLogin),
+                Map.entry("mallMerchantLogout", this::merchantLogout),
+                Map.entry("mallMerchantMe", this::merchantMe),
+                Map.entry("mallMerchantCreateOperator", this::merchantCreateOperator),
+                Map.entry("mallMerchantUpdateOperatorStatus", this::merchantUpdateOperatorStatus),
+                // Merchant portal thin adapters to mall-core (6)
+                Map.entry("mallMerchantListSpus", this::merchantListSpus),
+                Map.entry("mallMerchantCreateSpu", this::merchantCreateSpu),
+                Map.entry("mallMerchantPublishSpu", this::merchantPublishSpu),
+                Map.entry("mallMerchantListOrders", this::merchantListOrders),
+                Map.entry("mallMerchantCreateShipment", this::merchantCreateShipment),
+                Map.entry("mallMerchantReviewAfterSale", this::merchantReviewAfterSale),
+                // Settlements (4)
+                Map.entry("mallAdminGenerateSettlement", this::adminGenerateSettlement),
+                Map.entry("mallAdminListSettlements", this::adminListSettlements),
+                Map.entry("mallMerchantListSettlements", this::merchantListSettlements),
+                Map.entry("mallMerchantConfirmSettlement", this::merchantConfirmSettlement),
+                // Withdrawals & payout (6)
+                Map.entry("mallMerchantApplyWithdrawal", this::merchantApplyWithdrawal),
+                Map.entry("mallMerchantListWithdrawals", this::merchantListWithdrawals),
+                Map.entry("mallMerchantCancelWithdrawal", this::merchantCancelWithdrawal),
+                Map.entry("mallAdminListWithdrawals", this::adminListWithdrawals),
+                Map.entry("mallAdminApproveWithdrawalPayout", this::adminApproveWithdrawalPayout),
+                Map.entry("mallAdminRejectWithdrawal", this::adminRejectWithdrawal),
+                // Phase 2B category commissions & batch settlement jobs (5)
+                Map.entry("mallAdminListMerchantCategoryCommissions", this::adminListCategoryCommissions),
+                Map.entry("mallAdminUpsertMerchantCategoryCommission", this::adminUpsertCategoryCommission),
+                Map.entry("mallAdminDeleteMerchantCategoryCommission", this::adminDeleteCategoryCommission),
+                Map.entry("mallAdminRunSettlementJob", this::adminRunSettlementJob),
+                Map.entry("mallAdminListSettlementJobs", this::adminListSettlementJobs));
+        return operations.entrySet().stream().collect(Collectors.toUnmodifiableMap(
+                Map.Entry::getKey,
+                entry -> ctx -> Future.succeededFuture(ctx)
+                        .compose(req -> entry.getValue().apply(req).map(val -> (Object) val))
+                        .recover(B2b2cHttpHandlers::mapFailure)));
+    }
+
+    // ---- Onboarding & Admin merchant management ----
+
+    private Future<JsonObject> submitOnboardingApplication(RoutingContext ctx) {
+        JsonObject body = body(ctx);
+        Integer requestedBps = body.getValue("requestedCommissionBps") instanceof Number n ? n.intValue() : null;
+        return onboardingService.submitApplication(MallScope.system(MallScope.DEFAULT_TENANT),
+                        new SubmitApplicationCommand(
+                                body.getString("idempotencyKey"),
+                                body.getString("merchantCode"),
+                                body.getString("merchantName"),
+                                body.getString("businessLicenseNo"),
+                                body.getString("contactName"),
+                                body.getString("contactMobile"),
+                                body.getString("settlementBankName"),
+                                body.getString("settlementBankAccountHolder"),
+                                body.getString("settlementBankAccountNo"),
+                                body.getString("ownerUsername"),
+                                body.getString("ownerPassword"),
+                                requestedBps))
+                .map(B2b2cJson::applicationResult);
+    }
+
+    private Future<JsonObject> adminListApplications(RoutingContext ctx) {
+        AuthPrincipal admin = requireAdminPrincipal(ctx);
+        Map<String, Object> params = parameters(ctx);
+        int page = ((Number) params.getOrDefault("page", 1)).intValue();
+        int pageSize = ((Number) params.getOrDefault("pageSize", 20)).intValue();
+        String status = (String) params.get("status");
+        return onboardingService.listApplications(adminScope(admin), status, page, pageSize)
+                .map(B2b2cJson::applicationPage);
+    }
+
+    private Future<JsonObject> adminReviewApplication(RoutingContext ctx) {
+        AuthPrincipal admin = requireAdminPrincipal(ctx);
+        String applicationNo = ctx.pathParam("applicationNo");
+        JsonObject body = body(ctx);
+        Integer overrideBps = body.getValue("overrideCommissionBps") instanceof Number n ? n.intValue() : null;
+        return onboardingService.reviewApplication(adminScope(admin), applicationNo,
+                        body.getString("decision"), overrideBps, body.getString("reviewRemark"))
+                .map(B2b2cJson::application);
+    }
+
+    private Future<JsonObject> adminListMerchants(RoutingContext ctx) {
+        AuthPrincipal admin = requireAdminPrincipal(ctx);
+        Map<String, Object> params = parameters(ctx);
+        int page = ((Number) params.getOrDefault("page", 1)).intValue();
+        int pageSize = ((Number) params.getOrDefault("pageSize", 20)).intValue();
+        String status = (String) params.get("status");
+        return onboardingService.listMerchants(adminScope(admin), status, page, pageSize)
+                .map(B2b2cJson::merchantPage);
+    }
+
+    private Future<JsonObject> adminGetMerchant(RoutingContext ctx) {
+        AuthPrincipal admin = requireAdminPrincipal(ctx);
+        long merchantId = parsePositiveId(ctx.pathParam("merchantId"));
+        return onboardingService.getMerchantDetail(adminScope(admin), merchantId)
+                .map(B2b2cJson::merchant);
+    }
+
+    private Future<JsonObject> adminUpdateMerchantStatus(RoutingContext ctx) {
+        AuthPrincipal admin = requireAdminPrincipal(ctx);
+        long merchantId = parsePositiveId(ctx.pathParam("merchantId"));
+        JsonObject body = body(ctx);
+        return onboardingService.updateMerchantStatus(adminScope(admin), merchantId, body.getString("status"))
+                .map(B2b2cJson::merchant);
+    }
+
+    private Future<JsonObject> adminUpdateMerchantCommission(RoutingContext ctx) {
+        AuthPrincipal admin = requireAdminPrincipal(ctx);
+        long merchantId = parsePositiveId(ctx.pathParam("merchantId"));
+        JsonObject body = body(ctx);
+        int defaultBps = body.getInteger("defaultCommissionBps");
+        long minWithdraw = body.getLong("minWithdrawCents");
+        long version = body.getLong("version");
+        return onboardingService.updateMerchantCommission(
+                        adminScope(admin), merchantId, defaultBps, minWithdraw, version)
+                .map(B2b2cJson::merchant);
+    }
+
+    // ---- Merchant auth & sub-operators ----
+
+    private Future<JsonObject> merchantLogin(RoutingContext ctx) {
+        JsonObject body = body(ctx);
+        return portalAuthService.login(MallScope.DEFAULT_TENANT,
+                        body.getString("username"), body.getString("password"))
+                .map(B2b2cJson::loginResult);
+    }
+
+    private Future<JsonObject> merchantLogout(RoutingContext ctx) {
+        MerchantPrincipal principal = requireMerchantPrincipal(ctx, ALL_ROLES);
+        return portalAuthService.logout(principal.sessionId())
+                .map(ignored -> new JsonObject().put("loggedOut", true));
+    }
+
+    private Future<JsonObject> merchantMe(RoutingContext ctx) {
+        MerchantPrincipal principal = requireMerchantPrincipal(ctx, ALL_ROLES);
+        return portalAuthService.getMe(merchantScope(principal), principal)
+                .map(B2b2cJson::meResult);
+    }
+
+    private Future<JsonObject> merchantCreateOperator(RoutingContext ctx) {
+        MerchantPrincipal principal = requireMerchantPrincipal(ctx, OWNER_ONLY);
+        JsonObject body = body(ctx);
+        return portalAuthService.createOperator(merchantScope(principal), principal,
+                        body.getString("username"),
+                        body.getString("password"),
+                        body.getString("displayName"),
+                        body.getString("mobile"),
+                        body.getString("roleCode"))
+                .map(B2b2cJson::operator);
+    }
+
+    private Future<JsonObject> merchantUpdateOperatorStatus(RoutingContext ctx) {
+        MerchantPrincipal principal = requireMerchantPrincipal(ctx, OWNER_ONLY);
+        long operatorId = parsePositiveId(ctx.pathParam("operatorId"));
+        JsonObject body = body(ctx);
+        return portalAuthService.updateOperatorStatus(merchantScope(principal), principal,
+                        operatorId, body.getString("status"))
+                .map(B2b2cJson::operator);
+    }
+
+    // ---- Merchant portal thin adapters to mall-core ----
+
+    private Future<JsonObject> merchantListSpus(RoutingContext ctx) {
+        MerchantPrincipal principal = requireMerchantPrincipal(ctx, ALL_ROLES);
+        Map<String, Object> params = parameters(ctx);
+        int page = ((Number) params.getOrDefault("page", 1)).intValue();
+        int pageSize = ((Number) params.getOrDefault("pageSize", 20)).intValue();
+        SaleStatus saleStatus = parseEnum((String) params.get("saleStatus"), SaleStatus.class, "saleStatus", null);
+        AuditStatus auditStatus = parseEnum((String) params.get("auditStatus"), AuditStatus.class, "auditStatus", null);
+        Long categoryId = parseOptionalId((String) params.get("categoryId"), "categoryId");
+        String keyword = (String) params.get("keyword");
+        return productService.listAdminSpus(merchantScope(principal),
+                        new ListAdminSpusQuery(principal.merchantId(), saleStatus, auditStatus,
+                                categoryId, keyword, page, pageSize))
+                .map(B2b2cJson::spuPage);
+    }
+
+    private Future<JsonObject> merchantCreateSpu(RoutingContext ctx) {
+        MerchantPrincipal principal = requireMerchantPrincipal(ctx, OPS_ROLES);
+        JsonObject body = body(ctx);
+        long categoryId = parsePositiveIdFromField(body.getString("categoryId"), "categoryId");
+        ItemType itemType = parseEnum(body.getString("itemType"), ItemType.class, "itemType", ItemType.PHYSICAL);
+        Long shippingTemplateId = parseOptionalId(body.getString("shippingTemplateId"), "shippingTemplateId");
+        JsonObject attrsObj = body.getJsonObject("attributes");
+        Map<String, Object> attributes = attrsObj == null ? null : attrsObj.getMap();
+        JsonArray skusArray = body.getJsonArray("skus");
+        List<CreateSkuSpec> skus = new ArrayList<>(skusArray == null ? 0 : skusArray.size());
+        if (skusArray != null) {
+            for (int i = 0; i < skusArray.size(); i++) {
+                JsonObject obj = skusArray.getJsonObject(i);
+                JsonObject specObj = obj.getJsonObject("spec");
+                skus.add(new CreateSkuSpec(
+                        obj.getString("skuCode"),
+                        obj.getString("skuName"),
+                        specObj == null ? Map.of() : specObj.getMap(),
+                        obj.getLong("salePriceCents"),
+                        obj.getLong("marketPriceCents", 0L),
+                        obj.getLong("costPriceCents", 0L),
+                        obj.getInteger("weightGrams", 0),
+                        obj.getString("warehouseCode"),
+                        obj.getLong("initialStock", 0L)));
+            }
+        }
+        // merchantId is strictly forced from verified JWT mid claim, never body!
+        return productService.createSpu(merchantScope(principal), new CreateSpuCommand(
+                        principal.merchantId(),
+                        body.getString("spuCode"),
+                        categoryId,
+                        body.getString("title"),
+                        body.getString("subtitle"),
+                        body.getString("mainImageUrl"),
+                        itemType,
+                        shippingTemplateId,
+                        attributes,
+                        skus))
+                .map(B2b2cJson::adminSpuDetail);
+    }
+
+    private Future<JsonObject> merchantPublishSpu(RoutingContext ctx) {
+        MerchantPrincipal principal = requireMerchantPrincipal(ctx, OPS_ROLES);
+        long spuId = parsePositiveId(ctx.pathParam("id"));
+        return productService.publishSpu(merchantScope(principal), spuId)
+                .map(B2b2cJson::adminSpuDetail);
+    }
+
+    private Future<JsonObject> merchantListOrders(RoutingContext ctx) {
+        MerchantPrincipal principal = requireMerchantPrincipal(ctx, ALL_ROLES);
+        Map<String, Object> params = parameters(ctx);
+        int page = ((Number) params.getOrDefault("page", 1)).intValue();
+        int pageSize = ((Number) params.getOrDefault("pageSize", 20)).intValue();
+        OrderStatus status = parseEnum((String) params.get("status"), OrderStatus.class, "status", null);
+        return orderService.listAdminOrders(merchantScope(principal),
+                        new ListOrdersQuery(status, principal.merchantId(), (String) params.get("orderNo"),
+                                (String) params.get("payOrderNo"), page, pageSize))
+                .map(B2b2cJson::orderPage);
+    }
+
+    private Future<JsonObject> merchantCreateShipment(RoutingContext ctx) {
+        MerchantPrincipal principal = requireMerchantPrincipal(ctx, OPS_ROLES);
+        String orderNo = ctx.pathParam("orderNo");
+        JsonObject body = body(ctx);
+        JsonArray itemsArray = body.getJsonArray("items");
+        List<CreateShipmentItemInput> items = new ArrayList<>(itemsArray == null ? 0 : itemsArray.size());
+        if (itemsArray != null) {
+            for (int i = 0; i < itemsArray.size(); i++) {
+                JsonObject obj = itemsArray.getJsonObject(i);
+                long orderItemId = parsePositiveIdFromField(obj.getString("orderItemId"), "items.orderItemId");
+                int quantity = obj.getInteger("quantity");
+                items.add(new CreateShipmentItemInput(orderItemId, quantity));
+            }
+        }
+        return shipmentService.createShipment(merchantScope(principal), orderNo,
+                        new CreateShipmentCommand(
+                                body.getString("carrierCode"),
+                                body.getString("carrierName"),
+                                body.getString("trackingNo"),
+                                body.getString("remark"),
+                                items))
+                .map(B2b2cJson::shipmentDetail);
+    }
+
+    private Future<JsonObject> merchantReviewAfterSale(RoutingContext ctx) {
+        MerchantPrincipal principal = requireMerchantPrincipal(ctx, OPS_ROLES);
+        String afterSaleNo = ctx.pathParam("afterSaleNo");
+        JsonObject body = body(ctx);
+        AfterSaleDecision decision = requireEnum(body.getString("decision"),
+                AfterSaleDecision.class, "decision");
+        return afterSaleService.merchantReview(merchantScope(principal), afterSaleNo,
+                        new ReviewAfterSaleCommand(decision, body.getString("remark")))
+                .map(B2b2cJson::afterSaleDetail);
+    }
+
+    // ---- Settlements ----
+
+    private Future<JsonObject> adminGenerateSettlement(RoutingContext ctx) {
+        AuthPrincipal admin = requireAdminPrincipal(ctx);
+        JsonObject body = body(ctx);
+        long merchantId = parsePositiveIdFromField(body.getString("merchantId"), "merchantId");
+        Instant periodStart = parseInstant(body.getString("periodStart"), "periodStart");
+        Instant periodEnd = parseInstant(body.getString("periodEnd"), "periodEnd");
+        return settlementService.generateSettlement(adminScope(admin), merchantId, periodStart, periodEnd)
+                .map(B2b2cJson::settlementDetail);
+    }
+
+    private Future<JsonObject> adminListSettlements(RoutingContext ctx) {
+        AuthPrincipal admin = requireAdminPrincipal(ctx);
+        Map<String, Object> params = parameters(ctx);
+        int page = ((Number) params.getOrDefault("page", 1)).intValue();
+        int pageSize = ((Number) params.getOrDefault("pageSize", 20)).intValue();
+        Long merchantId = parseOptionalId((String) params.get("merchantId"), "merchantId");
+        String status = (String) params.get("status");
+        return settlementService.listAdminSettlements(adminScope(admin), merchantId, status, page, pageSize)
+                .map(B2b2cJson::settlementPage);
+    }
+
+    private Future<JsonObject> merchantListSettlements(RoutingContext ctx) {
+        MerchantPrincipal principal = requireMerchantPrincipal(ctx, FINANCE_ROLES);
+        Map<String, Object> params = parameters(ctx);
+        int page = ((Number) params.getOrDefault("page", 1)).intValue();
+        int pageSize = ((Number) params.getOrDefault("pageSize", 20)).intValue();
+        String status = (String) params.get("status");
+        return settlementService.listMerchantSettlements(merchantScope(principal), principal, status, page, pageSize)
+                .map(B2b2cJson::settlementPage);
+    }
+
+    private Future<JsonObject> merchantConfirmSettlement(RoutingContext ctx) {
+        MerchantPrincipal principal = requireMerchantPrincipal(ctx, FINANCE_ROLES);
+        String settlementNo = ctx.pathParam("settlementNo");
+        return settlementService.confirmSettlement(merchantScope(principal), principal, settlementNo)
+                .map(B2b2cJson::settlementDetail);
+    }
+
+    // ---- Withdrawals & payout ----
+
+    private Future<JsonObject> merchantApplyWithdrawal(RoutingContext ctx) {
+        MerchantPrincipal principal = requireMerchantPrincipal(ctx, FINANCE_ROLES);
+        JsonObject body = body(ctx);
+        Long amountCents = body.getValue("amountCents") instanceof Number n ? n.longValue() : null;
+        return withdrawalService.applyWithdrawal(merchantScope(principal), principal,
+                        body.getString("idempotencyKey"),
+                        body.getString("settlementNo"),
+                        amountCents)
+                .map(B2b2cJson::withdrawalDetail);
+    }
+
+    private Future<JsonObject> merchantListWithdrawals(RoutingContext ctx) {
+        MerchantPrincipal principal = requireMerchantPrincipal(ctx, FINANCE_ROLES);
+        Map<String, Object> params = parameters(ctx);
+        int page = ((Number) params.getOrDefault("page", 1)).intValue();
+        int pageSize = ((Number) params.getOrDefault("pageSize", 20)).intValue();
+        String status = (String) params.get("status");
+        return withdrawalService.listMerchantWithdrawals(merchantScope(principal), principal, status, page, pageSize)
+                .map(B2b2cJson::withdrawalPage);
+    }
+
+    private Future<JsonObject> merchantCancelWithdrawal(RoutingContext ctx) {
+        MerchantPrincipal principal = requireMerchantPrincipal(ctx, FINANCE_ROLES);
+        String withdrawalNo = ctx.pathParam("withdrawalNo");
+        JsonObject body = body(ctx);
+        String remark = body == null ? null : body.getString("remark");
+        return withdrawalService.cancelWithdrawal(merchantScope(principal), principal, withdrawalNo, remark)
+                .map(B2b2cJson::withdrawalDetail);
+    }
+
+    private Future<JsonObject> adminListWithdrawals(RoutingContext ctx) {
+        AuthPrincipal admin = requireAdminPrincipal(ctx);
+        Map<String, Object> params = parameters(ctx);
+        int page = ((Number) params.getOrDefault("page", 1)).intValue();
+        int pageSize = ((Number) params.getOrDefault("pageSize", 20)).intValue();
+        Long merchantId = parseOptionalId((String) params.get("merchantId"), "merchantId");
+        String status = (String) params.get("status");
+        return withdrawalService.listAdminWithdrawals(adminScope(admin), merchantId, status, page, pageSize)
+                .map(B2b2cJson::withdrawalPage);
+    }
+
+    private Future<JsonObject> adminApproveWithdrawalPayout(RoutingContext ctx) {
+        AuthPrincipal admin = requireAdminPrincipal(ctx);
+        String withdrawalNo = ctx.pathParam("withdrawalNo");
+        JsonObject body = body(ctx);
+        String remark = body == null ? null : body.getString("remark");
+        return withdrawalService.approveAndPayout(adminScope(admin), withdrawalNo, remark)
+                .map(B2b2cJson::withdrawalDetail);
+    }
+
+    private Future<JsonObject> adminRejectWithdrawal(RoutingContext ctx) {
+        AuthPrincipal admin = requireAdminPrincipal(ctx);
+        String withdrawalNo = ctx.pathParam("withdrawalNo");
+        JsonObject body = body(ctx);
+        String remark = body == null ? null : body.getString("remark");
+        return withdrawalService.rejectOrFailWithdrawal(adminScope(admin), withdrawalNo, remark)
+                .map(B2b2cJson::withdrawalDetail);
+    }
+
+    // ---- Phase 2B Category commissions & settlement batch jobs ----
+
+    private Future<JsonObject> adminListCategoryCommissions(RoutingContext ctx) {
+        AuthPrincipal admin = requireAdminPrincipal(ctx);
+        long merchantId = parsePositiveIdFromField(ctx.pathParam("merchantId"), "merchantId");
+        return categoryCommissionService.listRules(adminScope(admin), merchantId)
+                .map(B2b2cJson::categoryCommissionList);
+    }
+
+    private Future<JsonObject> adminUpsertCategoryCommission(RoutingContext ctx) {
+        AuthPrincipal admin = requireAdminPrincipal(ctx);
+        long merchantId = parsePositiveIdFromField(ctx.pathParam("merchantId"), "merchantId");
+        long categoryId = parsePositiveIdFromField(ctx.pathParam("categoryId"), "categoryId");
+        JsonObject body = body(ctx);
+        Integer commissionBps = body.getInteger("commissionBps");
+        if (commissionBps == null) {
+            throw ApiException.invalid("commissionBps", "commissionBps is required");
+        }
+        return categoryCommissionService.upsertRule(
+                        adminScope(admin),
+                        merchantId,
+                        categoryId,
+                        commissionBps,
+                        body.getString("status"),
+                        body.getString("remark"))
+                .map(B2b2cJson::categoryCommissionRule);
+    }
+
+    private Future<JsonObject> adminDeleteCategoryCommission(RoutingContext ctx) {
+        AuthPrincipal admin = requireAdminPrincipal(ctx);
+        long merchantId = parsePositiveIdFromField(ctx.pathParam("merchantId"), "merchantId");
+        long categoryId = parsePositiveIdFromField(ctx.pathParam("categoryId"), "categoryId");
+        return categoryCommissionService.deleteRule(adminScope(admin), merchantId, categoryId)
+                .map(deleted -> new JsonObject()
+                        .put("deleted", deleted)
+                        .put("merchantId", Long.toUnsignedString(merchantId))
+                        .put("categoryId", Long.toUnsignedString(categoryId)));
+    }
+
+    private Future<JsonObject> adminRunSettlementJob(RoutingContext ctx) {
+        AuthPrincipal admin = requireAdminPrincipal(ctx);
+        JsonObject body = body(ctx);
+        Instant start = body != null && body.getString("periodStart") != null
+                ? parseInstant(body.getString("periodStart"), "periodStart") : null;
+        Instant end = body != null && body.getString("periodEnd") != null
+                ? parseInstant(body.getString("periodEnd"), "periodEnd") : null;
+        if ((start == null) != (end == null)) {
+            throw ApiException.invalid("periodStart", "periodStart and periodEnd must both be provided or both omitted");
+        }
+        return settlementBatchService.runManual(adminScope(admin), start, end)
+                .map(B2b2cJson::settlementJobRun);
+    }
+
+    private Future<JsonObject> adminListSettlementJobs(RoutingContext ctx) {
+        AuthPrincipal admin = requireAdminPrincipal(ctx);
+        Map<String, Object> params = parameters(ctx);
+        int page = ((Number) params.getOrDefault("page", 1)).intValue();
+        int pageSize = ((Number) params.getOrDefault("pageSize", 20)).intValue();
+        return settlementBatchService.listJobRuns(adminScope(admin), page, pageSize)
+                .map(B2b2cJson::settlementJobRunPage);
+    }
+
+    // ---- Auth, Role Gate, Parsing & Error Mapping ----
+
+    private static MerchantPrincipal requireMerchantPrincipal(RoutingContext ctx, Set<MerchantRole> allowedRoles) {
+        AuthPrincipal principal = ctx.get("principal");
+        if (!(principal instanceof MerchantPrincipal merchantPrincipal)) {
+            throw ApiException.unauthorized();
+        }
+        if (!allowedRoles.contains(merchantPrincipal.roleCode())) {
+            throw new B2b2cException(B2b2cErrorCode.MERCHANT_ROLE_FORBIDDEN, "roleCode",
+                    "Role " + merchantPrincipal.roleCode() + " is not permitted for this endpoint");
+        }
+        return merchantPrincipal;
+    }
+
+    private static AuthPrincipal requireAdminPrincipal(RoutingContext ctx) {
+        AuthPrincipal principal = ctx.get("principal");
+        if (principal == null || principal instanceof MerchantPrincipal || !"admin".equals(principal.realm())) {
+            throw ApiException.unauthorized();
+        }
+        return principal;
+    }
+
+    private static MallScope merchantScope(MerchantPrincipal principal) {
+        return MallScope.merchant(principal.tenantId(), principal.merchantId(),
+                MallChannel.MERCHANT_PORTAL, principal.operatorId());
+    }
+
+    private static MallScope adminScope(AuthPrincipal principal) {
+        return MallScope.adminPlatform(MallScope.DEFAULT_TENANT, principal.id());
+    }
+
+    private static JsonObject body(RoutingContext ctx) {
+        return ctx.get("jsonBody");
+    }
+
+    private static Map<String, Object> parameters(RoutingContext ctx) {
+        return ctx.get("parameters");
+    }
+
+    private static long parsePositiveId(String raw) {
+        try {
+            long id = Long.parseLong(raw);
+            if (id <= 0) {
+                throw ApiException.missing();
+            }
+            return id;
+        } catch (NumberFormatException | NullPointerException bad) {
+            throw ApiException.missing();
+        }
+    }
+
+    private static long parsePositiveIdFromField(String raw, String field) {
+        if (raw == null || raw.isBlank()) {
+            throw ApiException.invalid(field, field + " is required");
+        }
+        try {
+            long id = Long.parseLong(raw);
+            if (id <= 0) {
+                throw ApiException.invalid(field, field + " must be positive");
+            }
+            return id;
+        } catch (NumberFormatException bad) {
+            throw ApiException.invalid(field, "Invalid " + field + ": " + raw);
+        }
+    }
+
+    private static Long parseOptionalId(String raw, String field) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        try {
+            long id = Long.parseLong(raw);
+            if (id <= 0) {
+                throw ApiException.invalid(field, field + " must be positive");
+            }
+            return id;
+        } catch (NumberFormatException bad) {
+            throw ApiException.invalid(field, "Invalid " + field + ": " + raw);
+        }
+    }
+
+    private static <E extends Enum<E>> E parseEnum(String raw, Class<E> enumType, String field, E fallback) {
+        if (raw == null || raw.isBlank()) {
+            return fallback;
+        }
+        try {
+            return Enum.valueOf(enumType, raw);
+        } catch (IllegalArgumentException invalid) {
+            throw ApiException.invalid(field, "Unsupported " + field + ": " + raw);
+        }
+    }
+
+    private static <E extends Enum<E>> E requireEnum(String raw, Class<E> enumType, String field) {
+        if (raw == null || raw.isBlank()) {
+            throw ApiException.invalid(field, field + " is required");
+        }
+        return parseEnum(raw, enumType, field, null);
+    }
+
+    private static Instant parseInstant(String raw, String field) {
+        if (raw == null || raw.isBlank()) {
+            throw ApiException.invalid(field, field + " is required");
+        }
+        try {
+            return Instant.parse(raw.strip());
+        } catch (RuntimeException bad) {
+            throw ApiException.invalid(field, "Invalid UTC timestamp for " + field + ": " + raw);
+        }
+    }
+
+    private static <T> Future<T> mapFailure(Throwable failure) {
+        if (failure instanceof ApiException api) {
+            return Future.failedFuture(api);
+        }
+        if (failure instanceof B2b2cException b2b) {
+            ApiException mapped = switch (b2b.code()) {
+                case INVALID_ARGUMENT -> ApiException.invalid(b2b.field(), b2b.getMessage());
+                case MERCHANT_AUTH_FAILED, MERCHANT_TOKEN_INVALID ->
+                        new ApiException(401, "MALL_" + b2b.code().name(), b2b.getMessage());
+                case MERCHANT_FROZEN, MERCHANT_ROLE_FORBIDDEN, MERCHANT_SCOPE_DENIED ->
+                        new ApiException(403, "MALL_" + b2b.code().name(), b2b.getMessage());
+                case MERCHANT_NOT_FOUND, MERCHANT_APPLICATION_NOT_FOUND, MERCHANT_OPERATOR_NOT_FOUND,
+                        SETTLEMENT_NOT_FOUND, WITHDRAWAL_NOT_FOUND, CATEGORY_NOT_FOUND ->
+                        new ApiException(404, "MALL_" + b2b.code().name(), b2b.getMessage());
+                case MERCHANT_CODE_EXISTS, MERCHANT_LICENSE_EXISTS, MERCHANT_USERNAME_EXISTS,
+                        APPLICATION_STATE_CONFLICT, SETTLEMENT_EMPTY_PERIOD, SETTLEMENT_STATE_CONFLICT,
+                        SETTLEMENT_JOB_RUNNING,
+                        WITHDRAWAL_BELOW_MINIMUM, WITHDRAWAL_STATE_CONFLICT, PAYOUT_CHANNEL_FAILED,
+                        OPTIMISTIC_LOCK_CONFLICT, INSUFFICIENT_BALANCE, CONFLICT ->
+                        new ApiException(409, "MALL_" + b2b.code().name(), b2b.getMessage());
+            };
+            return Future.failedFuture(mapped);
+        }
+        if (failure instanceof MallException mall) {
+            ApiException mapped = switch (mall.code()) {
+                case INVALID_ARGUMENT, UNBALANCED_SETTLEMENT, PROMO_ALLOCATION_MISMATCH ->
+                        ApiException.invalid(mall.field(), mall.getMessage());
+                case INVALID_CREDENTIALS, PAYMENT_SIGNATURE_INVALID ->
+                        new ApiException(401, "MALL_" + mall.code().name(), mall.getMessage());
+                case MEMBER_FROZEN, MERCHANT_SCOPE_DENIED, PRODUCT_PUBLISH_REJECTED ->
+                        new ApiException(403, "MALL_" + mall.code().name(), mall.getMessage());
+                case MEMBER_NOT_FOUND, MERCHANT_NOT_FOUND, CATEGORY_NOT_FOUND, SPU_NOT_FOUND,
+                        SKU_NOT_FOUND, RESERVATION_NOT_FOUND, CART_ITEM_NOT_FOUND,
+                        COUPON_TEMPLATE_NOT_FOUND, COUPON_NOT_FOUND, PAY_ORDER_NOT_FOUND,
+                        ORDER_NOT_FOUND, PAYMENT_CHANNEL_NOT_FOUND,
+                        SHIPPING_TEMPLATE_NOT_FOUND, SHIPMENT_NOT_FOUND, AFTER_SALE_NOT_FOUND ->
+                        new ApiException(404, "MALL_" + mall.code().name(), mall.getMessage());
+                case PAYMENT_REFUND_FAILED ->
+                        new ApiException(502, "MALL_" + mall.code().name(), mall.getMessage());
+                default -> new ApiException(409, "MALL_" + mall.code().name(), mall.getMessage());
+            };
+            return Future.failedFuture(mapped);
+        }
+        return Future.failedFuture(failure);
+    }
+}

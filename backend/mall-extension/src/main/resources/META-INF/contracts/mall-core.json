@@ -1435,6 +1435,733 @@
           }
         }
       }
+    },
+    "/api/v1/mall/admin/shipping-templates" : {
+      "post" : {
+        "operationId" : "mallAdminCreateShippingTemplate",
+        "x-extension" : true,
+        "x-permission" : "mall:shipping:write",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "requestBody" : {
+          "required" : true,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MallShippingTemplateCreateRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallShippingTemplateDetailView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      },
+      "get" : {
+        "operationId" : "mallAdminListShippingTemplates",
+        "x-extension" : true,
+        "x-permission" : "mall:shipping:read",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "merchantId",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "$ref" : "#/components/schemas/Id"
+          }
+        }, {
+          "name" : "status",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "$ref" : "#/components/schemas/MallShippingTemplateStatus"
+          }
+        }, {
+          "$ref" : "#/components/parameters/Page"
+        }, {
+          "$ref" : "#/components/parameters/PageSize"
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallShippingTemplateDetailPage"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/admin/shipping-templates/{id}" : {
+      "put" : {
+        "operationId" : "mallAdminUpdateShippingTemplate",
+        "x-extension" : true,
+        "x-permission" : "mall:shipping:write",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/Id"
+          }
+        } ],
+        "requestBody" : {
+          "required" : true,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MallShippingTemplateUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallShippingTemplateDetailView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/admin/orders/{orderNo}/shipments" : {
+      "post" : {
+        "operationId" : "mallAdminCreateShipment",
+        "x-extension" : true,
+        "x-permission" : "mall:shipment:write",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "orderNo",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 64
+          }
+        } ],
+        "requestBody" : {
+          "required" : true,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MallCreateShipmentRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallShipmentDetailView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      },
+      "get" : {
+        "operationId" : "mallAdminListOrderShipments",
+        "x-extension" : true,
+        "x-permission" : "mall:shipment:read",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "orderNo",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 64
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallShipmentDetailList"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/orders/{orderNo}/shipments" : {
+      "get" : {
+        "operationId" : "mallListMyOrderShipments",
+        "x-extension" : true,
+        "security" : [ {
+          "mallBearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "orderNo",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 64
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallShipmentDetailList"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/after-sales" : {
+      "post" : {
+        "operationId" : "mallApplyAfterSale",
+        "x-extension" : true,
+        "security" : [ {
+          "mallBearerAuth" : [ ]
+        } ],
+        "requestBody" : {
+          "required" : true,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MallApplyAfterSaleRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallAfterSaleDetailView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      },
+      "get" : {
+        "operationId" : "mallListMyAfterSales",
+        "x-extension" : true,
+        "security" : [ {
+          "mallBearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "status",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "$ref" : "#/components/schemas/MallAfterSaleStatus"
+          }
+        }, {
+          "name" : "orderNo",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 64
+          }
+        }, {
+          "name" : "afterSaleNo",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 64
+          }
+        }, {
+          "$ref" : "#/components/parameters/Page"
+        }, {
+          "$ref" : "#/components/parameters/PageSize"
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallAfterSalePage"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/after-sales/{afterSaleNo}" : {
+      "get" : {
+        "operationId" : "mallGetMyAfterSale",
+        "x-extension" : true,
+        "security" : [ {
+          "mallBearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "afterSaleNo",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 64
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallAfterSaleDetailView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/after-sales/{afterSaleNo}/cancel" : {
+      "post" : {
+        "operationId" : "mallCancelAfterSale",
+        "x-extension" : true,
+        "security" : [ {
+          "mallBearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "afterSaleNo",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 64
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallAfterSaleDetailView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/after-sales/{afterSaleNo}/return-shipment" : {
+      "post" : {
+        "operationId" : "mallSubmitReturnShipment",
+        "x-extension" : true,
+        "security" : [ {
+          "mallBearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "afterSaleNo",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 64
+          }
+        } ],
+        "requestBody" : {
+          "required" : true,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MallReturnShipmentRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallAfterSaleDetailView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/after-sales/{afterSaleNo}/escalate" : {
+      "post" : {
+        "operationId" : "mallEscalateAfterSale",
+        "x-extension" : true,
+        "security" : [ {
+          "mallBearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "afterSaleNo",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 64
+          }
+        } ],
+        "requestBody" : {
+          "required" : false,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MallEscalateAfterSaleRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallAfterSaleDetailView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/admin/after-sales" : {
+      "get" : {
+        "operationId" : "mallAdminListAfterSales",
+        "x-extension" : true,
+        "x-permission" : "mall:after-sale:read",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "status",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "$ref" : "#/components/schemas/MallAfterSaleStatus"
+          }
+        }, {
+          "name" : "merchantId",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "$ref" : "#/components/schemas/Id"
+          }
+        }, {
+          "name" : "orderNo",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 64
+          }
+        }, {
+          "name" : "afterSaleNo",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 64
+          }
+        }, {
+          "$ref" : "#/components/parameters/Page"
+        }, {
+          "$ref" : "#/components/parameters/PageSize"
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallAfterSalePage"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/admin/after-sales/{afterSaleNo}" : {
+      "get" : {
+        "operationId" : "mallAdminGetAfterSale",
+        "x-extension" : true,
+        "x-permission" : "mall:after-sale:read",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "afterSaleNo",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 64
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallAfterSaleDetailView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/admin/after-sales/{afterSaleNo}/merchant-review" : {
+      "post" : {
+        "operationId" : "mallAdminMerchantReviewAfterSale",
+        "x-extension" : true,
+        "x-permission" : "mall:after-sale:write",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "afterSaleNo",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 64
+          }
+        } ],
+        "requestBody" : {
+          "required" : true,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MallReviewAfterSaleRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallAfterSaleDetailView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/admin/after-sales/{afterSaleNo}/confirm-receipt" : {
+      "post" : {
+        "operationId" : "mallAdminConfirmReturnReceipt",
+        "x-extension" : true,
+        "x-permission" : "mall:after-sale:write",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "afterSaleNo",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 64
+          }
+        } ],
+        "requestBody" : {
+          "required" : false,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MallConfirmReturnReceiptRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallAfterSaleDetailView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/admin/after-sales/{afterSaleNo}/arbitrate" : {
+      "post" : {
+        "operationId" : "mallAdminArbitrateAfterSale",
+        "x-extension" : true,
+        "x-permission" : "mall:after-sale:arbitrate",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "afterSaleNo",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 64
+          }
+        } ],
+        "requestBody" : {
+          "required" : true,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MallArbitrateAfterSaleRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallAfterSaleDetailView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/admin/ops/reconcile-logs" : {
+      "get" : {
+        "operationId" : "mallAdminListOpsReconcileLogs",
+        "x-extension" : true,
+        "x-permission" : "mall:ops:read",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "$ref" : "#/components/parameters/Page"
+        }, {
+          "$ref" : "#/components/parameters/PageSize"
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallOpsReconcileLogPage"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/admin/ops/reconcile-now" : {
+      "post" : {
+        "operationId" : "mallAdminTriggerOpsReconcile",
+        "x-extension" : true,
+        "x-permission" : "mall:ops:write",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallOpsReconcileLogView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
     }
   },
   "components" : {
@@ -1480,7 +2207,7 @@
       },
       "MallInventoryChangeType" : {
         "type" : "string",
-        "enum" : [ "INIT", "ADJUST", "RESERVE", "CONFIRM", "RELEASE" ]
+        "enum" : [ "INIT", "ADJUST", "RESERVE", "CONFIRM", "RELEASE", "REFUND_RESTOCK" ]
       },
       "MallMemberRegisterRequest" : {
         "type" : "object",
@@ -2424,7 +3151,7 @@
       },
       "MallOrderStatus" : {
         "type" : "string",
-        "enum" : [ "PENDING_PAYMENT", "PAID", "SHIPPED", "COMPLETED", "CLOSED" ]
+        "enum" : [ "PENDING_PAYMENT", "PAID", "PARTIALLY_SHIPPED", "SHIPPED", "COMPLETED", "CLOSED" ]
       },
       "MallUpsertCartItemRequest" : {
         "type" : "object",
@@ -2830,6 +3557,10 @@
           "couponNo" : {
             "type" : [ "string", "null" ],
             "maxLength" : 64
+          },
+          "receiverRegionCode" : {
+            "type" : [ "string", "null" ],
+            "maxLength" : 32
           }
         }
       },
@@ -3028,6 +3759,10 @@
             "type" : "integer",
             "minimum" : 1,
             "maximum" : 86400
+          },
+          "receiverRegionCode" : {
+            "type" : [ "string", "null" ],
+            "maxLength" : 32
           }
         }
       },
@@ -3128,7 +3863,7 @@
       "MallOrderView" : {
         "type" : "object",
         "additionalProperties" : false,
-        "required" : [ "id", "tenantId", "orderNo", "payOrderId", "payOrderNo", "memberId", "merchantId", "goodsAmountCents", "shippingAmountCents", "totalDiscountCents", "platformDiscountCents", "merchantDiscountCents", "payableAmountCents", "refundedAmountCents", "status", "receiverName", "receiverMobile", "receiverAddress", "version", "createdAt", "updatedAt" ],
+        "required" : [ "id", "tenantId", "orderNo", "payOrderId", "payOrderNo", "memberId", "merchantId", "goodsAmountCents", "shippingAmountCents", "totalDiscountCents", "platformDiscountCents", "merchantDiscountCents", "payableAmountCents", "refundedAmountCents", "shippingRefundedCents", "settledPlatformPromoCents", "settledCommissionCents", "refundedPlatformPromoCents", "refundedCommissionCents", "status", "receiverName", "receiverMobile", "receiverAddress", "version", "createdAt", "updatedAt" ],
         "properties" : {
           "id" : {
             "$ref" : "#/components/schemas/Id"
@@ -3176,6 +3911,26 @@
             "minimum" : 0
           },
           "refundedAmountCents" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "shippingRefundedCents" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "settledPlatformPromoCents" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "settledCommissionCents" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "refundedPlatformPromoCents" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "refundedCommissionCents" : {
             "type" : "integer",
             "minimum" : 0
           },
@@ -3235,7 +3990,7 @@
       "MallOrderItemView" : {
         "type" : "object",
         "additionalProperties" : false,
-        "required" : [ "id", "orderId", "orderNo", "payOrderNo", "merchantId", "spuId", "skuId", "spuTitle", "skuName", "specSnapshot", "itemType", "warehouseCode", "unitPriceCents", "quantity", "lineSubtotalCents", "totalDiscountCents", "platformDiscountCents", "merchantDiscountCents", "payableAmountCents", "refundedQty", "refundedAmountCents", "createdAt" ],
+        "required" : [ "id", "orderId", "orderNo", "payOrderNo", "merchantId", "spuId", "skuId", "spuTitle", "skuName", "specSnapshot", "itemType", "warehouseCode", "unitPriceCents", "quantity", "lineSubtotalCents", "totalDiscountCents", "platformDiscountCents", "merchantDiscountCents", "payableAmountCents", "shippedQty", "refundedQty", "refundedAmountCents", "refundedPlatformDiscountCents", "refundedMerchantDiscountCents", "createdAt" ],
         "properties" : {
           "id" : {
             "$ref" : "#/components/schemas/Id"
@@ -3307,6 +4062,18 @@
             "minimum" : 0
           },
           "refundedAmountCents" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "shippedQty" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "refundedPlatformDiscountCents" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "refundedMerchantDiscountCents" : {
             "type" : "integer",
             "minimum" : 0
           },
@@ -3476,6 +4243,870 @@
           },
           "idempotentReplay" : {
             "type" : "boolean"
+          }
+        }
+      },
+      "MallShippingChargeType" : {
+        "type" : "string",
+        "enum" : [ "FREE", "FLAT", "BY_QTY", "BY_WEIGHT" ]
+      },
+      "MallShippingTemplateStatus" : {
+        "type" : "string",
+        "enum" : [ "ACTIVE", "DISABLED" ]
+      },
+      "MallShipmentStatus" : {
+        "type" : "string",
+        "enum" : [ "SHIPPED", "DELIVERED" ]
+      },
+      "MallAfterSaleType" : {
+        "type" : "string",
+        "enum" : [ "REFUND_ONLY", "RETURN_REFUND" ]
+      },
+      "MallAfterSaleStatus" : {
+        "type" : "string",
+        "enum" : [ "MERCHANT_REVIEWING", "MERCHANT_REJECTED", "PLATFORM_REVIEWING", "PLATFORM_ARBITRATING", "WAIT_BUYER_RETURN", "BUYER_RETURNED", "REFUNDING", "REFUNDED", "CLOSED_REJECTED", "CANCELLED" ]
+      },
+      "MallAfterSaleDecision" : {
+        "type" : "string",
+        "enum" : [ "APPROVE", "REJECT" ]
+      },
+      "MallAfterSaleActorType" : {
+        "type" : "string",
+        "enum" : [ "BUYER", "MERCHANT", "PLATFORM", "SYSTEM" ]
+      },
+      "MallShippingTemplateRuleInput" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "regionCode", "firstUnit", "firstFeeCents", "extraUnit", "extraFeeCents" ],
+        "properties" : {
+          "regionCode" : {
+            "type" : "string",
+            "minLength" : 1,
+            "maxLength" : 32
+          },
+          "firstUnit" : {
+            "type" : "integer",
+            "minimum" : 1
+          },
+          "firstFeeCents" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "extraUnit" : {
+            "type" : "integer",
+            "minimum" : 1
+          },
+          "extraFeeCents" : {
+            "type" : "integer",
+            "minimum" : 0
+          }
+        }
+      },
+      "MallShippingTemplateCreateRequest" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "templateCode", "name", "chargeType", "rules" ],
+        "properties" : {
+          "merchantId" : {
+            "type" : [ "string", "null" ],
+            "maxLength" : 20,
+            "pattern" : "^[1-9][0-9]{0,19}$"
+          },
+          "templateCode" : {
+            "type" : "string",
+            "minLength" : 1,
+            "maxLength" : 64
+          },
+          "name" : {
+            "type" : "string",
+            "minLength" : 1,
+            "maxLength" : 128
+          },
+          "chargeType" : {
+            "$ref" : "#/components/schemas/MallShippingChargeType"
+          },
+          "freeThresholdCents" : {
+            "type" : "integer",
+            "minimum" : 0,
+            "default" : 0
+          },
+          "rules" : {
+            "type" : "array",
+            "minItems" : 1,
+            "items" : {
+              "$ref" : "#/components/schemas/MallShippingTemplateRuleInput"
+            }
+          }
+        }
+      },
+      "MallShippingTemplateUpdateRequest" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "name", "chargeType", "status", "version", "rules" ],
+        "properties" : {
+          "name" : {
+            "type" : "string",
+            "minLength" : 1,
+            "maxLength" : 128
+          },
+          "chargeType" : {
+            "$ref" : "#/components/schemas/MallShippingChargeType"
+          },
+          "freeThresholdCents" : {
+            "type" : "integer",
+            "minimum" : 0,
+            "default" : 0
+          },
+          "status" : {
+            "$ref" : "#/components/schemas/MallShippingTemplateStatus"
+          },
+          "version" : {
+            "type" : "integer",
+            "minimum" : 1
+          },
+          "rules" : {
+            "type" : "array",
+            "minItems" : 1,
+            "items" : {
+              "$ref" : "#/components/schemas/MallShippingTemplateRuleInput"
+            }
+          }
+        }
+      },
+      "MallShippingTemplateView" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "id", "tenantId", "merchantId", "templateCode", "name", "chargeType", "freeThresholdCents", "status", "version", "createdAt", "updatedAt" ],
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "tenantId" : {
+            "type" : "string"
+          },
+          "merchantId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "templateCode" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "chargeType" : {
+            "$ref" : "#/components/schemas/MallShippingChargeType"
+          },
+          "freeThresholdCents" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "status" : {
+            "$ref" : "#/components/schemas/MallShippingTemplateStatus"
+          },
+          "version" : {
+            "type" : "integer",
+            "minimum" : 1
+          },
+          "createdAt" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          },
+          "updatedAt" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          }
+        }
+      },
+      "MallShippingTemplateRuleView" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "id", "templateId", "regionCode", "firstUnit", "firstFeeCents", "extraUnit", "extraFeeCents" ],
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "templateId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "regionCode" : {
+            "type" : "string"
+          },
+          "firstUnit" : {
+            "type" : "integer",
+            "minimum" : 1
+          },
+          "firstFeeCents" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "extraUnit" : {
+            "type" : "integer",
+            "minimum" : 1
+          },
+          "extraFeeCents" : {
+            "type" : "integer",
+            "minimum" : 0
+          }
+        }
+      },
+      "MallShippingTemplateDetailView" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "template", "rules" ],
+        "properties" : {
+          "template" : {
+            "$ref" : "#/components/schemas/MallShippingTemplateView"
+          },
+          "rules" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/MallShippingTemplateRuleView"
+            }
+          }
+        }
+      },
+      "MallShippingTemplateDetailPage" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "items", "total", "page", "pageSize" ],
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/MallShippingTemplateDetailView"
+            }
+          },
+          "total" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "page" : {
+            "$ref" : "#/components/schemas/PageNumber"
+          },
+          "pageSize" : {
+            "$ref" : "#/components/schemas/PageSize"
+          }
+        }
+      },
+      "MallShipmentItemInput" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "orderItemId", "quantity" ],
+        "properties" : {
+          "orderItemId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "quantity" : {
+            "type" : "integer",
+            "minimum" : 1
+          }
+        }
+      },
+      "MallCreateShipmentRequest" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "carrierCode", "carrierName", "trackingNo", "items" ],
+        "properties" : {
+          "carrierCode" : {
+            "type" : "string",
+            "minLength" : 1,
+            "maxLength" : 32
+          },
+          "carrierName" : {
+            "type" : "string",
+            "minLength" : 1,
+            "maxLength" : 64
+          },
+          "trackingNo" : {
+            "type" : "string",
+            "minLength" : 1,
+            "maxLength" : 64
+          },
+          "remark" : {
+            "type" : [ "string", "null" ],
+            "maxLength" : 255
+          },
+          "items" : {
+            "type" : "array",
+            "minItems" : 1,
+            "items" : {
+              "$ref" : "#/components/schemas/MallShipmentItemInput"
+            }
+          }
+        }
+      },
+      "MallShipmentView" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "id", "tenantId", "shipmentNo", "orderId", "orderNo", "merchantId", "carrierCode", "carrierName", "trackingNo", "status", "shippedAt", "createdAt" ],
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "tenantId" : {
+            "type" : "string"
+          },
+          "shipmentNo" : {
+            "type" : "string"
+          },
+          "orderId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "orderNo" : {
+            "type" : "string"
+          },
+          "merchantId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "carrierCode" : {
+            "type" : "string"
+          },
+          "carrierName" : {
+            "type" : "string"
+          },
+          "trackingNo" : {
+            "type" : "string"
+          },
+          "status" : {
+            "$ref" : "#/components/schemas/MallShipmentStatus"
+          },
+          "remark" : {
+            "type" : [ "string", "null" ]
+          },
+          "shippedBy" : {
+            "type" : [ "string", "null" ],
+            "pattern" : "^[1-9][0-9]{0,19}$"
+          },
+          "shippedAt" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          },
+          "createdAt" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          }
+        }
+      },
+      "MallShipmentItemView" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "id", "shipmentId", "shipmentNo", "orderId", "orderItemId", "skuId", "quantity", "createdAt" ],
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "shipmentId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "shipmentNo" : {
+            "type" : "string"
+          },
+          "orderId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "orderItemId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "skuId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "quantity" : {
+            "type" : "integer",
+            "minimum" : 1
+          },
+          "createdAt" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          }
+        }
+      },
+      "MallShipmentDetailView" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "shipment", "items" ],
+        "properties" : {
+          "shipment" : {
+            "$ref" : "#/components/schemas/MallShipmentView"
+          },
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/MallShipmentItemView"
+            }
+          }
+        }
+      },
+      "MallShipmentDetailList" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "items" ],
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/MallShipmentDetailView"
+            }
+          }
+        }
+      },
+      "MallApplyAfterSaleItemInput" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "orderItemId", "quantity" ],
+        "properties" : {
+          "orderItemId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "quantity" : {
+            "type" : "integer",
+            "minimum" : 1
+          }
+        }
+      },
+      "MallApplyAfterSaleRequest" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "idempotencyKey", "orderNo", "afterSaleType", "reasonCode", "items" ],
+        "properties" : {
+          "idempotencyKey" : {
+            "type" : "string",
+            "minLength" : 1,
+            "maxLength" : 128
+          },
+          "orderNo" : {
+            "type" : "string",
+            "minLength" : 1,
+            "maxLength" : 64
+          },
+          "afterSaleType" : {
+            "$ref" : "#/components/schemas/MallAfterSaleType"
+          },
+          "reasonCode" : {
+            "type" : "string",
+            "minLength" : 1,
+            "maxLength" : 64
+          },
+          "description" : {
+            "type" : [ "string", "null" ],
+            "maxLength" : 500
+          },
+          "refundShippingCents" : {
+            "type" : "integer",
+            "minimum" : 0,
+            "default" : 0
+          },
+          "restockOnRefund" : {
+            "type" : [ "boolean", "null" ]
+          },
+          "items" : {
+            "type" : "array",
+            "minItems" : 1,
+            "items" : {
+              "$ref" : "#/components/schemas/MallApplyAfterSaleItemInput"
+            }
+          }
+        }
+      },
+      "MallReturnShipmentRequest" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "returnCarrierCode", "returnTrackingNo" ],
+        "properties" : {
+          "returnCarrierCode" : {
+            "type" : "string",
+            "minLength" : 1,
+            "maxLength" : 32
+          },
+          "returnTrackingNo" : {
+            "type" : "string",
+            "minLength" : 1,
+            "maxLength" : 64
+          }
+        }
+      },
+      "MallEscalateAfterSaleRequest" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "reason" : {
+            "type" : [ "string", "null" ],
+            "maxLength" : 500
+          }
+        }
+      },
+      "MallReviewAfterSaleRequest" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "decision" ],
+        "properties" : {
+          "decision" : {
+            "$ref" : "#/components/schemas/MallAfterSaleDecision"
+          },
+          "remark" : {
+            "type" : [ "string", "null" ],
+            "maxLength" : 500
+          }
+        }
+      },
+      "MallConfirmReturnReceiptRequest" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "restockOnRefund" : {
+            "type" : [ "boolean", "null" ]
+          },
+          "remark" : {
+            "type" : [ "string", "null" ],
+            "maxLength" : 500
+          }
+        }
+      },
+      "MallArbitrateAfterSaleRequest" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "decision" ],
+        "properties" : {
+          "decision" : {
+            "$ref" : "#/components/schemas/MallAfterSaleDecision"
+          },
+          "remark" : {
+            "type" : [ "string", "null" ],
+            "maxLength" : 500
+          }
+        }
+      },
+      "MallAfterSaleView" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "id", "tenantId", "afterSaleNo", "idempotencyKey", "orderId", "orderNo", "payOrderNo", "memberId", "merchantId", "afterSaleType", "status", "reasonCode", "orderSettledSnapshot", "refundGoodsCents", "refundShippingCents", "refundBuyerCents", "refundPlatformPromoCents", "refundMerchantPromoCents", "refundCommissionCents", "restockOnRefund", "version", "createdAt", "updatedAt" ],
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "tenantId" : {
+            "type" : "string"
+          },
+          "afterSaleNo" : {
+            "type" : "string"
+          },
+          "idempotencyKey" : {
+            "type" : "string"
+          },
+          "refundNo" : {
+            "type" : [ "string", "null" ]
+          },
+          "orderId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "orderNo" : {
+            "type" : "string"
+          },
+          "payOrderNo" : {
+            "type" : "string"
+          },
+          "memberId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "merchantId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "afterSaleType" : {
+            "$ref" : "#/components/schemas/MallAfterSaleType"
+          },
+          "status" : {
+            "$ref" : "#/components/schemas/MallAfterSaleStatus"
+          },
+          "reasonCode" : {
+            "type" : "string"
+          },
+          "description" : {
+            "type" : [ "string", "null" ]
+          },
+          "orderSettledSnapshot" : {
+            "type" : "boolean"
+          },
+          "refundGoodsCents" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "refundShippingCents" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "refundBuyerCents" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "refundPlatformPromoCents" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "refundMerchantPromoCents" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "refundCommissionCents" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "restockOnRefund" : {
+            "type" : "boolean"
+          },
+          "returnCarrierCode" : {
+            "type" : [ "string", "null" ]
+          },
+          "returnTrackingNo" : {
+            "type" : [ "string", "null" ]
+          },
+          "returnShippedAt" : {
+            "type" : [ "string", "null" ],
+            "format" : "date-time",
+            "pattern" : "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
+          },
+          "merchantReviewedBy" : {
+            "type" : [ "string", "null" ],
+            "pattern" : "^[1-9][0-9]{0,19}$"
+          },
+          "merchantReviewedAt" : {
+            "type" : [ "string", "null" ],
+            "format" : "date-time",
+            "pattern" : "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
+          },
+          "merchantReviewRemark" : {
+            "type" : [ "string", "null" ]
+          },
+          "merchantDeadlineAt" : {
+            "type" : [ "string", "null" ],
+            "format" : "date-time",
+            "pattern" : "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
+          },
+          "arbitratedBy" : {
+            "type" : [ "string", "null" ],
+            "pattern" : "^[1-9][0-9]{0,19}$"
+          },
+          "arbitratedAt" : {
+            "type" : [ "string", "null" ],
+            "format" : "date-time",
+            "pattern" : "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
+          },
+          "arbitrationRemark" : {
+            "type" : [ "string", "null" ]
+          },
+          "gatewayRefundNo" : {
+            "type" : [ "string", "null" ]
+          },
+          "refundLedgerTxId" : {
+            "type" : [ "string", "null" ],
+            "pattern" : "^[1-9][0-9]{0,19}$"
+          },
+          "refundedAt" : {
+            "type" : [ "string", "null" ],
+            "format" : "date-time",
+            "pattern" : "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
+          },
+          "version" : {
+            "type" : "integer",
+            "minimum" : 1
+          },
+          "createdAt" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          },
+          "updatedAt" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          }
+        }
+      },
+      "MallAfterSaleItemView" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "id", "afterSaleId", "afterSaleNo", "orderId", "orderItemId", "skuId", "quantity", "refundBuyerCents", "refundPlatformPromoCents", "refundMerchantPromoCents", "createdAt" ],
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "afterSaleId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "afterSaleNo" : {
+            "type" : "string"
+          },
+          "orderId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "orderItemId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "skuId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "quantity" : {
+            "type" : "integer",
+            "minimum" : 1
+          },
+          "refundBuyerCents" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "refundPlatformPromoCents" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "refundMerchantPromoCents" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "createdAt" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          }
+        }
+      },
+      "MallAfterSaleLogView" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "id", "afterSaleId", "afterSaleNo", "toStatus", "action", "actorType", "createdAt" ],
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "afterSaleId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "afterSaleNo" : {
+            "type" : "string"
+          },
+          "fromStatus" : {
+            "type" : [ "string", "null" ]
+          },
+          "toStatus" : {
+            "$ref" : "#/components/schemas/MallAfterSaleStatus"
+          },
+          "action" : {
+            "type" : "string"
+          },
+          "actorType" : {
+            "$ref" : "#/components/schemas/MallAfterSaleActorType"
+          },
+          "actorId" : {
+            "type" : [ "string", "null" ],
+            "pattern" : "^[1-9][0-9]{0,19}$"
+          },
+          "remark" : {
+            "type" : [ "string", "null" ]
+          },
+          "createdAt" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          }
+        }
+      },
+      "MallAfterSaleDetailView" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "afterSale", "items", "logs", "idempotentReplay" ],
+        "properties" : {
+          "afterSale" : {
+            "$ref" : "#/components/schemas/MallAfterSaleView"
+          },
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/MallAfterSaleItemView"
+            }
+          },
+          "logs" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/MallAfterSaleLogView"
+            }
+          },
+          "idempotentReplay" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "MallAfterSalePage" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "items", "total", "page", "pageSize" ],
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/MallAfterSaleView"
+            }
+          },
+          "total" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "page" : {
+            "$ref" : "#/components/schemas/PageNumber"
+          },
+          "pageSize" : {
+            "$ref" : "#/components/schemas/PageSize"
+          }
+        }
+      },
+      "MallOpsReconcileLogView" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "id", "runNo", "triggerType", "ledgerCode", "balanced", "accountCount", "discrepancyCount", "startedAt", "finishedAt", "createdAt" ],
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "runNo" : {
+            "type" : "string",
+            "maxLength" : 64
+          },
+          "triggerType" : {
+            "type" : "string",
+            "enum" : [ "SCHEDULED", "MANUAL" ]
+          },
+          "ledgerCode" : {
+            "type" : "string",
+            "maxLength" : 64
+          },
+          "balanced" : {
+            "type" : "boolean"
+          },
+          "accountCount" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "discrepancyCount" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "detail" : {
+            "type" : [ "object", "null" ],
+            "additionalProperties" : true
+          },
+          "startedAt" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          },
+          "finishedAt" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          },
+          "createdAt" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          }
+        }
+      },
+      "MallOpsReconcileLogPage" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "items", "total", "page", "pageSize" ],
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/MallOpsReconcileLogView"
+            }
+          },
+          "total" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "page" : {
+            "$ref" : "#/components/schemas/PageNumber"
+          },
+          "pageSize" : {
+            "$ref" : "#/components/schemas/PageSize"
           }
         }
       }

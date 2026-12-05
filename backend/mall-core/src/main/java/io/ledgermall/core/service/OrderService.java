@@ -18,6 +18,7 @@ import io.ledgermall.core.spi.GovernancePolicy;
 import io.ledgermall.core.spi.MallLedgerPort;
 import io.ledgermall.core.spi.MallOutboxPort;
 import io.ledgermall.core.spi.MerchantScopePolicy;
+import io.ledgermall.core.spi.OrderLifecycleHook;
 import io.ledgermall.core.spi.OrderSplitStrategy;
 import io.ledgermall.core.spi.PaymentGateway;
 import io.ledgermall.core.spi.PaymentGatewayRegistry;
@@ -45,6 +46,8 @@ public interface OrderService {
 
     Future<OrderDetail> completeOrder(MallScope scope, long memberId, String orderNo);
 
+    Future<Void> autoConfirmOrder(MallScope scope, String orderNo);
+
     Future<PageResult<MallOrder>> listMemberOrders(MallScope scope, long memberId, ListOrdersQuery query);
 
     Future<OrderDetail> getMemberOrder(MallScope scope, long memberId, String orderNo);
@@ -64,9 +67,26 @@ public interface OrderService {
                                MallLedgerPort ledgerPort,
                                MallOutboxPort outboxPort,
                                BizIdGenerator idGenerator) {
+        return create(pool, inventoryService, scopePolicy, governancePolicy,
+                orderSplitStrategy, promoAllocationStrategy, settlementStrategy,
+                paymentGatewayRegistry, ledgerPort, outboxPort, idGenerator, OrderLifecycleHook.NOOP);
+    }
+
+    static OrderService create(Pool pool,
+                               InventoryService inventoryService,
+                               MerchantScopePolicy scopePolicy,
+                               GovernancePolicy governancePolicy,
+                               OrderSplitStrategy orderSplitStrategy,
+                               PromoAllocationStrategy promoAllocationStrategy,
+                               SettlementStrategy settlementStrategy,
+                               PaymentGatewayRegistry paymentGatewayRegistry,
+                               MallLedgerPort ledgerPort,
+                               MallOutboxPort outboxPort,
+                               BizIdGenerator idGenerator,
+                               OrderLifecycleHook lifecycleHook) {
         return new DefaultOrderService(
                 pool, inventoryService, scopePolicy, governancePolicy,
                 orderSplitStrategy, promoAllocationStrategy, settlementStrategy,
-                paymentGatewayRegistry, ledgerPort, outboxPort, idGenerator);
+                paymentGatewayRegistry, ledgerPort, outboxPort, idGenerator, lifecycleHook);
     }
 }

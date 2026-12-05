@@ -4,6 +4,7 @@ import io.adminplatform.bootstrap.PlatformApplication;
 import io.adminplatform.extension.ledger.LedgerAdminExtension;
 import io.adminplatform.runtime.AppConfig;
 import io.ledgermall.b2b2c.MallB2b2cExtension;
+import io.ledgermall.b2b2c.MerchantRealmAuthenticator;
 import io.ledgermall.b2c.MallB2cExtension;
 import io.ledgermall.extension.MallExtension;
 import io.ledgermall.extension.MallRealmAuthenticator;
@@ -62,6 +63,16 @@ final class MallAssemblyExclusionTest {
                     () -> new MallRealmAuthenticator(redis, "test:", BASE_SECRET, BASE_SECRET));
             var ok = new MallRealmAuthenticator(redis, "test:", MALL_SECRET, BASE_SECRET);
             assertEquals("mallBearerAuth", ok.scheme());
+
+            String merchantSecret = "merchant-portal-jwt-secret-32-bytes";
+            assertThrows(IllegalArgumentException.class,
+                    () -> new MerchantRealmAuthenticator(redis, "test:", "short", BASE_SECRET, MALL_SECRET));
+            assertThrows(IllegalArgumentException.class,
+                    () -> new MerchantRealmAuthenticator(redis, "test:", BASE_SECRET, BASE_SECRET, MALL_SECRET));
+            assertThrows(IllegalArgumentException.class,
+                    () -> new MerchantRealmAuthenticator(redis, "test:", MALL_SECRET, BASE_SECRET, MALL_SECRET));
+            var merchantOk = new MerchantRealmAuthenticator(redis, "test:", merchantSecret, BASE_SECRET, MALL_SECRET);
+            assertEquals("merchantBearerAuth", merchantOk.scheme());
         } finally {
             redis.close().toCompletionStage().toCompletableFuture().get(5, TimeUnit.SECONDS);
             vertx.close().toCompletionStage().toCompletableFuture().get(5, TimeUnit.SECONDS);

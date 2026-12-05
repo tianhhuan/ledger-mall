@@ -75,11 +75,18 @@ final class MallRealDbDualPathIntegrationTest {
                                  String mobile, boolean b2b2cMode) throws Exception {
         TestEnvironment.requireServices();
         Path migrationsModuleDir = MallContractTest.repoRoot().resolve("db/migrations/modules/mall-core");
+        Path b2cMigrationsDir = MallContractTest.repoRoot().resolve("db/migrations/modules/mall-b2c");
+        Path b2b2cMigrationsDir = MallContractTest.repoRoot().resolve("db/migrations/modules/mall-b2b2c");
 
         try (var env = new TestEnvironment(artifacts)) {
             env.migrateBase();
             await(new SchemaBaseline(env.setup).verify());
             env.migrateModule("mall-core", migrationsModuleDir);
+            if (b2b2cMode) {
+                env.migrateModule("mall-b2b2c", b2b2cMigrationsDir);
+            } else {
+                env.migrateModule("mall-b2c", b2cMigrationsDir);
+            }
 
             // Verify self-operated default merchant seeded in V001.
             assertEquals("SELF_DEFAULT", env.sqlString("SELECT merchant_code FROM mall_merchant WHERE id = 1"));
@@ -97,11 +104,19 @@ final class MallRealDbDualPathIntegrationTest {
                     .execute());
 
             String mallSecret = "mall-jwt-secret-" + env.suffix + "-" + env.suffix;
-            var cfg = env.config(env.port, false, Map.of(
-                    "MYSQL_POOL_SIZE", "2",
-                    "APP_LEDGER_EXTENSION_ENABLED", "true",
-                    "APP_MODULE_MALL_JWT_SECRET", mallSecret,
-                    "APP_MODULE_MALL_BCRYPT_COST", "4"));
+            var extraSettings = new java.util.LinkedHashMap<String, String>();
+            extraSettings.put("MYSQL_POOL_SIZE", "2");
+            extraSettings.put("APP_LEDGER_EXTENSION_ENABLED", "true");
+            extraSettings.put("APP_MODULE_MALL_JWT_SECRET", mallSecret);
+            extraSettings.put("APP_MODULE_MALL_BCRYPT_COST", "4");
+            if (b2b2cMode) {
+                extraSettings.put("APP_MODULE_MALL_MERCHANT_JWT_SECRET",
+                        "merchant-jwt-secret-" + env.suffix + "-" + env.suffix);
+                extraSettings.put("APP_MODULE_MALL_MERCHANT_CRYPTO_KEY",
+                        java.util.Base64.getEncoder().encodeToString(
+                                "0123456789abcdef0123456789abcdef".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+            }
+            var cfg = env.config(env.port, false, extraSettings);
             assertEquals(2, cfg.database().poolSize());
 
             await(env.start(cfg, extensions));
