@@ -373,7 +373,33 @@ onMounted(() => {
                     </TableRow>
 
                     <TableRow v-if="expandedIds.has(row.settlement.id)">
-                      <TableCell colspan="10" class="bg-muted/30 p-4">
+                      <TableCell colspan="10" class="bg-muted/30 p-4 space-y-3">
+                        <div
+                          data-testid="settlement-debt-snapshot-summary"
+                          class="grid gap-3 rounded-lg border border-border bg-card p-3 text-xs sm:grid-cols-3"
+                        >
+                          <div>
+                            <span class="text-muted-foreground">账期仲裁垫付欠款：</span>
+                            <MoneyText
+                              data-testid="settlement-debt-advance"
+                              :cents="row.settlement.debtAdvanceCents ?? 0"
+                            />
+                          </div>
+                          <div>
+                            <span class="text-muted-foreground">账期订单自动抵扣：</span>
+                            <MoneyText
+                              data-testid="settlement-debt-offset"
+                              :cents="row.settlement.debtOffsetCents ?? 0"
+                            />
+                          </div>
+                          <div>
+                            <span class="text-muted-foreground">期末追偿欠款快照：</span>
+                            <MoneyText
+                              data-testid="settlement-debt-balance-snapshot"
+                              :cents="row.settlement.debtBalanceSnapshotCents ?? 0"
+                            />
+                          </div>
+                        </div>
                         <p class="mb-2 text-xs font-semibold text-foreground">
                           结算明细行（{{ row.items.length }} 笔）
                         </p>

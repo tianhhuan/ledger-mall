@@ -51,6 +51,7 @@ import {
   toast,
 } from '@ledgermall/ui'
 import type {
+  MerchantDebtLogView,
   SettlementDetailView,
   WithdrawalDetailView,
   WithdrawalStatus,
@@ -68,6 +69,11 @@ const page = ref(1)
 const pageSize = 20
 
 const confirmedSettlements = shallowRef<SettlementDetailView[]>([])
+const debtBalanceCents = ref(0)
+const debtLogs = shallowRef<MerchantDebtLogView[]>([])
+const canReadDebt = computed(
+  () => auth.operator?.roleCode === 'OWNER' || auth.operator?.roleCode === 'FINANCE',
+)
 
 const filters = reactive({
   status: '' as '' | WithdrawalStatus,
@@ -104,7 +110,7 @@ async function fetchAll() {
   loading.value = true
   errorMessage.value = ''
   try {
-    const [wdPage, settlePage] = await Promise.all([
+    const [wdPage, settlePage, , debtSummary] = await Promise.all([
       api.listWithdrawals({
         page: page.value,
         pageSize,
@@ -112,12 +118,17 @@ async function fetchAll() {
       }),
       api.listSettlements({ page: 1, pageSize: 50, status: 'CONFIRMED' }),
       auth.refreshMe(),
+      canReadDebt.value ? api.getDebt({ page: 1, pageSize: 10 }) : Promise.resolve(null),
     ])
     list.value = wdPage.items
     total.value = wdPage.total
     confirmedSettlements.value = settlePage.items.filter(
-      (item) => !item.settlement.withdrawalNo,
+      (item) => !item.settlement.withdrawalNo && item.settlement.netSettlementCents > 0,
     )
+    if (debtSummary) {
+      debtBalanceCents.value = debtSummary.debtBalanceCents
+      debtLogs.value = debtSummary.logs.items
+    }
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '加载提现与账本余额失败'
   } finally {
@@ -184,6 +195,10 @@ async function handleApplyWithdrawal() {
     await fetchAll()
   } catch (error) {
     if (error instanceof ApiError) {
+      if (error.errorCode === 'MALL_MERCHANT_DEBT_OUTSTANDING') {
+        applyError.value = `提现已拦截（${error.status} ${error.errorCode}）：当前存在待抵扣仲裁垫付欠款，后续新订单结算将自动抵扣，清零前暂停提现。${error.message}`
+        return
+      }
       if (error.status === 409 || error.errorCode === 'MALL_INSUFFICIENT_BALANCE') {
         applyError.value = `提现失败（${error.status} ${error.errorCode ?? 'CONFLICT'}）：${error.message}`
         return
@@ -266,7 +281,7 @@ onMounted(() => {
           提交提现申请即刻锁定账本 Hold；撤回或平台驳回立即释放；打款失败期间保持 Hold 锁定。
         </CardDescription>
       </CardHeader>
-      <CardContent class="grid gap-4 sm:grid-cols-3">
+      <CardContent :class="canReadDebt ? 'grid gap-4 sm:grid-cols-2 lg:grid-cols-4' : 'grid gap-4 sm:grid-cols-3'">
         <div class="rounded-xl border border-border bg-muted/30 p-4">
           <p class="text-xs text-muted-foreground">可提现余额（Available）</p>
           <p class="mt-1.5 text-2xl font-semibold" data-testid="wd-available-balance">
@@ -285,6 +300,65 @@ onMounted(() => {
             <MoneyText :cents="balance?.totalBalanceCents ?? 0" />
           </p>
         </div>
+        <div
+          v-if="canReadDebt"
+          data-testid="wd-debt-card"
+          class="rounded-xl border p-4"
+          :class="debtBalanceCents > 0 ? 'border-warning/50 bg-warning/10' : 'border-border bg-muted/30'"
+        >
+          <p class="text-xs text-muted-foreground">待抵扣欠款（MERCHANT_CLAWBACK_RECEIVABLE）</p>
+          <p class="mt-1.5 text-2xl font-semibold" data-testid="wd-debt-balance">
+            <MoneyText :cents="debtBalanceCents" :tone="debtBalanceCents > 0 ? 'negative' : 'muted'" />
+          </p>
+        </div>
+      </CardContent>
+    </Card>
+
+    <!-- Prominent Debt Blocking Banner if debtBalanceCents > 0 -->
+    <div
+      v-if="canReadDebt && debtBalanceCents > 0"
+      data-testid="merchant-debt-warning-banner"
+      class="flex items-start gap-2.5 rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-xs text-warning"
+    >
+      <AlertTriangle class="mt-0.5 size-4 shrink-0" />
+      <span class="font-medium">
+        当前存在平台仲裁垫付欠款（<MoneyText :cents="debtBalanceCents" tone="negative" />），后续新订单结算将自动抵扣，清零前暂停提现
+      </span>
+    </div>
+
+    <!-- Recent Merchant Debt / Auto-Offset Logs -->
+    <Card v-if="canReadDebt && debtLogs.length > 0" data-testid="merchant-debt-logs-card">
+      <CardHeader class="pb-3">
+        <CardTitle class="text-sm">近期欠款与自动抵扣流水</CardTitle>
+        <CardDescription>平台仲裁先行垫付、新订单结算自动抵扣及线下现金还款明细</CardDescription>
+      </CardHeader>
+      <CardContent class="p-0">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>变动类型</TableHead>
+              <TableHead>关联单据</TableHead>
+              <TableHead class="text-right">变动金额</TableHead>
+              <TableHead class="text-right">变动后欠款余额</TableHead>
+              <TableHead>备注</TableHead>
+              <TableHead>发生时间</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            <TableRow v-for="log in debtLogs" :key="log.id" :data-testid="`merchant-debt-log-${log.id}`">
+              <TableCell><StatusBadge :status="log.changeType" /></TableCell>
+              <TableCell class="font-mono text-xs">{{ log.refType }} · {{ log.refNo }}</TableCell>
+              <TableCell class="text-right font-semibold">
+                <MoneyText :cents="log.deltaCents" show-plus tone="auto" />
+              </TableCell>
+              <TableCell class="text-right">
+                <MoneyText :cents="log.balanceAfterCents" />
+              </TableCell>
+              <TableCell class="text-xs text-muted-foreground">{{ log.remark || '—' }}</TableCell>
+              <TableCell class="text-xs"><UtcDateTime :value="log.createdAt" /></TableCell>
+            </TableRow>
+          </TableBody>
+        </Table>
       </CardContent>
     </Card>
 

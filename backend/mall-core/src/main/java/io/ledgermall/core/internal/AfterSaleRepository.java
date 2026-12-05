@@ -29,6 +29,7 @@ final class AfterSaleRepository {
             pay_order_no, member_id, merchant_id, after_sale_type, status, reason_code, description,
             order_settled_snapshot, refund_goods_cents, refund_shipping_cents, refund_buyer_cents,
             refund_platform_promo_cents, refund_merchant_promo_cents, refund_commission_cents,
+            payable_deduct_cents, receivable_advance_cents, receivable_advance_flag,
             restock_on_refund, return_carrier_code, return_tracking_no, return_shipped_at,
             merchant_reviewed_by, merchant_reviewed_at, merchant_review_remark, merchant_deadline_at,
             arbitrated_by, arbitrated_at, arbitration_remark, gateway_refund_no,
@@ -246,7 +247,9 @@ final class AfterSaleRepository {
 
     Future<Void> updateArbitration(SqlConnection conn, String tenantId, long afterSaleId,
                                    AfterSaleStatus status, String refundNo,
-                                   Long arbitratedBy, String remark) {
+                                   Long arbitratedBy, String remark,
+                                   long payableDeductCents, long receivableAdvanceCents,
+                                   boolean receivableAdvanceFlag) {
         return query(conn, """
                 UPDATE mall_after_sale
                 SET status = ?,
@@ -254,10 +257,15 @@ final class AfterSaleRepository {
                     arbitrated_by = ?,
                     arbitrated_at = UTC_TIMESTAMP(3),
                     arbitration_remark = ?,
+                    payable_deduct_cents = ?,
+                    receivable_advance_cents = ?,
+                    receivable_advance_flag = ?,
                     version = version + 1,
                     updated_at = UTC_TIMESTAMP(3)
                 WHERE tenant_id = ? AND id = ?
-                """, status.name(), refundNo, arbitratedBy, remark, tenantId, afterSaleId).mapEmpty();
+                """, status.name(), refundNo, arbitratedBy, remark,
+                payableDeductCents, receivableAdvanceCents, receivableAdvanceFlag ? 1 : 0,
+                tenantId, afterSaleId).mapEmpty();
     }
 
     Future<Void> markRefunded(SqlConnection conn, String tenantId, long afterSaleId,
@@ -360,6 +368,9 @@ final class AfterSaleRepository {
                 row.getLong("refund_platform_promo_cents"),
                 row.getLong("refund_merchant_promo_cents"),
                 row.getLong("refund_commission_cents"),
+                row.getLong("payable_deduct_cents"),
+                row.getLong("receivable_advance_cents"),
+                row.getInteger("receivable_advance_flag") != 0,
                 row.getInteger("restock_on_refund") != 0,
                 row.getString("return_carrier_code"),
                 row.getString("return_tracking_no"),

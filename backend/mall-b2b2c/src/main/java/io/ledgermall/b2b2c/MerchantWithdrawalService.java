@@ -133,88 +133,101 @@ public final class MerchantWithdrawalService {
         long merchantId = actor.merchantId();
         String withdrawalNo = idGenerator.nextId("MWD");
 
-        return pool.withTransaction(conn -> {
-            Future<Long> amountFuture;
-            if (settleNo == null) {
-                amountFuture = Future.succeededFuture(requestedAmountCents);
-            } else {
-                amountFuture = first(conn,
-                        "SELECT * FROM mall_merchant_settlement WHERE tenant_id = ? AND settlement_no = ? FOR UPDATE",
-                        tenantId, settleNo).compose(sRow -> {
-                    if (sRow == null || sRow.getLong("merchant_id") != merchantId) {
-                        return Future.failedFuture(new B2b2cException(
-                                B2b2cErrorCode.SETTLEMENT_NOT_FOUND, "settlementNo",
-                                "Settlement not found: " + settleNo));
-                    }
-                    if (!"CONFIRMED".equals(sRow.getString("status"))) {
-                        return Future.failedFuture(new B2b2cException(
-                                B2b2cErrorCode.SETTLEMENT_STATE_CONFLICT, "status",
-                                "Settlement must be CONFIRMED before withdrawal: " + sRow.getString("status")));
-                    }
-                    long net = sRow.getLong("net_settlement_cents");
-                    if (net <= 0L) {
-                        return Future.failedFuture(new B2b2cException(
-                                B2b2cErrorCode.WITHDRAWAL_BELOW_MINIMUM, "settlementNo",
-                                "Settlement net amount must be positive"));
-                    }
-                    return query(conn, """
-                                    UPDATE mall_merchant_settlement
-                                    SET status = 'PAYOUT_PENDING', withdrawal_no = ?, version = version + 1
-                                    WHERE id = ?
-                                    """, withdrawalNo, sRow.getLong("id"))
-                            .map(net);
-                });
-            }
+        return pool.withTransaction(conn ->
+                // Lock order 0: mall_merchant FOR UPDATE (global lock order)
+                first(conn, "SELECT id FROM mall_merchant WHERE id = ? FOR UPDATE", merchantId)
+                        .compose(ignoredLock -> ledgerPort.getAccountBalanceWithConnection(
+                                conn, scope, new AccountSpec("MERCHANT_CLAWBACK_RECEIVABLE", merchantId, DEFAULT_CURRENCY)))
+                        .compose(debtBal -> {
+                            long outstandingDebt = Math.max(0L, debtBal.totalBalanceCents());
+                            if (outstandingDebt > 0L) {
+                                return Future.failedFuture(new B2b2cException(
+                                        B2b2cErrorCode.MERCHANT_DEBT_OUTSTANDING, "merchantId",
+                                        "Merchant " + merchantId + " has outstanding clawback debt of "
+                                                + outstandingDebt + " cents; withdrawals are blocked until debt is cleared"));
+                            }
+                            Future<Long> amountFuture;
+                            if (settleNo == null) {
+                                amountFuture = Future.succeededFuture(requestedAmountCents);
+                            } else {
+                                amountFuture = first(conn,
+                                        "SELECT * FROM mall_merchant_settlement WHERE tenant_id = ? AND settlement_no = ? FOR UPDATE",
+                                        tenantId, settleNo).compose(sRow -> {
+                                    if (sRow == null || sRow.getLong("merchant_id") != merchantId) {
+                                        return Future.failedFuture(new B2b2cException(
+                                                B2b2cErrorCode.SETTLEMENT_NOT_FOUND, "settlementNo",
+                                                "Settlement not found: " + settleNo));
+                                    }
+                                    if (!"CONFIRMED".equals(sRow.getString("status"))) {
+                                        return Future.failedFuture(new B2b2cException(
+                                                B2b2cErrorCode.SETTLEMENT_STATE_CONFLICT, "status",
+                                                "Settlement must be CONFIRMED before withdrawal: " + sRow.getString("status")));
+                                    }
+                                    long net = sRow.getLong("net_settlement_cents");
+                                    if (net <= 0L) {
+                                        return Future.failedFuture(new B2b2cException(
+                                                B2b2cErrorCode.WITHDRAWAL_BELOW_MINIMUM, "settlementNo",
+                                                "Settlement net amount must be positive"));
+                                    }
+                                    return query(conn, """
+                                                    UPDATE mall_merchant_settlement
+                                                    SET status = 'PAYOUT_PENDING', withdrawal_no = ?, version = version + 1
+                                                    WHERE id = ?
+                                                    """, withdrawalNo, sRow.getLong("id"))
+                                            .map(net);
+                                });
+                            }
 
-            return amountFuture.compose(amountCents -> query(conn, """
-                            INSERT INTO mall_merchant_withdrawal (
-                                tenant_id, withdrawal_no, idempotency_key, merchant_id, settlement_no,
-                                amount_cents, currency, bank_name, bank_account_holder,
-                                bank_account_masked, bank_account_cipher, status, applied_by
-                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING_APPROVAL', ?)
-                            """,
-                            tenantId, withdrawalNo, idemKey, merchantId, settleNo,
-                            amountCents, DEFAULT_CURRENCY, bankName, bankHolder,
-                            bankMasked, bankCipher, actor.operatorId())
-                    .recover(cause -> {
-                        if (duplicateConstraint(cause, "uk_mall_m_wd_idem")) {
-                            return Future.failedFuture(new DuplicateWithdrawalIdemSignal());
-                        }
-                        return Future.failedFuture(cause);
-                    })
-                    .compose(res -> {
-                        long wdId = insertedId(res);
-                        Instant expiresAt = Instant.now().plus(HOLD_TTL_DAYS, ChronoUnit.DAYS);
-                        var holdReq = new LedgerHoldRequest(
-                                "MALL:WD_HOLD:" + withdrawalNo,
-                                new AccountSpec("MERCHANT_SETTLEMENT_PAYABLE", merchantId, DEFAULT_CURRENCY),
-                                amountCents,
-                                expiresAt,
-                                "MERCHANT_WITHDRAWAL",
-                                withdrawalNo,
-                                "Merchant withdrawal hold " + withdrawalNo);
-                        return ledgerPort.holdWithConnection(conn, scope, holdReq, resolvedAccounts)
-                                .recover(MerchantWithdrawalService::mapLedgerHoldFailure)
-                                .compose(holdId -> query(conn,
-                                                "UPDATE mall_merchant_withdrawal SET ledger_hold_id = ? WHERE id = ?",
-                                                holdId, wdId))
-                                .compose(ignored -> insertLog(conn, tenantId, wdId, withdrawalNo,
-                                        null, "PENDING_APPROVAL", "APPLY",
-                                        "MERCHANT_OPERATOR", actor.operatorId(),
-                                        settleNo == null ? "Free withdrawal" : "Settlement " + settleNo))
-                                .compose(ignored -> {
-                                    String payload = new JsonObject()
-                                            .put("tenantId", tenantId)
-                                            .put("withdrawalNo", withdrawalNo)
-                                            .put("merchantId", merchantId)
-                                            .put("amountCents", amountCents)
-                                            .encode();
-                                    return outboxPort.publish(conn, TOPIC_WITHDRAWAL_APPLIED,
-                                            "WITHDRAWAL_APPLIED:" + withdrawalNo, payload, Instant.now());
-                                })
-                                .compose(ignored -> loadDetailById(conn, tenantId, wdId, false));
-                    }));
-        }).recover(cause -> {
+                            return amountFuture.compose(amountCents -> query(conn, """
+                                            INSERT INTO mall_merchant_withdrawal (
+                                                tenant_id, withdrawal_no, idempotency_key, merchant_id, settlement_no,
+                                                amount_cents, currency, bank_name, bank_account_holder,
+                                                bank_account_masked, bank_account_cipher, status, applied_by
+                                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING_APPROVAL', ?)
+                                            """,
+                                            tenantId, withdrawalNo, idemKey, merchantId, settleNo,
+                                            amountCents, DEFAULT_CURRENCY, bankName, bankHolder,
+                                            bankMasked, bankCipher, actor.operatorId())
+                                    .recover(cause -> {
+                                        if (duplicateConstraint(cause, "uk_mall_m_wd_idem")) {
+                                            return Future.failedFuture(new DuplicateWithdrawalIdemSignal());
+                                        }
+                                        return Future.failedFuture(cause);
+                                    })
+                                    .compose(res -> {
+                                        long wdId = insertedId(res);
+                                        Instant expiresAt = Instant.now().plus(HOLD_TTL_DAYS, ChronoUnit.DAYS);
+                                        var holdReq = new LedgerHoldRequest(
+                                                "MALL:WD_HOLD:" + withdrawalNo,
+                                                new AccountSpec("MERCHANT_SETTLEMENT_PAYABLE", merchantId, DEFAULT_CURRENCY),
+                                                amountCents,
+                                                expiresAt,
+                                                "MERCHANT_WITHDRAWAL",
+                                                withdrawalNo,
+                                                "Merchant withdrawal hold " + withdrawalNo);
+                                        return ledgerPort.holdWithConnection(conn, scope, holdReq, resolvedAccounts)
+                                                .recover(MerchantWithdrawalService::mapLedgerHoldFailure)
+                                                .compose(holdId -> query(conn,
+                                                                "UPDATE mall_merchant_withdrawal SET ledger_hold_id = ? WHERE id = ?",
+                                                                holdId, wdId))
+                                                .compose(ignored -> insertLog(conn, tenantId, wdId, withdrawalNo,
+                                                        null, "PENDING_APPROVAL", "APPLY",
+                                                        "MERCHANT_OPERATOR", actor.operatorId(),
+                                                        settleNo == null ? "Free withdrawal" : "Settlement " + settleNo))
+                                                .compose(ignored -> {
+                                                    String payload = new JsonObject()
+                                                            .put("tenantId", tenantId)
+                                                            .put("withdrawalNo", withdrawalNo)
+                                                            .put("merchantId", merchantId)
+                                                            .put("amountCents", amountCents)
+                                                            .encode();
+                                                    return outboxPort.publish(conn, TOPIC_WITHDRAWAL_APPLIED,
+                                                            "WITHDRAWAL_APPLIED:" + withdrawalNo, payload, Instant.now());
+                                                })
+                                                .compose(ignored -> loadDetailById(conn, tenantId, wdId, false));
+                                    }));
+                        }))
+                .recover(cause -> {
             if (cause instanceof DuplicateWithdrawalIdemSignal) {
                 return findDetailByIdemKey(pool, tenantId, merchantId, idemKey).compose(replayed -> {
                     if (replayed == null) {
@@ -552,6 +565,7 @@ public final class MerchantWithdrawalService {
                                                                             String currency) {
         return ledgerPort.ensureAccounts(scope, List.of(
                 new AccountSpec("MERCHANT_SETTLEMENT_PAYABLE", merchantId, currency),
+                new AccountSpec("MERCHANT_CLAWBACK_RECEIVABLE", merchantId, currency),
                 new AccountSpec("PLATFORM_PAYOUT_CLEARING", 1L, currency)));
     }
 

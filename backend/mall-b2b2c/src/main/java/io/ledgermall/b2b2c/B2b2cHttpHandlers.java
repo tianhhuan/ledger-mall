@@ -54,6 +54,7 @@ final class B2b2cHttpHandlers {
     private final MerchantWithdrawalService withdrawalService;
     private final MerchantCategoryCommissionService categoryCommissionService;
     private final B2b2cSettlementBatchService settlementBatchService;
+    private final B2b2cMerchantDebtService merchantDebtService;
     private final ProductService productService;
     private final OrderService orderService;
     private final ShipmentService shipmentService;
@@ -65,6 +66,7 @@ final class B2b2cHttpHandlers {
                       MerchantWithdrawalService withdrawalService,
                       MerchantCategoryCommissionService categoryCommissionService,
                       B2b2cSettlementBatchService settlementBatchService,
+                      B2b2cMerchantDebtService merchantDebtService,
                       ProductService productService,
                       OrderService orderService,
                       ShipmentService shipmentService,
@@ -75,6 +77,7 @@ final class B2b2cHttpHandlers {
         this.withdrawalService = Objects.requireNonNull(withdrawalService, "withdrawalService");
         this.categoryCommissionService = Objects.requireNonNull(categoryCommissionService, "categoryCommissionService");
         this.settlementBatchService = Objects.requireNonNull(settlementBatchService, "settlementBatchService");
+        this.merchantDebtService = Objects.requireNonNull(merchantDebtService, "merchantDebtService");
         this.productService = Objects.requireNonNull(productService, "productService");
         this.orderService = Objects.requireNonNull(orderService, "orderService");
         this.shipmentService = Objects.requireNonNull(shipmentService, "shipmentService");
@@ -124,7 +127,11 @@ final class B2b2cHttpHandlers {
                 Map.entry("mallAdminUpsertMerchantCategoryCommission", this::adminUpsertCategoryCommission),
                 Map.entry("mallAdminDeleteMerchantCategoryCommission", this::adminDeleteCategoryCommission),
                 Map.entry("mallAdminRunSettlementJob", this::adminRunSettlementJob),
-                Map.entry("mallAdminListSettlementJobs", this::adminListSettlementJobs));
+                Map.entry("mallAdminListSettlementJobs", this::adminListSettlementJobs),
+                // Merchant debt & offline repay (3)
+                Map.entry("mallAdminGetMerchantDebt", this::adminGetMerchantDebt),
+                Map.entry("mallAdminRepayMerchantDebt", this::adminRepayMerchantDebt),
+                Map.entry("mallMerchantGetDebt", this::merchantGetDebt));
         return operations.entrySet().stream().collect(Collectors.toUnmodifiableMap(
                 Map.Entry::getKey,
                 entry -> ctx -> Future.succeededFuture(ctx)
@@ -556,6 +563,42 @@ final class B2b2cHttpHandlers {
                 .map(B2b2cJson::settlementJobRunPage);
     }
 
+    // ---- Merchant debt & offline repay ----
+
+    private Future<JsonObject> adminGetMerchantDebt(RoutingContext ctx) {
+        AuthPrincipal admin = requireAdminPrincipal(ctx);
+        long merchantId = parsePositiveId(ctx.pathParam("merchantId"));
+        Map<String, Object> params = parameters(ctx);
+        int page = ((Number) params.getOrDefault("page", 1)).intValue();
+        int pageSize = ((Number) params.getOrDefault("pageSize", 20)).intValue();
+        return merchantDebtService.getMerchantDebtSummaryAndLogs(adminScope(admin), merchantId, page, pageSize)
+                .map(B2b2cJson::merchantDebtSummary);
+    }
+
+    private Future<JsonObject> adminRepayMerchantDebt(RoutingContext ctx) {
+        AuthPrincipal admin = requireAdminPrincipal(ctx);
+        long merchantId = parsePositiveId(ctx.pathParam("merchantId"));
+        JsonObject body = body(ctx);
+        long amountCents = body.getValue("amountCents") instanceof Number n ? n.longValue() : -1L;
+        return merchantDebtService.repayDebtOffline(
+                        adminScope(admin),
+                        merchantId,
+                        body.getString("idempotencyKey"),
+                        amountCents,
+                        body.getString("remark"))
+                .map(B2b2cJson::repayDebtResult);
+    }
+
+    private Future<JsonObject> merchantGetDebt(RoutingContext ctx) {
+        MerchantPrincipal principal = requireMerchantPrincipal(ctx, FINANCE_ROLES);
+        Map<String, Object> params = parameters(ctx);
+        int page = ((Number) params.getOrDefault("page", 1)).intValue();
+        int pageSize = ((Number) params.getOrDefault("pageSize", 20)).intValue();
+        return merchantDebtService.getMerchantDebtSummaryAndLogs(
+                        merchantScope(principal), principal.merchantId(), page, pageSize)
+                .map(B2b2cJson::merchantDebtSummary);
+    }
+
     // ---- Auth, Role Gate, Parsing & Error Mapping ----
 
     private static MerchantPrincipal requireMerchantPrincipal(RoutingContext ctx, Set<MerchantRole> allowedRoles) {
@@ -684,7 +727,8 @@ final class B2b2cHttpHandlers {
                         APPLICATION_STATE_CONFLICT, SETTLEMENT_EMPTY_PERIOD, SETTLEMENT_STATE_CONFLICT,
                         SETTLEMENT_JOB_RUNNING,
                         WITHDRAWAL_BELOW_MINIMUM, WITHDRAWAL_STATE_CONFLICT, PAYOUT_CHANNEL_FAILED,
-                        OPTIMISTIC_LOCK_CONFLICT, INSUFFICIENT_BALANCE, CONFLICT ->
+                        OPTIMISTIC_LOCK_CONFLICT, INSUFFICIENT_BALANCE,
+                        MERCHANT_DEBT_OUTSTANDING, MERCHANT_DEBT_REPAY_EXCEEDS_BALANCE, CONFLICT ->
                         new ApiException(409, "MALL_" + b2b.code().name(), b2b.getMessage());
             };
             return Future.failedFuture(mapped);

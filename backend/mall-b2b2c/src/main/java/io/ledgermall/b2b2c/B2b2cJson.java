@@ -1,5 +1,8 @@
 package io.ledgermall.b2b2c;
 
+import io.ledgermall.b2b2c.B2b2cMerchantDebtService.MerchantDebtLog;
+import io.ledgermall.b2b2c.B2b2cMerchantDebtService.MerchantDebtSummary;
+import io.ledgermall.b2b2c.B2b2cMerchantDebtService.RepayDebtResult;
 import io.ledgermall.b2b2c.MerchantApplication.ApplicationResult;
 import io.ledgermall.b2b2c.MerchantPortalAuthService.LoginResult;
 import io.ledgermall.b2b2c.MerchantPortalAuthService.MeResult;
@@ -192,8 +195,11 @@ final class B2b2cJson {
                 .put("grossOrderAmountCents", s.grossOrderAmountCents())
                 .put("commissionCents", s.commissionCents())
                 .put("refundClawbackCents", s.refundClawbackCents())
+                .put("debtAdvanceCents", s.debtAdvanceCents())
+                .put("debtOffsetCents", s.debtOffsetCents())
                 .put("netSettlementCents", s.netSettlementCents())
                 .put("ledgerBalanceSnapshotCents", s.ledgerBalanceSnapshotCents())
+                .put("debtBalanceSnapshotCents", s.debtBalanceSnapshotCents())
                 .put("status", s.status())
                 .put("version", s.version())
                 .put("createdAt", utc(s.createdAt()))
@@ -492,6 +498,9 @@ final class B2b2cJson {
                 .put("refundPlatformPromoCents", as.refundPlatformPromoCents())
                 .put("refundMerchantPromoCents", as.refundMerchantPromoCents())
                 .put("refundCommissionCents", as.refundCommissionCents())
+                .put("payableDeductCents", as.payableDeductCents())
+                .put("receivableAdvanceCents", as.receivableAdvanceCents())
+                .put("receivableAdvanceFlag", as.receivableAdvanceFlag())
                 .put("restockOnRefund", as.restockOnRefund())
                 .put("version", as.version())
                 .put("createdAt", utc(as.createdAt()))
@@ -605,6 +614,44 @@ final class B2b2cJson {
 
     static JsonObject settlementJobRunPage(PageResult<B2b2cSettlementBatchService.SettlementJobRun> page) {
         return page(page, B2b2cJson::settlementJobRun);
+    }
+
+    static JsonObject debtLog(MerchantDebtLog log) {
+        var json = new JsonObject()
+                .put("id", Long.toUnsignedString(log.id()))
+                .put("tenantId", log.tenantId())
+                .put("merchantId", Long.toUnsignedString(log.merchantId()))
+                .put("changeType", log.changeType())
+                .put("deltaCents", log.deltaCents())
+                .put("balanceAfterCents", log.balanceAfterCents())
+                .put("refType", log.refType())
+                .put("refNo", log.refNo())
+                .put("idempotencyKey", log.idempotencyKey())
+                .put("createdAt", utc(log.createdAt()));
+        if (log.operatorId() != null) {
+            json.put("operatorId", Long.toUnsignedString(log.operatorId()));
+        }
+        if (log.remark() != null) {
+            json.put("remark", log.remark());
+        }
+        return json;
+    }
+
+    static JsonObject merchantDebtSummary(MerchantDebtSummary summary) {
+        return new JsonObject()
+                .put("merchantId", Long.toUnsignedString(summary.merchantId()))
+                .put("debtBalanceCents", summary.debtBalanceCents())
+                .put("payableAvailableCents", summary.payableAvailableCents())
+                .put("logs", page(summary.logs(), B2b2cJson::debtLog));
+    }
+
+    static JsonObject repayDebtResult(RepayDebtResult result) {
+        return new JsonObject()
+                .put("merchantId", Long.toUnsignedString(result.merchantId()))
+                .put("debtBalanceCents", result.debtBalanceCents())
+                .put("payableAvailableCents", result.payableAvailableCents())
+                .put("log", debtLog(result.log()))
+                .put("idempotentReplay", result.idempotentReplay());
     }
 
     private static <T> JsonObject page(PageResult<T> page, Function<T, JsonObject> mapper) {

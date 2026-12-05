@@ -11,6 +11,7 @@ import io.ledgermall.core.service.ShipmentService;
 import io.ledgermall.core.spi.GovernancePolicy;
 import io.ledgermall.core.spi.MallLedgerPort;
 import io.ledgermall.core.spi.MallOutboxPort;
+import io.ledgermall.core.spi.MerchantDebtHook;
 import io.ledgermall.core.spi.MerchantScopePolicy;
 import io.ledgermall.core.spi.OrderSplitStrategy;
 import io.ledgermall.core.spi.PasswordHasher;
@@ -69,14 +70,18 @@ public final class MallB2b2cExtension implements AdminExtension {
     @Override
     public void registerServices(ExtensionContext context) {
         Pool pool = context.requireService(Pool.class);
+        BizIdGenerator idGenerator = context.getService(BizIdGenerator.class).orElseGet(BizIdGenerator::new);
         int commissionBps = context.setting(DEFAULT_COMMISSION_BPS_KEY)
                 .map(Integer::parseInt)
                 .orElse(B2b2cSettlementStrategy.DEFAULT_COMMISSION_BPS);
+        var debtService = new B2b2cMerchantDebtService(pool, idGenerator);
         context.registerExclusiveService(MerchantScopePolicy.class, new B2b2cMerchantScopePolicy());
         context.registerExclusiveService(OrderSplitStrategy.class, new B2b2cOrderSplitStrategy());
         context.registerExclusiveService(PromoAllocationStrategy.class, new B2b2cPromoAllocationStrategy());
         context.registerExclusiveService(SettlementStrategy.class, new B2b2cSettlementStrategy(pool, commissionBps));
         context.registerExclusiveService(GovernancePolicy.class, new B2b2cGovernancePolicy(pool));
+        context.registerExclusiveService(MerchantDebtHook.class, debtService);
+        context.registerService(B2b2cMerchantDebtService.class, debtService);
     }
 
     @Override
@@ -139,6 +144,9 @@ public final class MallB2b2cExtension implements AdminExtension {
         var categoryCommissionService = new MerchantCategoryCommissionService(pool);
         context.registerService(MerchantCategoryCommissionService.class, categoryCommissionService);
 
+        B2b2cMerchantDebtService debtService = context.requireService(B2b2cMerchantDebtService.class);
+        debtService.bindLedgerPort(ledgerPort);
+
         boolean autoSettleEnabled = parseBooleanSetting(context, AUTO_SETTLE_ENABLED_KEY, false);
         long autoSettleIntervalSeconds = parsePositiveLongSetting(
                 context, AUTO_SETTLE_INTERVAL_SECONDS_KEY, 86_400L);
@@ -152,7 +160,7 @@ public final class MallB2b2cExtension implements AdminExtension {
 
         this.httpHandlers = new B2b2cHttpHandlers(
                 onboardingService, portalAuthService, settlementService, withdrawalService,
-                categoryCommissionService, settlementBatchService,
+                categoryCommissionService, settlementBatchService, debtService,
                 productService, orderService, shipmentService, afterSaleService);
         LOG.info("MallB2b2cExtension initialized with {} contract handlers", httpHandlers.handlers().size());
     }

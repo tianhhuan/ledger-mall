@@ -29,6 +29,11 @@ export type WithdrawalStatus = B2b2cSchemas['MallB2b2cWithdrawalStatus']
 export type WithdrawalDetailView = B2b2cSchemas['MallB2b2cWithdrawalDetailView']
 export type WithdrawalPage = B2b2cSchemas['MallB2b2cWithdrawalPage']
 export type RemarkRequest = B2b2cSchemas['MallB2b2cRemarkRequest']
+export type DebtChangeType = B2b2cSchemas['MallB2b2cDebtChangeType']
+export type MerchantDebtLogView = B2b2cSchemas['MallB2b2cMerchantDebtLogView']
+export type MerchantDebtSummaryView = B2b2cSchemas['MallB2b2cMerchantDebtSummaryView']
+export type RepayDebtRequest = B2b2cSchemas['MallB2b2cRepayDebtRequest']
+export type RepayDebtResponse = B2b2cSchemas['MallB2b2cRepayDebtResponse']
 
 export function createB2b2cAdminApi(options?: CreateAdminApiOptions) {
   const resolved = options ?? getAdminApi().clientOptions
@@ -189,6 +194,27 @@ export function createB2b2cAdminApi(options?: CreateAdminApiOptions) {
       return unwrapData(
         await client.POST('/api/v1/mall/admin/withdrawals/{withdrawalNo}/reject', {
           params: { path: { withdrawalNo } },
+          body,
+        }),
+      )
+    },
+    async getMerchantDebt(
+      merchantId: string,
+      query?: { page?: number; pageSize?: number },
+    ): Promise<MerchantDebtSummaryView> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/admin/merchants/{merchantId}/debt', {
+          params: { path: { merchantId }, query },
+        }),
+      )
+    },
+    async repayMerchantDebt(
+      merchantId: string,
+      body: RepayDebtRequest,
+    ): Promise<RepayDebtResponse> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/admin/merchants/{merchantId}/debt/repay', {
+          params: { path: { merchantId } },
           body,
         }),
       )

@@ -3654,6 +3654,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mall/admin/merchants/{merchantId}/debt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 平台查询商户待抵扣追偿欠款余额与流水明细 */
+        get: operations["mallAdminGetMerchantDebt"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/merchants/{merchantId}/debt/repay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 平台财务录入商户线下现金还款并冲减追偿欠款 */
+        post: operations["mallAdminRepayMerchantDebt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/merchant/debt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 商户端查询本店待抵扣欠款余额与流水明细（OWNER/FINANCE） */
+        get: operations["mallMerchantGetDebt"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -6493,6 +6544,9 @@ export interface components {
             refundPlatformPromoCents: number;
             refundMerchantPromoCents: number;
             refundCommissionCents: number;
+            payableDeductCents?: number;
+            receivableAdvanceCents?: number;
+            receivableAdvanceFlag?: boolean;
             restockOnRefund: boolean;
             returnCarrierCode?: string | null;
             returnTrackingNo?: string | null;
@@ -6743,8 +6797,11 @@ export interface components {
             grossOrderAmountCents: number;
             commissionCents: number;
             refundClawbackCents: number;
+            debtAdvanceCents?: number;
+            debtOffsetCents?: number;
             netSettlementCents: number;
             ledgerBalanceSnapshotCents: number;
+            debtBalanceSnapshotCents?: number;
             status: components["schemas"]["MallB2b2cSettlementStatus"];
             withdrawalNo?: string | null;
             confirmedBy?: string | null;
@@ -6896,6 +6953,46 @@ export interface components {
             total: number;
             page: components["schemas"]["PageNumber"];
             pageSize: components["schemas"]["PageSize"];
+        };
+        /** @enum {string} */
+        MallB2b2cDebtChangeType: "ARBITRATION_ADVANCE" | "SETTLEMENT_AUTO_OFFSET" | "OFFLINE_REPAY";
+        MallB2b2cMerchantDebtLogView: {
+            id: components["schemas"]["Id"];
+            tenantId: string;
+            merchantId: components["schemas"]["Id"];
+            changeType: components["schemas"]["MallB2b2cDebtChangeType"];
+            deltaCents: number;
+            balanceAfterCents: number;
+            refType: string;
+            refNo: string;
+            idempotencyKey: string;
+            operatorId?: string | null;
+            remark?: string | null;
+            createdAt: components["schemas"]["UtcTimestamp"];
+        };
+        MallB2b2cMerchantDebtLogPage: {
+            items: components["schemas"]["MallB2b2cMerchantDebtLogView"][];
+            total: number;
+            page: components["schemas"]["PageNumber"];
+            pageSize: components["schemas"]["PageSize"];
+        };
+        MallB2b2cMerchantDebtSummaryView: {
+            merchantId: components["schemas"]["Id"];
+            debtBalanceCents: number;
+            payableAvailableCents: number;
+            logs: components["schemas"]["MallB2b2cMerchantDebtLogPage"];
+        };
+        MallB2b2cRepayDebtRequest: {
+            idempotencyKey: string;
+            amountCents: number;
+            remark?: string | null;
+        };
+        MallB2b2cRepayDebtResponse: {
+            merchantId: components["schemas"]["Id"];
+            debtBalanceCents: number;
+            payableAvailableCents: number;
+            log: components["schemas"]["MallB2b2cMerchantDebtLogView"];
+            idempotentReplay: boolean;
         };
     };
     responses: {
@@ -14410,6 +14507,87 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MallB2b2cSettlementJobRunPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminGetMerchantDebt: {
+        parameters: {
+            query?: {
+                /** @description 页码，从 1 开始。 */
+                page?: components["parameters"]["Page"];
+                /** @description 每页条目数，默认 20。 */
+                pageSize?: components["parameters"]["PageSize"];
+            };
+            header?: never;
+            path: {
+                merchantId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallB2b2cMerchantDebtSummaryView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminRepayMerchantDebt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                merchantId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallB2b2cRepayDebtRequest"];
+            };
+        };
+        responses: {
+            /** @description 线下还款录入成功或幂等重放。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallB2b2cRepayDebtResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallMerchantGetDebt: {
+        parameters: {
+            query?: {
+                /** @description 页码，从 1 开始。 */
+                page?: components["parameters"]["Page"];
+                /** @description 每页条目数，默认 20。 */
+                pageSize?: components["parameters"]["PageSize"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallB2b2cMerchantDebtSummaryView"];
                 };
             };
             default: components["responses"]["Error"];

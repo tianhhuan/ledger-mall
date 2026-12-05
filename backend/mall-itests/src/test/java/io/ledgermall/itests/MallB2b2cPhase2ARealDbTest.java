@@ -800,6 +800,358 @@ final class MallB2b2cPhase2ARealDbTest {
         }
     }
 
+    @Test
+    void platformArbitrationAdvanceAutoOffsetWithdrawalBlockAndOfflineRepayClosedLoop(@TempDir Path tempDir)
+            throws Exception {
+        TestEnvironment.requireServices();
+        Path coreMigrations = MallContractTest.repoRoot().resolve("db/migrations/modules/mall-core");
+        Path b2b2cMigrations = MallContractTest.repoRoot().resolve("db/migrations/modules/mall-b2b2c");
+
+        try (var env = new TestEnvironment(tempDir.resolve("clawback-advance"))) {
+            env.migrateBase();
+            await(new SchemaBaseline(env.setup).verify());
+            env.migrateModule("mall-core", coreMigrations);
+            env.migrateModule("mall-b2b2c", b2b2cMigrations);
+            await(env.setup.query("UPDATE sys_config SET config_value = 'false' WHERE config_key = 'auth.captcha.enabled'")
+                    .execute());
+
+            var cfg = env.config(env.port, false, Map.of(
+                    "MYSQL_POOL_SIZE", "2",
+                    "APP_LEDGER_EXTENSION_ENABLED", "true",
+                    "OUTBOX_POLL_INTERVAL_MS", "150",
+                    "APP_MODULE_MALL_PAYMENT_SECRET", PAYMENT_SECRET,
+                    "APP_MODULE_MALL_JWT_SECRET", "mall-jwt-secret-" + env.suffix + "-" + env.suffix,
+                    "APP_MODULE_MALL_MERCHANT_JWT_SECRET", "merchant-jwt-secret-" + env.suffix + "-" + env.suffix,
+                    "APP_MODULE_MALL_MERCHANT_CRYPTO_KEY", CRYPTO_KEY,
+                    "APP_MODULE_MALL_BCRYPT_COST", "4"));
+            await(env.start(cfg, List.of(new LedgerAdminExtension(), new MallB2b2cExtension(), new MallExtension())));
+
+            String adminToken = loginAdmin(env);
+            String catId = createCategory(env, adminToken, "CAT_ADV", "垫付抵扣类目");
+            String memberToken = registerAndLoginMember(env, "13700137001", "垫付实测买家");
+
+            // Onboard Merchant A (500 bps) with OWNER, OPERATOR, FINANCE
+            String appNoA = new JsonObject(assertStatus(201, send(env, "POST",
+                    "/api/v1/mall/b2b2c/onboarding/applications", null,
+                    new JsonObject()
+                            .put("idempotencyKey", "adv-app-a")
+                            .put("merchantCode", "MCH_ADV_A")
+                            .put("merchantName", "垫付测试甲店")
+                            .put("businessLicenseNo", "LIC-ADV-A")
+                            .put("contactName", "甲老板")
+                            .put("contactMobile", "13811110001")
+                            .put("settlementBankName", "招商银行")
+                            .put("settlementBankAccountHolder", "正常户甲")
+                            .put("settlementBankAccountNo", "6222021000100010001")
+                            .put("ownerUsername", "adv_alpha_owner")
+                            .put("ownerPassword", "AlphaPass123!")
+                            .put("requestedCommissionBps", 500))).body())
+                    .getJsonObject("application").getString("applicationNo");
+            String merchantAId = new JsonObject(assertStatus(200, send(env, "POST",
+                    "/api/v1/mall/admin/merchants/applications/" + appNoA + "/review", adminToken,
+                    new JsonObject().put("decision", "APPROVE"))).body())
+                    .getString("approvedMerchantId");
+            String tokenAOwner = loginMerchant(env, "adv_alpha_owner", "AlphaPass123!");
+
+            assertStatus(201, send(env, "POST", "/api/v1/mall/merchant/operators", tokenAOwner,
+                    new JsonObject().put("username", "adv_alpha_op").put("password", "OpPass123!")
+                            .put("displayName", "甲运营").put("roleCode", "OPERATOR")));
+            assertStatus(201, send(env, "POST", "/api/v1/mall/merchant/operators", tokenAOwner,
+                    new JsonObject().put("username", "adv_alpha_fin").put("password", "FinPass123!")
+                            .put("displayName", "甲财务").put("roleCode", "FINANCE")));
+            String tokenAOp = loginMerchant(env, "adv_alpha_op", "OpPass123!");
+            String tokenAFin = loginMerchant(env, "adv_alpha_fin", "FinPass123!");
+
+            // Create two SKUs for Merchant A: 15000 cents and 6000 cents
+            JsonObject spuA = new JsonObject(assertStatus(201, send(env, "POST",
+                    "/api/v1/mall/merchant/spus", tokenAOwner,
+                    new JsonObject()
+                            .put("spuCode", "SPU-ADV-A")
+                            .put("categoryId", catId)
+                            .put("title", "垫付测试商品")
+                            .put("itemType", "PHYSICAL")
+                            .put("skus", new JsonArray()
+                                    .add(new JsonObject()
+                                            .put("skuCode", "SKU-ADV-150")
+                                            .put("skuName", "150元档")
+                                            .put("spec", new JsonObject().put("tier", "150"))
+                                            .put("salePriceCents", 15_000)
+                                            .put("initialStock", 10))
+                                    .add(new JsonObject()
+                                            .put("skuCode", "SKU-ADV-60")
+                                            .put("skuName", "60元档")
+                                            .put("spec", new JsonObject().put("tier", "60"))
+                                            .put("salePriceCents", 6_000)
+                                            .put("initialStock", 10))))).body());
+            String spuAId = spuA.getJsonObject("spu").getString("id");
+            String skuA150Id = spuA.getJsonArray("skus").getJsonObject(0).getString("id");
+            String skuA60Id = spuA.getJsonArray("skus").getJsonObject(1).getString("id");
+            assertStatus(200, send(env, "POST", "/api/v1/mall/merchant/spus/" + spuAId + "/publish",
+                    tokenAOwner, null));
+            assertStatus(200, send(env, "POST", "/api/v1/mall/admin/spus/" + spuAId + "/audit", adminToken,
+                    new JsonObject().put("decision", "APPROVED").put("autoOnSale", true)));
+
+            // 1. Order 1 (15000, 500 bps comm=750, net=14250) -> withdraw 10000 PAID (remain 4250)
+            Instant t0 = Instant.now().minus(1, ChronoUnit.MINUTES).truncatedTo(ChronoUnit.MILLIS);
+            JsonObject placed1 = placeAndPayGatewayOrder(env, memberToken, skuA150Id, 1, null, "adv-ord-1");
+            String orderNo1 = placed1.getJsonArray("orders").getJsonObject(0).getJsonObject("order").getString("orderNo");
+            String itemId1 = placed1.getJsonArray("orders").getJsonObject(0).getJsonArray("items").getJsonObject(0).getString("id");
+            assertStatus(201, send(env, "POST", "/api/v1/mall/merchant/orders/" + orderNo1 + "/shipments", tokenAOwner,
+                    new JsonObject().put("carrierCode", "SF").put("carrierName", "顺丰").put("trackingNo", "SF-ADV-1")
+                            .put("items", new JsonArray().add(new JsonObject().put("orderItemId", itemId1).put("quantity", 1)))));
+            assertStatus(200, send(env, "POST", "/api/v1/mall/orders/" + orderNo1 + "/complete", memberToken, null));
+
+            // Generate Settlement 1 for Order 1 (so Settlement 2 later has negative net amount!)
+            Instant t1 = Instant.now().plus(1, ChronoUnit.SECONDS).truncatedTo(ChronoUnit.MILLIS);
+            Thread.sleep(1100);
+            JsonObject stl1 = new JsonObject(assertStatus(201, send(env, "POST",
+                    "/api/v1/mall/admin/settlements/generate", adminToken,
+                    new JsonObject().put("merchantId", merchantAId)
+                            .put("periodStart", t0.toString()).put("periodEnd", t1.toString()))).body());
+            assertEquals(14_250L, stl1.getJsonObject("settlement").getLong("netSettlementCents"));
+
+            JsonObject wd1 = new JsonObject(assertStatus(201, send(env, "POST",
+                    "/api/v1/mall/merchant/withdrawals", tokenAFin,
+                    new JsonObject().put("idempotencyKey", "adv-wd-10000").put("amountCents", 10_000))).body());
+            String wd1No = wd1.getJsonObject("withdrawal").getString("withdrawalNo");
+            assertStatus(200, send(env, "POST", "/api/v1/mall/admin/withdrawals/" + wd1No + "/approve-payout",
+                    adminToken, new JsonObject().put("remark", "先期打款100元")));
+
+            Pool verifyPool = MySqlPools.create(env.vertx, cfg.database());
+            try {
+                String payableCodeA = "MALL:MERCHANT_SETTLEMENT_PAYABLE:" + merchantAId;
+                String receivableCodeA = "MALL:MERCHANT_CLAWBACK_RECEIVABLE:" + merchantAId;
+                assertEquals(4250L, accountBalance(verifyPool, payableCodeA));
+
+                // 2. Buyer applies full refund 15000 -> merchant APPROVE returns 409 MALL_INSUFFICIENT_BALANCE
+                JsonObject as1 = new JsonObject(assertStatus(201, send(env, "POST",
+                        "/api/v1/mall/after-sales", memberToken,
+                        new JsonObject().put("idempotencyKey", "adv-as-1").put("orderNo", orderNo1)
+                                .put("afterSaleType", "REFUND_ONLY").put("reasonCode", "DEFECT")
+                                .put("items", new JsonArray().add(new JsonObject()
+                                        .put("orderItemId", itemId1).put("quantity", 1))))).body());
+                String asNo1 = as1.getJsonObject("afterSale").getString("afterSaleNo");
+
+                HttpResponse<String> mchFail = assertStatus(409, send(env, "POST",
+                        "/api/v1/mall/merchant/after-sales/" + asNo1 + "/review", tokenAOp,
+                        new JsonObject().put("decision", "APPROVE").put("remark", "余额不足尝试同意")));
+                assertEquals("MALL_INSUFFICIENT_BALANCE", new JsonObject(mchFail.body()).getString("errorCode"));
+                assertEquals("MERCHANT_REVIEWING", queryString(verifyPool,
+                        "SELECT status FROM mall_after_sale WHERE after_sale_no = ?", asNo1));
+
+                // 3. Merchant rejects -> buyer escalates -> Platform arbitrates APPROVE (advance 10000)
+                assertStatus(200, send(env, "POST", "/api/v1/mall/merchant/after-sales/" + asNo1 + "/review",
+                        tokenAOp, new JsonObject().put("decision", "REJECT").put("remark", "商户驳回")));
+                assertStatus(200, send(env, "POST", "/api/v1/mall/after-sales/" + asNo1 + "/escalate",
+                        memberToken, new JsonObject().put("reason", "申请平台仲裁")));
+
+                JsonObject arbOk = new JsonObject(assertStatus(200, send(env, "POST",
+                        "/api/v1/mall/admin/after-sales/" + asNo1 + "/arbitrate", adminToken,
+                        new JsonObject().put("decision", "APPROVE").put("remark", "平台裁定先行垫付退款"))).body());
+                CONTRACT.validateResponse(OPS.get("mallAdminArbitrateAfterSale"), arbOk);
+                JsonObject arbAs = arbOk.getJsonObject("afterSale");
+                assertEquals("REFUNDED", arbAs.getString("status"));
+                assertEquals(4250L, arbAs.getLong("payableDeductCents"));
+                assertEquals(10_000L, arbAs.getLong("receivableAdvanceCents"));
+                assertTrue(arbAs.getBoolean("receivableAdvanceFlag"));
+
+                assertEquals(0L, accountBalance(verifyPool, payableCodeA));
+                assertEquals(0L, accountFrozen(verifyPool, payableCodeA));
+                assertEquals(10_000L, accountBalance(verifyPool, receivableCodeA));
+                assertEquals(10_000L, queryLong(verifyPool,
+                        "SELECT delta_cents FROM mall_merchant_debt_log WHERE merchant_id = ? AND change_type = 'ARBITRATION_ADVANCE'",
+                        Long.parseLong(merchantAId)));
+                assertTrue(await(new LedgerFacade(verifyPool).reconciliation().reconcile("mall-default")).balanced());
+
+                // 4. FINANCE queries GET /api/v1/mall/merchant/debt -> 10000; OPERATOR -> 403; withdrawal -> 409 MALL_MERCHANT_DEBT_OUTSTANDING
+                assertEquals(403, send(env, "GET", "/api/v1/mall/merchant/debt", tokenAOp, null).statusCode());
+                JsonObject debt1 = new JsonObject(assertStatus(200, send(env, "GET",
+                        "/api/v1/mall/merchant/debt", tokenAFin, null)).body());
+                CONTRACT.validateResponse(OPS.get("mallMerchantGetDebt"), debt1);
+                assertEquals(10_000L, debt1.getLong("debtBalanceCents"));
+
+                HttpResponse<String> wdBlocked1 = assertStatus(409, send(env, "POST",
+                        "/api/v1/mall/merchant/withdrawals", tokenAFin,
+                        new JsonObject().put("idempotencyKey", "adv-wd-block-1").put("amountCents", 100)));
+                assertEquals("MALL_MERCHANT_DEBT_OUTSTANDING", new JsonObject(wdBlocked1.body()).getString("errorCode"));
+                assertTrue(wdBlocked1.body().contains("10000"), wdBlocked1.body());
+
+                // 5. Order 2 (6000, comm=300, net=5700) complete -> auto-offset 5700 -> Receivable=4300, Payable=0
+                JsonObject placed2 = placeAndPayGatewayOrder(env, memberToken, skuA60Id, 1, null, "adv-ord-2");
+                String orderNo2 = placed2.getJsonArray("orders").getJsonObject(0).getJsonObject("order").getString("orderNo");
+                String itemId2 = placed2.getJsonArray("orders").getJsonObject(0).getJsonArray("items").getJsonObject(0).getString("id");
+                assertStatus(201, send(env, "POST", "/api/v1/mall/merchant/orders/" + orderNo2 + "/shipments", tokenAOwner,
+                        new JsonObject().put("carrierCode", "SF").put("carrierName", "顺丰").put("trackingNo", "SF-ADV-2")
+                                .put("items", new JsonArray().add(new JsonObject().put("orderItemId", itemId2).put("quantity", 1)))));
+                assertStatus(200, send(env, "POST", "/api/v1/mall/orders/" + orderNo2 + "/complete", memberToken, null));
+
+                assertEquals(0L, accountBalance(verifyPool, payableCodeA));
+                assertEquals(4300L, accountBalance(verifyPool, receivableCodeA));
+                assertEquals(-5700L, queryLong(verifyPool,
+                        "SELECT delta_cents FROM mall_merchant_debt_log WHERE merchant_id = ? AND ref_no = ? AND change_type = 'SETTLEMENT_AUTO_OFFSET'",
+                        Long.parseLong(merchantAId), orderNo2));
+
+                // Generate Settlement 2 covering AfterSale 1 (-14250) + Order 2 (+5700) => net = -8550!
+                Thread.sleep(1100);
+                Instant t2 = Instant.now().plus(1, ChronoUnit.SECONDS).truncatedTo(ChronoUnit.MILLIS);
+                JsonObject stl2 = new JsonObject(assertStatus(201, send(env, "POST",
+                        "/api/v1/mall/admin/settlements/generate", adminToken,
+                        new JsonObject().put("merchantId", merchantAId)
+                                .put("periodStart", t1.toString()).put("periodEnd", t2.toString()))).body());
+                CONTRACT.validateResponse(OPS.get("mallAdminGenerateSettlement"), stl2);
+                JsonObject stl2Obj = stl2.getJsonObject("settlement");
+                assertEquals(-8550L, stl2Obj.getLong("netSettlementCents"));
+                assertEquals(10_000L, stl2Obj.getLong("debtAdvanceCents"));
+                assertEquals(5700L, stl2Obj.getLong("debtOffsetCents"));
+                assertEquals(0L, stl2Obj.getLong("ledgerBalanceSnapshotCents"));
+                assertEquals(4300L, stl2Obj.getLong("debtBalanceSnapshotCents"));
+
+                // Still blocked on withdrawal while debt=4300 > 0
+                HttpResponse<String> wdBlocked2 = assertStatus(409, send(env, "POST",
+                        "/api/v1/mall/merchant/withdrawals", tokenAFin,
+                        new JsonObject().put("idempotencyKey", "adv-wd-block-2").put("amountCents", 100)));
+                assertEquals("MALL_MERCHANT_DEBT_OUTSTANDING", new JsonObject(wdBlocked2.body()).getString("errorCode"));
+
+                // 6. Branch A: Order 3 (15000, net=14250) complete -> auto-offset 4300 -> Receivable=0, Payable=9950 -> withdraw 5000 succeeds
+                JsonObject placed3 = placeAndPayGatewayOrder(env, memberToken, skuA150Id, 1, null, "adv-ord-3");
+                String orderNo3 = placed3.getJsonArray("orders").getJsonObject(0).getJsonObject("order").getString("orderNo");
+                String itemId3 = placed3.getJsonArray("orders").getJsonObject(0).getJsonArray("items").getJsonObject(0).getString("id");
+                assertStatus(201, send(env, "POST", "/api/v1/mall/merchant/orders/" + orderNo3 + "/shipments", tokenAOwner,
+                        new JsonObject().put("carrierCode", "SF").put("carrierName", "顺丰").put("trackingNo", "SF-ADV-3")
+                                .put("items", new JsonArray().add(new JsonObject().put("orderItemId", itemId3).put("quantity", 1)))));
+                assertStatus(200, send(env, "POST", "/api/v1/mall/orders/" + orderNo3 + "/complete", memberToken, null));
+
+                assertEquals(0L, accountBalance(verifyPool, receivableCodeA));
+                assertEquals(9950L, accountBalance(verifyPool, payableCodeA));
+
+                JsonObject wdUnlocked = new JsonObject(assertStatus(201, send(env, "POST",
+                        "/api/v1/mall/merchant/withdrawals", tokenAFin,
+                        new JsonObject().put("idempotencyKey", "adv-wd-unlock-5000").put("amountCents", 5000))).body());
+                assertEquals("PENDING_APPROVAL", wdUnlocked.getJsonObject("withdrawal").getString("status"));
+
+                // Verify Settlement 3 snapshots after clearing debt
+                Thread.sleep(1100);
+                Instant t3 = Instant.now().plus(1, ChronoUnit.SECONDS).truncatedTo(ChronoUnit.MILLIS);
+                JsonObject stl3 = new JsonObject(assertStatus(201, send(env, "POST",
+                        "/api/v1/mall/admin/settlements/generate", adminToken,
+                        new JsonObject().put("merchantId", merchantAId)
+                                .put("periodStart", t2.toString()).put("periodEnd", t3.toString()))).body());
+                assertEquals(0L, stl3.getJsonObject("settlement").getLong("debtAdvanceCents"));
+                assertEquals(4300L, stl3.getJsonObject("settlement").getLong("debtOffsetCents"));
+                assertEquals(9950L, stl3.getJsonObject("settlement").getLong("ledgerBalanceSnapshotCents"));
+                assertEquals(0L, stl3.getJsonObject("settlement").getLong("debtBalanceSnapshotCents"));
+
+                // 7. Branch B: Merchant B constructs debt=10000 -> offline repay over-limit 409, exact 10000 -> 0, idempotent replay
+                String appNoB = new JsonObject(assertStatus(201, send(env, "POST",
+                        "/api/v1/mall/b2b2c/onboarding/applications", null,
+                        new JsonObject()
+                                .put("idempotencyKey", "adv-app-b")
+                                .put("merchantCode", "MCH_ADV_B")
+                                .put("merchantName", "垫付测试乙店")
+                                .put("businessLicenseNo", "LIC-ADV-B")
+                                .put("contactName", "乙老板")
+                                .put("contactMobile", "13822220002")
+                                .put("settlementBankName", "工商银行")
+                                .put("settlementBankAccountHolder", "正常户乙")
+                                .put("settlementBankAccountNo", "6222082000200020002")
+                                .put("ownerUsername", "adv_beta_owner")
+                                .put("ownerPassword", "BetaPass123!")
+                                .put("requestedCommissionBps", 500))).body())
+                        .getJsonObject("application").getString("applicationNo");
+                String merchantBId = new JsonObject(assertStatus(200, send(env, "POST",
+                        "/api/v1/mall/admin/merchants/applications/" + appNoB + "/review", adminToken,
+                        new JsonObject().put("decision", "APPROVE"))).body())
+                        .getString("approvedMerchantId");
+                String tokenB = loginMerchant(env, "adv_beta_owner", "BetaPass123!");
+
+                JsonObject spuB = new JsonObject(assertStatus(201, send(env, "POST",
+                        "/api/v1/mall/merchant/spus", tokenB,
+                        new JsonObject()
+                                .put("spuCode", "SPU-ADV-B")
+                                .put("categoryId", catId)
+                                .put("title", "乙店垫付商品")
+                                .put("itemType", "PHYSICAL")
+                                .put("skus", new JsonArray().add(new JsonObject()
+                                        .put("skuCode", "SKU-ADV-B-150")
+                                        .put("skuName", "150元")
+                                        .put("spec", new JsonObject().put("v", "b"))
+                                        .put("salePriceCents", 15_000)
+                                        .put("initialStock", 5))))).body());
+                String spuBId = spuB.getJsonObject("spu").getString("id");
+                String skuBId = spuB.getJsonArray("skus").getJsonObject(0).getString("id");
+                assertStatus(200, send(env, "POST", "/api/v1/mall/merchant/spus/" + spuBId + "/publish", tokenB, null));
+                assertStatus(200, send(env, "POST", "/api/v1/mall/admin/spus/" + spuBId + "/audit", adminToken,
+                        new JsonObject().put("decision", "APPROVED").put("autoOnSale", true)));
+
+                JsonObject placedB1 = placeAndPayGatewayOrder(env, memberToken, skuBId, 1, null, "adv-b-ord-1");
+                String ordB1 = placedB1.getJsonArray("orders").getJsonObject(0).getJsonObject("order").getString("orderNo");
+                String itemB1 = placedB1.getJsonArray("orders").getJsonObject(0).getJsonArray("items").getJsonObject(0).getString("id");
+                assertStatus(201, send(env, "POST", "/api/v1/mall/merchant/orders/" + ordB1 + "/shipments", tokenB,
+                        new JsonObject().put("carrierCode", "YD").put("carrierName", "韵达").put("trackingNo", "YD-ADV-B1")
+                                .put("items", new JsonArray().add(new JsonObject().put("orderItemId", itemB1).put("quantity", 1)))));
+                assertStatus(200, send(env, "POST", "/api/v1/mall/orders/" + ordB1 + "/complete", memberToken, null));
+
+                String wdBNo = new JsonObject(assertStatus(201, send(env, "POST",
+                        "/api/v1/mall/merchant/withdrawals", tokenB,
+                        new JsonObject().put("idempotencyKey", "adv-b-wd-10000").put("amountCents", 10_000))).body())
+                        .getJsonObject("withdrawal").getString("withdrawalNo");
+                assertStatus(200, send(env, "POST", "/api/v1/mall/admin/withdrawals/" + wdBNo + "/approve-payout",
+                        adminToken, new JsonObject().put("remark", "乙店先期打款")));
+
+                String asBNo = new JsonObject(assertStatus(201, send(env, "POST",
+                        "/api/v1/mall/after-sales", memberToken,
+                        new JsonObject().put("idempotencyKey", "adv-b-as-1").put("orderNo", ordB1)
+                                .put("afterSaleType", "REFUND_ONLY").put("reasonCode", "DEFECT")
+                                .put("items", new JsonArray().add(new JsonObject()
+                                        .put("orderItemId", itemB1).put("quantity", 1))))).body())
+                        .getJsonObject("afterSale").getString("afterSaleNo");
+                assertStatus(200, send(env, "POST", "/api/v1/mall/merchant/after-sales/" + asBNo + "/review",
+                        tokenB, new JsonObject().put("decision", "REJECT").put("remark", "驳回")));
+                assertStatus(200, send(env, "POST", "/api/v1/mall/after-sales/" + asBNo + "/escalate",
+                        memberToken, new JsonObject().put("reason", "申诉")));
+                assertStatus(200, send(env, "POST", "/api/v1/mall/admin/after-sales/" + asBNo + "/arbitrate",
+                        adminToken, new JsonObject().put("decision", "APPROVE").put("remark", "仲裁垫付")));
+
+                JsonObject adminDebtB = new JsonObject(assertStatus(200, send(env, "GET",
+                        "/api/v1/mall/admin/merchants/" + merchantBId + "/debt", adminToken, null)).body());
+                CONTRACT.validateResponse(OPS.get("mallAdminGetMerchantDebt"), adminDebtB);
+                assertEquals(10_000L, adminDebtB.getLong("debtBalanceCents"));
+
+                // Exceeding balance -> 409 MALL_MERCHANT_DEBT_REPAY_EXCEEDS_BALANCE
+                HttpResponse<String> overRepay = assertStatus(409, send(env, "POST",
+                        "/api/v1/mall/admin/merchants/" + merchantBId + "/debt/repay", adminToken,
+                        new JsonObject().put("idempotencyKey", "repay-b-over").put("amountCents", 10_001)));
+                assertEquals("MALL_MERCHANT_DEBT_REPAY_EXCEEDS_BALANCE",
+                        new JsonObject(overRepay.body()).getString("errorCode"));
+
+                // Valid offline repay 10000 -> debt=0, idempotent replay returns idempotentReplay=true
+                JsonObject repayReq = new JsonObject()
+                        .put("idempotencyKey", "repay-b-full")
+                        .put("amountCents", 10_000)
+                        .put("remark", "对公线下现金还款");
+                JsonObject repayOk = new JsonObject(assertStatus(200, send(env, "POST",
+                        "/api/v1/mall/admin/merchants/" + merchantBId + "/debt/repay", adminToken, repayReq)).body());
+                CONTRACT.validateResponse(OPS.get("mallAdminRepayMerchantDebt"), repayOk);
+                assertFalse(repayOk.getBoolean("idempotentReplay"));
+                assertEquals(0L, repayOk.getLong("debtBalanceCents"));
+                assertEquals("OFFLINE_REPAY", repayOk.getJsonObject("log").getString("changeType"));
+
+                JsonObject repayReplay = new JsonObject(assertStatus(200, send(env, "POST",
+                        "/api/v1/mall/admin/merchants/" + merchantBId + "/debt/repay", adminToken, repayReq)).body());
+                CONTRACT.validateResponse(OPS.get("mallAdminRepayMerchantDebt"), repayReplay);
+                assertTrue(repayReplay.getBoolean("idempotentReplay"));
+                assertEquals(0L, repayReplay.getLong("debtBalanceCents"));
+                assertEquals(0L, accountBalance(verifyPool, "MALL:MERCHANT_CLAWBACK_RECEIVABLE:" + merchantBId));
+
+                ReconcileReport finalReport = await(
+                        new LedgerFacade(verifyPool).reconciliation().reconcile("mall-default"));
+                assertTrue(finalReport.balanced(), "Final ledger reconciliation must be balanced");
+            } finally {
+                await(verifyPool.close());
+            }
+        }
+    }
+
     private String onboardApproveAndCreditMerchantB(TestEnvironment env, String adminToken,
                                                     String memberToken, String catId) throws Exception {
         String appNo = new JsonObject(assertStatus(201, send(env, "POST",
@@ -995,5 +1347,10 @@ final class MallB2b2cPhase2ARealDbTest {
     private static String queryString(Pool pool, String sql, Object... args) throws Exception {
         Row row = await(pool.preparedQuery(sql).execute(Tuple.wrap(args))).iterator().next();
         return row.getString(0);
+    }
+
+    private static long queryLong(Pool pool, String sql, Object... args) throws Exception {
+        Row row = await(pool.preparedQuery(sql).execute(Tuple.wrap(args))).iterator().next();
+        return row.getLong(0);
     }
 }

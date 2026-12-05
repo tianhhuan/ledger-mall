@@ -17,6 +17,7 @@ import io.ledgermall.core.model.PageResult;
 import io.ledgermall.core.spi.GovernancePolicy;
 import io.ledgermall.core.spi.MallLedgerPort;
 import io.ledgermall.core.spi.MallOutboxPort;
+import io.ledgermall.core.spi.MerchantDebtHook;
 import io.ledgermall.core.spi.MerchantScopePolicy;
 import io.ledgermall.core.spi.OrderLifecycleHook;
 import io.ledgermall.core.spi.PaymentGatewayRegistry;
@@ -85,9 +86,27 @@ public interface AfterSaleService {
                                    long merchantTimeoutOverrideSeconds,
                                    OrderLifecycleHook lifecycleHook,
                                    long autoConfirmSeconds) {
+        return create(pool, inventoryService, scopePolicy, governancePolicy, settlementStrategy,
+                paymentGatewayRegistry, ledgerPort, outboxPort, idGenerator,
+                merchantTimeoutOverrideSeconds, lifecycleHook, autoConfirmSeconds, MerchantDebtHook.NOOP);
+    }
+
+    static AfterSaleService create(Pool pool,
+                                   InventoryService inventoryService,
+                                   MerchantScopePolicy scopePolicy,
+                                   GovernancePolicy governancePolicy,
+                                   SettlementStrategy settlementStrategy,
+                                   PaymentGatewayRegistry paymentGatewayRegistry,
+                                   MallLedgerPort ledgerPort,
+                                   MallOutboxPort outboxPort,
+                                   BizIdGenerator idGenerator,
+                                   long merchantTimeoutOverrideSeconds,
+                                   OrderLifecycleHook lifecycleHook,
+                                   long autoConfirmSeconds,
+                                   MerchantDebtHook merchantDebtHook) {
         return new DefaultAfterSaleService(
                 pool, inventoryService, scopePolicy, governancePolicy, settlementStrategy,
                 paymentGatewayRegistry, ledgerPort, outboxPort, idGenerator,
-                merchantTimeoutOverrideSeconds, lifecycleHook, autoConfirmSeconds);
+                merchantTimeoutOverrideSeconds, lifecycleHook, autoConfirmSeconds, merchantDebtHook);
     }
 }

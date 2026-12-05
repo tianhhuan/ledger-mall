@@ -13,6 +13,10 @@ import java.util.Objects;
 public interface SettlementStrategy {
     Future<SettlementPlan> planSettlement(MallScope scope, SettlementRequest request);
 
+    default boolean allowArbitrationClawbackAdvance() {
+        return false;
+    }
+
     enum SettlementEventType {
         PAY_CAPTURED,
         ORDER_COMPLETED,
@@ -47,7 +51,7 @@ public interface SettlementStrategy {
                              long merchantDiscountBearCents, Integer commissionBpsOverride,
                              boolean orderSettled, String refundTargetAccountRole, Long refundMemberId,
                              Long overrideCommissionCents, String txIdempotencyKey,
-                             List<SettlementLineItem> lineItems) {
+                             List<SettlementLineItem> lineItems, long receivableAdvanceCents) {
         public SettlementRequest {
             Objects.requireNonNull(eventType, "eventType");
             if (orderNo == null || orderNo.isBlank()) {
@@ -72,6 +76,10 @@ public interface SettlementStrategy {
                 throw new MallException(MallErrorCode.INVALID_ARGUMENT, "overrideCommissionCents",
                         "overrideCommissionCents must be >= 0");
             }
+            if (receivableAdvanceCents < 0) {
+                throw new MallException(MallErrorCode.INVALID_ARGUMENT, "receivableAdvanceCents",
+                        "receivableAdvanceCents must be >= 0");
+            }
             if (eventType == SettlementEventType.AFTER_SALE_REFUNDED) {
                 if (refundTargetAccountRole == null || refundTargetAccountRole.isBlank()) {
                     refundTargetAccountRole = "PLATFORM_REFUND_PAYABLE";
@@ -89,7 +97,7 @@ public interface SettlementStrategy {
                                  long grossAmountCents, long platformDiscountBearCents,
                                  long merchantDiscountBearCents, Integer commissionBpsOverride) {
             this(eventType, orderNo, merchantId, grossAmountCents, platformDiscountBearCents,
-                    merchantDiscountBearCents, commissionBpsOverride, true, null, null, null, null, List.of());
+                    merchantDiscountBearCents, commissionBpsOverride, true, null, null, null, null, List.of(), 0L);
         }
 
         public SettlementRequest(SettlementEventType eventType, String orderNo, long merchantId,
@@ -99,7 +107,18 @@ public interface SettlementStrategy {
                                  Long overrideCommissionCents, String txIdempotencyKey) {
             this(eventType, orderNo, merchantId, grossAmountCents, platformDiscountBearCents,
                     merchantDiscountBearCents, commissionBpsOverride, orderSettled, refundTargetAccountRole,
-                    refundMemberId, overrideCommissionCents, txIdempotencyKey, List.of());
+                    refundMemberId, overrideCommissionCents, txIdempotencyKey, List.of(), 0L);
+        }
+
+        public SettlementRequest(SettlementEventType eventType, String orderNo, long merchantId,
+                                 long grossAmountCents, long platformDiscountBearCents,
+                                 long merchantDiscountBearCents, Integer commissionBpsOverride,
+                                 boolean orderSettled, String refundTargetAccountRole, Long refundMemberId,
+                                 Long overrideCommissionCents, String txIdempotencyKey,
+                                 List<SettlementLineItem> lineItems) {
+            this(eventType, orderNo, merchantId, grossAmountCents, platformDiscountBearCents,
+                    merchantDiscountBearCents, commissionBpsOverride, orderSettled, refundTargetAccountRole,
+                    refundMemberId, overrideCommissionCents, txIdempotencyKey, lineItems, 0L);
         }
     }
 

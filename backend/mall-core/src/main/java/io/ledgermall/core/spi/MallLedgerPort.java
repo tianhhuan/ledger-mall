@@ -21,6 +21,8 @@ public interface MallLedgerPort {
 
     Future<LedgerAccountBalance> getAccountBalance(MallScope scope, AccountSpec spec);
 
+    Future<LedgerAccountBalance> getAccountBalanceWithConnection(SqlConnection conn, MallScope scope, AccountSpec spec);
+
     Future<String> holdWithConnection(SqlConnection conn, MallScope scope, LedgerHoldRequest request,
                                       Map<String, String> resolvedAccounts);
 
@@ -42,6 +44,11 @@ public interface MallLedgerPort {
                                               SettlementStrategy.SettlementPlan plan,
                                               Map<String, String> resolvedAccounts,
                                               String captureHoldId);
+
+    Future<Long> postTransferWithConnection(SqlConnection conn, MallScope scope,
+                                            String idempotencyKey, String bizType, String bizRefId, String memo,
+                                            List<SettlementStrategy.SettlementLeg> legs,
+                                            Map<String, String> resolvedAccounts);
 
     Future<LedgerReconcileSummary> reconcile(String ledgerCode);
 

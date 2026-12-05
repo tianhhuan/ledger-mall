@@ -6033,6 +6033,9 @@ export interface components {
             refundPlatformPromoCents: number;
             refundMerchantPromoCents: number;
             refundCommissionCents: number;
+            payableDeductCents?: number;
+            receivableAdvanceCents?: number;
+            receivableAdvanceFlag?: boolean;
             restockOnRefund: boolean;
             returnCarrierCode?: string | null;
             returnTrackingNo?: string | null;

@@ -68,6 +68,9 @@ export type WithdrawalDetailView = MerchantSchemas['MallB2b2cWithdrawalDetailVie
 export type WithdrawalPage = MerchantSchemas['MallB2b2cWithdrawalPage']
 export type ApplyWithdrawalRequest = MerchantSchemas['MallMerchantApplyWithdrawalRequest']
 export type RemarkRequest = MerchantSchemas['MallB2b2cRemarkRequest']
+export type DebtChangeType = MerchantSchemas['MallB2b2cDebtChangeType']
+export type MerchantDebtLogView = MerchantSchemas['MallB2b2cMerchantDebtLogView']
+export type MerchantDebtSummaryView = MerchantSchemas['MallB2b2cMerchantDebtSummaryView']
 
 export interface ModuleProbeResult {
   b2b2cEnabled: boolean
@@ -342,6 +345,13 @@ export function createMerchantApi(options: CreateMerchantApiOptions = {}) {
         await client.POST('/api/v1/mall/merchant/withdrawals/{withdrawalNo}/cancel', {
           params: { path: { withdrawalNo } },
           body: body ?? {},
+        }),
+      )
+    },
+    async getDebt(query?: { page?: number; pageSize?: number }): Promise<MerchantDebtSummaryView> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/merchant/debt', {
+          params: { query },
         }),
       )
     },

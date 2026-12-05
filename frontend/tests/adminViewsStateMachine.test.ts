@@ -381,6 +381,17 @@ describe('B2C & B2B2C workspace state machines & conflict error handling', () =>
           { status: 200, headers: { 'Content-Type': 'application/json' } },
         )
       }
+      if (url.includes('/api/v1/mall/admin/merchants/2001/debt')) {
+        return new Response(
+          JSON.stringify({
+            merchantId: '2001',
+            debtBalanceCents: 0,
+            payableAvailableCents: 0,
+            logs: { items: [], total: 0, page: 1, pageSize: 10 },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        )
+      }
       if (url.endsWith('/api/v1/mall/admin/merchants/2001')) {
         return new Response(
           JSON.stringify({
@@ -533,5 +544,201 @@ describe('B2C & B2B2C workspace state machines & conflict error handling', () =>
 
     expect(retried).toBe(true)
     expect(wrapper.find('[data-testid="admin-after-sale-refunding-banner"]').exists()).toBe(false)
+  })
+
+  it('supports merchant debt inspection, offline cash repay with 409 guard, and settlement debt snapshot display', async () => {
+    let debtBalance = 10000
+    const logs = [
+      {
+        id: '1',
+        tenantId: 'default',
+        merchantId: '2001',
+        changeType: 'ARBITRATION_ADVANCE',
+        deltaCents: 10000,
+        balanceAfterCents: 10000,
+        refType: 'AFTER_SALE',
+        refNo: 'AS-1',
+        idempotencyKey: 'DEBT_ADVANCE:AS-1',
+        remark: 'Arbitration advance',
+        createdAt: '2026-01-01T00:00:00.000Z',
+      },
+    ]
+
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const req = input as Request
+      const url = req.url
+      if (url.includes('/api/v1/mall/admin/merchants/applications')) {
+        return new Response(JSON.stringify({ items: [], total: 0, page: 1, pageSize: 20 }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      if (url.endsWith('/api/v1/mall/admin/merchants/2001/debt/repay') && req.method === 'POST') {
+        const body = JSON.parse(await req.text()) as { amountCents: number; idempotencyKey: string }
+        if (body.amountCents > debtBalance) {
+          return new Response(
+            JSON.stringify({
+              status: 409,
+              errorCode: 'MALL_MERCHANT_DEBT_REPAY_EXCEEDS_BALANCE',
+              message: 'Repay exceeds debt balance',
+            }),
+            { status: 409, headers: { 'Content-Type': 'application/json' } },
+          )
+        }
+        debtBalance -= body.amountCents
+        const newLog = {
+          id: '2',
+          tenantId: 'default',
+          merchantId: '2001',
+          changeType: 'OFFLINE_REPAY',
+          deltaCents: -body.amountCents,
+          balanceAfterCents: debtBalance,
+          refType: 'OFFLINE_REPAY',
+          refNo: 'DRP-2',
+          idempotencyKey: body.idempotencyKey,
+          remark: 'Cash repay',
+          createdAt: '2026-01-02T00:00:00.000Z',
+        }
+        logs.unshift(newLog)
+        return new Response(
+          JSON.stringify({
+            merchantId: '2001',
+            debtBalanceCents: debtBalance,
+            payableAvailableCents: 0,
+            log: newLog,
+            idempotentReplay: false,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        )
+      }
+      if (url.includes('/api/v1/mall/admin/merchants/2001/debt')) {
+        return new Response(
+          JSON.stringify({
+            merchantId: '2001',
+            debtBalanceCents: debtBalance,
+            payableAvailableCents: 0,
+            logs: { items: logs, total: logs.length, page: 1, pageSize: 10 },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        )
+      }
+      if (url.endsWith('/api/v1/mall/admin/merchants/2001')) {
+        return new Response(
+          JSON.stringify({
+            merchantId: '2001',
+            tenantId: 'default',
+            merchantCode: 'M-DEBT',
+            merchantName: '垫付测试店',
+            merchantType: 'THIRD_PARTY',
+            status: 'ACTIVE',
+            version: 1,
+            createdAt: '2026-01-01T00:00:00.000Z',
+            updatedAt: '2026-01-01T00:00:00.000Z',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        )
+      }
+      if (url.includes('/api/v1/mall/admin/merchants')) {
+        return new Response(
+          JSON.stringify({
+            items: [
+              {
+                merchantId: '2001',
+                tenantId: 'default',
+                merchantCode: 'M-DEBT',
+                merchantName: '垫付测试店',
+                merchantType: 'THIRD_PARTY',
+                status: 'ACTIVE',
+                version: 1,
+                createdAt: '2026-01-01T00:00:00.000Z',
+                updatedAt: '2026-01-01T00:00:00.000Z',
+              },
+            ],
+            total: 1,
+            page: 1,
+            pageSize: 20,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        )
+      }
+      if (url.includes('/api/v1/mall/admin/settlements/jobs')) {
+        return new Response(JSON.stringify({ items: [], total: 0, page: 1, pageSize: 20 }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      if (url.includes('/api/v1/mall/admin/settlements')) {
+        return new Response(
+          JSON.stringify({
+            items: [
+              {
+                settlement: {
+                  id: '701',
+                  tenantId: 'default',
+                  settlementNo: 'STL-DEBT-1',
+                  merchantId: '2001',
+                  periodStart: '2026-01-01T00:00:00.000Z',
+                  periodEnd: '2026-01-02T00:00:00.000Z',
+                  orderCount: 1,
+                  afterSaleCount: 1,
+                  grossOrderAmountCents: 6000,
+                  commissionCents: 300,
+                  refundClawbackCents: 14250,
+                  debtAdvanceCents: 10000,
+                  debtOffsetCents: 5700,
+                  netSettlementCents: -8550,
+                  ledgerBalanceSnapshotCents: 0,
+                  debtBalanceSnapshotCents: 4300,
+                  status: 'GENERATED',
+                  version: 1,
+                  createdAt: '2026-01-02T00:00:00.000Z',
+                  updatedAt: '2026-01-02T00:00:00.000Z',
+                },
+                items: [],
+              },
+            ],
+            total: 1,
+            page: 1,
+            pageSize: 20,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        )
+      }
+      throw new Error(`Unexpected URL: ${url}`)
+    })
+
+    const { pinia } = setupAuth(fetchMock)
+    const merchantsWrapper = mount(MerchantsView, {
+      global: { plugins: [pinia], stubs: { DialogPortal: { template: '<div><slot /></div>' } } },
+    })
+    await flushPromises()
+
+    await merchantsWrapper.find('[data-testid="tab-merchants"]').trigger('click')
+    await merchantsWrapper.find('[data-testid="manage-merchant-2001"]').trigger('click')
+    await flushPromises()
+
+    expect(merchantsWrapper.find('[data-testid="admin-merchant-debt-balance"]').text()).toContain('100.00')
+    await merchantsWrapper.find('[data-testid="open-repay-debt-btn"]').trigger('click')
+    await merchantsWrapper.find('#repay-amount-input').setValue('200.00')
+    await merchantsWrapper.find('[data-testid="repay-debt-submit-btn"]').trigger('click')
+    await flushPromises()
+    expect(merchantsWrapper.find('[data-testid="repay-debt-error"]').text()).toContain(
+      'MALL_MERCHANT_DEBT_REPAY_EXCEEDS_BALANCE',
+    )
+
+    await merchantsWrapper.find('#repay-amount-input').setValue('100.00')
+    await merchantsWrapper.find('[data-testid="repay-debt-submit-btn"]').trigger('click')
+    await flushPromises()
+    expect(merchantsWrapper.find('[data-testid="admin-merchant-debt-balance"]').text()).toContain('0.00')
+
+    const settlementsWrapper = mount(SettlementsView, {
+      global: { plugins: [pinia], stubs: { DialogPortal: { template: '<div><slot /></div>' } } },
+    })
+    await flushPromises()
+    await settlementsWrapper.find('tbody tr').trigger('click')
+    await flushPromises()
+    expect(settlementsWrapper.find('[data-testid="settlement-debt-advance"]').text()).toContain('100.00')
+    expect(settlementsWrapper.find('[data-testid="settlement-debt-offset"]').text()).toContain('57.00')
+    expect(settlementsWrapper.find('[data-testid="settlement-debt-balance-snapshot"]').text()).toContain('43.00')
   })
 })

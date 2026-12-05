@@ -23,6 +23,7 @@ import io.ledgermall.core.service.SqlMerchantGuard;
 import io.ledgermall.core.spi.GovernancePolicy;
 import io.ledgermall.core.spi.MallLedgerPort;
 import io.ledgermall.core.spi.MallOutboxPort;
+import io.ledgermall.core.spi.MerchantDebtHook;
 import io.ledgermall.core.spi.MerchantScopePolicy;
 import io.ledgermall.core.spi.OrderLifecycleHook;
 import io.ledgermall.core.spi.OrderSplitStrategy;
@@ -133,6 +134,8 @@ public final class MallExtension implements AdminExtension {
         GovernancePolicy governancePolicy = context.requireService(GovernancePolicy.class);
         OrderLifecycleHook lifecycleHook = context.getService(OrderLifecycleHook.class)
                 .orElse(OrderLifecycleHook.NOOP);
+        MerchantDebtHook merchantDebtHook = context.getService(MerchantDebtHook.class)
+                .orElse(MerchantDebtHook.NOOP);
 
         var merchantGuard = new SqlMerchantGuard(scopePolicy);
         context.registerService(SqlMerchantGuard.class, merchantGuard);
@@ -161,7 +164,7 @@ public final class MallExtension implements AdminExtension {
         var orderService = OrderService.create(
                 pool, inventoryService, scopePolicy, governancePolicy,
                 orderSplitStrategy, promoAllocationStrategy, settlementStrategy,
-                paymentGatewayRegistry, ledgerPort, outboxPort, idGenerator, lifecycleHook);
+                paymentGatewayRegistry, ledgerPort, outboxPort, idGenerator, lifecycleHook, merchantDebtHook);
         context.registerService(OrderService.class, orderService);
 
         var shippingTemplateService = ShippingTemplateService.create(pool, scopePolicy);
@@ -184,7 +187,7 @@ public final class MallExtension implements AdminExtension {
         var afterSaleService = AfterSaleService.create(
                 pool, inventoryService, scopePolicy, governancePolicy, settlementStrategy,
                 paymentGatewayRegistry, ledgerPort, outboxPort, idGenerator,
-                afterSaleTimeoutOverrideSeconds, lifecycleHook, autoConfirmSeconds);
+                afterSaleTimeoutOverrideSeconds, lifecycleHook, autoConfirmSeconds, merchantDebtHook);
         context.registerService(AfterSaleService.class, afterSaleService);
 
         boolean reconcileEnabled = parseBooleanSetting(context, OPS_RECONCILE_ENABLED_KEY, true);

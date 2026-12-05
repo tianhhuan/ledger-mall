@@ -128,7 +128,11 @@ final class MallContractTest {
             "mallAdminUpsertMerchantCategoryCommission",
             "mallAdminDeleteMerchantCategoryCommission",
             "mallAdminRunSettlementJob",
-            "mallAdminListSettlementJobs");
+            "mallAdminListSettlementJobs",
+            // Merchant clawback debt & offline repay (3 endpoints)
+            "mallAdminGetMerchantDebt",
+            "mallAdminRepayMerchantDebt",
+            "mallMerchantGetDebt");
 
     @Test
     @SuppressWarnings("unchecked")
@@ -327,7 +331,7 @@ final class MallContractTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void pathBMallB2b2cYamlMatchesBundledJsonMergesAll96EndpointsAndAligns28Permissions(@TempDir Path tempDir)
+    void pathBMallB2b2cYamlMatchesBundledJsonMergesAll99EndpointsAndAligns28Permissions(@TempDir Path tempDir)
             throws Exception {
         Path root = repoRoot();
         Path coreYamlPath = root.resolve("contracts/mall-core.yaml");
@@ -351,7 +355,7 @@ final class MallContractTest {
         List<Contract.Operation> mallOps = mergedB2b2c.operations().stream()
                 .filter(op -> op.extension() && op.path().startsWith("/api/v1/mall/"))
                 .toList();
-        assertEquals(96, mallOps.size());
+        assertEquals(99, mallOps.size());
 
         Set<String> expectedAll = new java.util.HashSet<>(EXPECTED_OPERATIONS);
         expectedAll.addAll(EXPECTED_B2B2C_OPERATIONS);
@@ -398,6 +402,9 @@ final class MallContractTest {
         assertSecured(byId.get("mallAdminDeleteMerchantCategoryCommission"), "bearerAuth", "mall:merchant:write");
         assertSecured(byId.get("mallAdminRunSettlementJob"), "bearerAuth", "mall:settlement:write");
         assertSecured(byId.get("mallAdminListSettlementJobs"), "bearerAuth", "mall:settlement:read");
+        assertSecured(byId.get("mallAdminGetMerchantDebt"), "bearerAuth", "mall:settlement:read");
+        assertSecured(byId.get("mallAdminRepayMerchantDebt"), "bearerAuth", "mall:settlement:payout");
+        assertSecured(byId.get("mallMerchantGetDebt"), "merchantBearerAuth", null);
 
         Path mergedYamlOut = tempDir.resolve("merged-openapi-b2b2c.yaml");
         OpenApiTool.mergeYamlFromClasspath(mergedYamlOut, List.of(coreYamlPath, b2b2cYamlPath));

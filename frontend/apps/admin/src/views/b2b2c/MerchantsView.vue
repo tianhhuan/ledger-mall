@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, shallowRef } from 'vue'
-import { CheckCircle2, Lock, RefreshCw, ShieldAlert, Store, Unlock, XCircle } from '@lucide/vue'
-import { ApiError } from '@ledgermall/api'
+import { CheckCircle2, KeyRound, Lock, RefreshCw, ShieldAlert, Store, Unlock, XCircle } from '@lucide/vue'
+import { ApiError, createIdempotencyKey } from '@ledgermall/api'
 import {
   Badge,
   BpsInput,
@@ -12,6 +12,12 @@ import {
   CardHeader,
   CardTitle,
   ConfirmDialog,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
   Drawer,
   DrawerBody,
   DrawerContent,
@@ -45,6 +51,7 @@ import {
   createB2b2cAdminApi,
   type ApplicationStatus,
   type ApplicationView,
+  type MerchantDebtSummaryView,
   type MerchantView,
 } from '@/api/b2b2cApi'
 import { useAuthStore } from '@/stores/auth'
@@ -73,6 +80,8 @@ const pageSize = 20
 
 const canAudit = computed(() => auth.hasPermission('mall:merchant:audit'))
 const canWrite = computed(() => auth.hasPermission('mall:merchant:write'))
+const canReadSettlement = computed(() => auth.hasPermission('mall:settlement:read'))
+const canPayout = computed(() => auth.hasPermission('mall:settlement:payout'))
 
 // Application Detail Drawer
 const appDrawerOpen = ref(false)
@@ -91,6 +100,16 @@ const minWithdrawCentsInput = ref<number | null>(10000)
 const merchantActionError = ref('')
 const statusConfirmOpen = ref(false)
 const targetStatus = ref<'FROZEN' | 'ACTIVE'>('FROZEN')
+
+// Merchant Clawback Debt & Offline Repay
+const merchantDebt = shallowRef<MerchantDebtSummaryView | null>(null)
+const repayOpen = ref(false)
+const repayAmountCents = ref<number | null>(null)
+const repayAmountValid = ref(true)
+const repayRemark = ref('')
+const repayIdempotencyKey = ref(createIdempotencyKey('repay'))
+const repayError = ref('')
+const repayReplayNotice = ref('')
 
 function formatBpsPercent(bps: number | null | undefined): string {
   if (bps === null || bps === undefined) return '—'
@@ -183,15 +202,72 @@ async function openMerchantDrawer(merchant: MerchantView) {
   merchantDrawerOpen.value = true
   merchantDetailLoading.value = true
   merchantActionError.value = ''
+  merchantDebt.value = null
   try {
-    const fresh = await b2b2cApi.getMerchant(merchant.merchantId)
+    const [fresh, debtSummary] = await Promise.all([
+      b2b2cApi.getMerchant(merchant.merchantId),
+      canReadSettlement.value
+        ? b2b2cApi.getMerchantDebt(merchant.merchantId, { page: 1, pageSize: 10 })
+        : Promise.resolve(null),
+    ])
     selectedMerchant.value = fresh
+    merchantDebt.value = debtSummary
     commissionBpsInput.value = fresh.defaultCommissionBps ?? 500
     minWithdrawCentsInput.value = fresh.minWithdrawCents ?? 10000
   } catch (error) {
     toast.error(error instanceof Error ? error.message : '加载商户详情失败')
   } finally {
     merchantDetailLoading.value = false
+  }
+}
+
+function openRepayModal() {
+  repayAmountCents.value = merchantDebt.value?.debtBalanceCents || null
+  repayRemark.value = ''
+  repayIdempotencyKey.value = createIdempotencyKey('repay')
+  repayError.value = ''
+  repayReplayNotice.value = ''
+  repayOpen.value = true
+}
+
+function refreshRepayIdempotencyKey() {
+  repayIdempotencyKey.value = createIdempotencyKey('repay')
+  repayReplayNotice.value = ''
+}
+
+async function handleRepayDebt() {
+  if (!selectedMerchant.value) return
+  repayError.value = ''
+  repayReplayNotice.value = ''
+  if (!repayAmountValid.value || repayAmountCents.value === null || repayAmountCents.value <= 0) {
+    repayError.value = '请输入有效的还款金额（大于 0）'
+    return
+  }
+  try {
+    const res = await b2b2cApi.repayMerchantDebt(selectedMerchant.value.merchantId, {
+      idempotencyKey: repayIdempotencyKey.value,
+      amountCents: repayAmountCents.value,
+      remark: repayRemark.value.trim() || null,
+    })
+    if (res.idempotentReplay) {
+      repayReplayNotice.value = `幂等重放命中：还款流水 ${res.log.refNo}`
+      toast.info(repayReplayNotice.value)
+    } else {
+      toast.success(`线下还款登记成功，剩余欠款 ${(res.debtBalanceCents / 100).toFixed(2)} 元`)
+      repayOpen.value = false
+    }
+    const [fresh, debtSummary] = await Promise.all([
+      b2b2cApi.getMerchant(selectedMerchant.value.merchantId),
+      b2b2cApi.getMerchantDebt(selectedMerchant.value.merchantId, { page: 1, pageSize: 10 }),
+    ])
+    selectedMerchant.value = fresh
+    merchantDebt.value = debtSummary
+  } catch (error) {
+    if (error instanceof ApiError) {
+      repayError.value = `${error.errorCode ? `[${error.errorCode}] ` : ''}${error.message}`
+      return
+    }
+    repayError.value = error instanceof Error ? error.message : '登记线下还款失败'
   }
 }
 
@@ -658,6 +734,56 @@ onMounted(() => {
               </p>
             </div>
 
+            <!-- Clawback Debt & Offline Repayment Section -->
+            <div v-if="canReadSettlement && merchantDebt" data-testid="merchant-debt-section" class="space-y-3 rounded-xl border border-border bg-card p-4">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p class="text-xs font-semibold text-foreground">追偿欠款（MERCHANT_CLAWBACK_RECEIVABLE）</p>
+                  <p class="mt-0.5 text-[11px] text-muted-foreground">
+                    平台仲裁先行垫付形成应收追偿欠款；新订单结算将自动抵扣，亦支持平台财务登记线下现金还款。
+                  </p>
+                </div>
+                <Button
+                  v-if="canPayout"
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  :disabled="merchantDebt.debtBalanceCents <= 0"
+                  data-testid="open-repay-debt-btn"
+                  @click="openRepayModal"
+                >
+                  登记线下还款
+                </Button>
+              </div>
+              <div class="flex items-center justify-between rounded-lg border border-border bg-muted/30 px-3.5 py-2.5 text-xs">
+                <span class="text-muted-foreground">当前待抵扣追偿欠款</span>
+                <span class="text-base font-semibold" data-testid="admin-merchant-debt-balance">
+                  <MoneyText
+                    :cents="merchantDebt.debtBalanceCents"
+                    :tone="merchantDebt.debtBalanceCents > 0 ? 'negative' : 'positive'"
+                  />
+                </span>
+              </div>
+              <div v-if="(merchantDebt.logs?.items?.length ?? 0) > 0" data-testid="admin-merchant-debt-logs" class="space-y-1.5">
+                <p class="text-[11px] font-medium text-muted-foreground">近期欠款/抵扣流水（{{ merchantDebt.logs.total }} 笔）</p>
+                <div
+                  v-for="log in merchantDebt.logs.items"
+                  :key="log.id"
+                  class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border px-3 py-2 text-xs"
+                >
+                  <div class="flex items-center gap-2">
+                    <StatusBadge :status="log.changeType" />
+                    <span class="font-mono">{{ log.refNo }}</span>
+                  </div>
+                  <div class="flex items-center gap-3">
+                    <MoneyText :cents="log.deltaCents" show-plus tone="auto" />
+                    <span class="text-muted-foreground">余额 <MoneyText :cents="log.balanceAfterCents" /></span>
+                    <UtcDateTime :value="log.createdAt" class="text-muted-foreground" />
+                  </div>
+                </div>
+              </div>
+            </div>
+
             <div v-if="canWrite" class="space-y-3 rounded-xl border border-border bg-card p-4">
               <div class="flex items-center gap-2 text-xs font-semibold text-foreground">
                 <ShieldAlert class="size-4 text-primary" />
@@ -715,5 +841,79 @@ onMounted(() => {
       :confirm-text="targetStatus === 'FROZEN' ? '确认立即冻结' : '确认解冻'"
       :on-confirm="executeMerchantStatus"
     />
+
+    <!-- Offline Debt Repayment Modal -->
+    <Dialog v-model:open="repayOpen">
+      <DialogContent class="max-w-md">
+        <DialogHeader>
+          <DialogTitle>登记商户线下还款</DialogTitle>
+          <DialogDescription>
+            核销商户线下现金还款（Dr PLATFORM_CASH_CLEARING:1 / Cr MERCHANT_CLAWBACK_RECEIVABLE）。
+          </DialogDescription>
+        </DialogHeader>
+
+        <div class="space-y-4 py-1">
+          <div class="rounded-lg border border-border bg-muted/30 p-3 text-xs">
+            当前待抵扣欠款：
+            <MoneyText :cents="merchantDebt?.debtBalanceCents ?? 0" tone="negative" class="font-semibold" />
+          </div>
+
+          <div class="space-y-1.5">
+            <label for="repay-amount-input" class="text-xs font-medium text-foreground">还款金额（元）</label>
+            <MoneyInput
+              id="repay-amount-input"
+              v-model="repayAmountCents"
+              :min-cents="1"
+              data-testid="repay-amount-input"
+              @update:valid="repayAmountValid = $event"
+            />
+          </div>
+
+          <div class="space-y-1.5">
+            <label for="repay-remark-input" class="text-xs font-medium text-foreground">备注（可选）</label>
+            <Textarea
+              id="repay-remark-input"
+              v-model="repayRemark"
+              placeholder="如：对公转账回执号 TX-2026-001"
+              data-testid="repay-remark-input"
+            />
+          </div>
+
+          <div class="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs">
+            <div class="flex items-center gap-2 min-w-0">
+              <KeyRound class="size-3.5 shrink-0 text-muted-foreground" />
+              <code class="truncate font-mono text-foreground">{{ repayIdempotencyKey }}</code>
+            </div>
+            <Button type="button" variant="ghost" size="sm" class="h-6 px-2 text-xs" @click="refreshRepayIdempotencyKey">
+              换新键
+            </Button>
+          </div>
+
+          <p
+            v-if="repayReplayNotice"
+            data-testid="repay-debt-replay-notice"
+            class="rounded-md bg-info/10 px-3 py-2 text-xs text-info"
+          >
+            {{ repayReplayNotice }}
+          </p>
+
+          <p
+            v-if="repayError"
+            role="alert"
+            data-testid="repay-debt-error"
+            class="rounded-md bg-danger/10 px-3 py-2 text-xs text-danger"
+          >
+            {{ repayError }}
+          </p>
+        </div>
+
+        <DialogFooter>
+          <Button type="button" variant="outline" @click="repayOpen = false">取消</Button>
+          <IdempotentButton data-testid="repay-debt-submit-btn" :action="handleRepayDebt">
+            确认登记还款
+          </IdempotentButton>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   </div>
 </template>

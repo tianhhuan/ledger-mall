@@ -59,6 +59,11 @@ const STATUS_MAP: Record<string, StatusPreset> = {
   PAYING: { label: '打款处理中', variant: 'info' },
   PAYOUT_FAILED: { label: '打款通道失败', variant: 'danger' },
 
+  // Merchant Debt
+  ARBITRATION_ADVANCE: { label: '仲裁垫付欠款', variant: 'danger' },
+  SETTLEMENT_AUTO_OFFSET: { label: '结算自动抵扣', variant: 'info' },
+  OFFLINE_REPAY: { label: '线下现金还款', variant: 'success' },
+
   // Ops / Trigger
   MANUAL: { label: '手动触发', variant: 'info' },
   SCHEDULED: { label: '定时巡检', variant: 'neutral' },

@@ -11,9 +11,12 @@ import io.vertx.core.Future;
 import io.vertx.sqlclient.Pool;
 import io.vertx.sqlclient.Row;
 import io.vertx.sqlclient.SqlClient;
+import io.vertx.sqlclient.SqlConnection;
+import io.vertx.sqlclient.Tuple;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -54,11 +57,17 @@ public final class MerchantSettlementService {
                                     B2b2cErrorCode.MERCHANT_NOT_FOUND, "merchantId",
                                     "Merchant not found: " + merchantId));
                         }
-                        return ledgerPort.getAccountBalance(scope,
-                                new AccountSpec("MERCHANT_SETTLEMENT_PAYABLE", merchantId, "CNY"));
+                        return Future.all(
+                                ledgerPort.getAccountBalance(scope,
+                                        new AccountSpec("MERCHANT_SETTLEMENT_PAYABLE", merchantId, "CNY")),
+                                ledgerPort.getAccountBalance(scope,
+                                        new AccountSpec("MERCHANT_CLAWBACK_RECEIVABLE", merchantId, "CNY")));
                     })
-                    .compose(balance -> {
-                        long snapshotCents = balance.totalBalanceCents();
+                    .compose(balAll -> {
+                        long snapshotCents = ((MallLedgerPort.LedgerAccountBalance) balAll.resultAt(0))
+                                .totalBalanceCents();
+                        long debtSnapshotCents = Math.max(0L,
+                                ((MallLedgerPort.LedgerAccountBalance) balAll.resultAt(1)).totalBalanceCents());
                         String settlementNo = idGenerator.nextId("STL");
 
                         return pool.withTransaction(conn -> query(conn, """
@@ -90,6 +99,7 @@ public final class MerchantSettlementService {
                                 .compose(orderRows -> query(conn, """
                                                 SELECT a.after_sale_no, a.order_no, a.refund_buyer_cents,
                                                        a.refund_platform_promo_cents, a.refund_commission_cents,
+                                                       a.receivable_advance_cents, a.receivable_advance_flag,
                                                        a.refunded_at
                                                 FROM mall_after_sale a
                                                 WHERE a.tenant_id = ?
@@ -115,15 +125,18 @@ public final class MerchantSettlementService {
                                             }
                                             var drafts = new ArrayList<DraftItem>(
                                                     orderRows.size() + afterSaleRows.size());
+                                            var claimedOrderNos = new ArrayList<String>(orderRows.size());
                                             int orderCount = 0;
                                             int afterSaleCount = 0;
                                             long grossOrderAmountCents = 0L;
                                             long commissionCents = 0L;
                                             long refundClawbackCents = 0L;
+                                            long debtAdvanceCents = 0L;
                                             long netSettlementCents = 0L;
 
                                             for (Row row : orderRows) {
                                                 String orderNo = row.getString("order_no");
+                                                claimedOrderNos.add(orderNo);
                                                 long payable = row.getLong("payable_amount_cents");
                                                 long preRefund = row.getLong("pre_complete_refund_buyer");
                                                 long promo = row.getLong("settled_platform_promo_cents");
@@ -146,6 +159,10 @@ public final class MerchantSettlementService {
                                                 long refundComm = row.getLong("refund_commission_cents");
                                                 long clawback = Math.addExact(refundBuyer, refundPromo) - refundComm;
                                                 long netImpact = -clawback;
+                                                if (row.getInteger("receivable_advance_flag") != 0) {
+                                                    debtAdvanceCents = Math.addExact(
+                                                            debtAdvanceCents, row.getLong("receivable_advance_cents"));
+                                                }
                                                 afterSaleCount++;
                                                 refundClawbackCents = Math.addExact(refundClawbackCents, clawback);
                                                 netSettlementCents = Math.addExact(netSettlementCents, netImpact);
@@ -154,55 +171,67 @@ public final class MerchantSettlementService {
                                                         row.getLocalDateTime("refunded_at")));
                                             }
 
+                                            int finalOrderCount = orderCount;
+                                            int finalAfterSaleCount = afterSaleCount;
+                                            long finalGross = grossOrderAmountCents;
+                                            long finalComm = commissionCents;
+                                            long finalClawback = refundClawbackCents;
+                                            long finalDebtAdvance = debtAdvanceCents;
                                             long finalNet = netSettlementCents;
-                                            return query(conn, """
-                                                            INSERT INTO mall_merchant_settlement (
-                                                                tenant_id, settlement_no, merchant_id,
-                                                                period_start, period_end,
-                                                                order_count, after_sale_count,
-                                                                gross_order_amount_cents, commission_cents,
-                                                                refund_clawback_cents, net_settlement_cents,
-                                                                ledger_balance_snapshot_cents, status
-                                                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'GENERATED')
-                                                            """,
-                                                            tenantId, settlementNo, merchantId,
-                                                            startUtc, endUtc,
-                                                            orderCount, afterSaleCount,
-                                                            grossOrderAmountCents, commissionCents,
-                                                            refundClawbackCents, finalNet, snapshotCents)
-                                                    .compose(res -> {
-                                                        long settlementId = insertedId(res);
-                                                        Future<Void> itemChain = Future.succeededFuture();
-                                                        for (DraftItem item : drafts) {
-                                                            itemChain = itemChain.compose(ignored -> query(conn, """
-                                                                    INSERT INTO mall_merchant_settlement_item (
-                                                                        tenant_id, settlement_id, settlement_no,
-                                                                        merchant_id, item_type, biz_no, order_no,
-                                                                        gross_amount_cents, platform_promo_cents,
-                                                                        commission_cents, net_impact_cents,
-                                                                        biz_settled_at, active_flag
-                                                                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+
+                                            return sumDebtOffsetsForOrders(conn, tenantId, merchantId, claimedOrderNos)
+                                                    .compose(debtOffsetCents -> query(conn, """
+                                                                    INSERT INTO mall_merchant_settlement (
+                                                                        tenant_id, settlement_no, merchant_id,
+                                                                        period_start, period_end,
+                                                                        order_count, after_sale_count,
+                                                                        gross_order_amount_cents, commission_cents,
+                                                                        refund_clawback_cents, debt_advance_cents,
+                                                                        debt_offset_cents, net_settlement_cents,
+                                                                        ledger_balance_snapshot_cents,
+                                                                        debt_balance_snapshot_cents, status
+                                                                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'GENERATED')
                                                                     """,
-                                                                    tenantId, settlementId, settlementNo,
-                                                                    merchantId, item.itemType(), item.bizNo(),
-                                                                    item.orderNo(), item.grossAmountCents(),
-                                                                    item.platformPromoCents(), item.commissionCents(),
-                                                                    item.netImpactCents(), item.bizSettledAt())
-                                                                    .mapEmpty());
-                                                        }
-                                                        return itemChain
-                                                                .recover(cause -> {
-                                                                    if (duplicateConstraint(cause,
-                                                                            "uk_mall_m_settle_item_active")) {
-                                                                        return Future.failedFuture(new B2b2cException(
-                                                                                B2b2cErrorCode.SETTLEMENT_STATE_CONFLICT,
-                                                                                "settlementNo",
-                                                                                "Settlement items already claimed concurrently"));
-                                                                    }
-                                                                    return Future.failedFuture(cause);
-                                                                })
-                                                                .compose(ignored -> loadDetail(conn, tenantId, settlementId));
-                                                    });
+                                                                    tenantId, settlementNo, merchantId,
+                                                                    startUtc, endUtc,
+                                                                    finalOrderCount, finalAfterSaleCount,
+                                                                    finalGross, finalComm,
+                                                                    finalClawback, finalDebtAdvance,
+                                                                    debtOffsetCents, finalNet,
+                                                                    snapshotCents, debtSnapshotCents)
+                                                            .compose(res -> {
+                                                                long settlementId = insertedId(res);
+                                                                Future<Void> itemChain = Future.succeededFuture();
+                                                                for (DraftItem item : drafts) {
+                                                                    itemChain = itemChain.compose(ignored -> query(conn, """
+                                                                            INSERT INTO mall_merchant_settlement_item (
+                                                                                tenant_id, settlement_id, settlement_no,
+                                                                                merchant_id, item_type, biz_no, order_no,
+                                                                                gross_amount_cents, platform_promo_cents,
+                                                                                commission_cents, net_impact_cents,
+                                                                                biz_settled_at, active_flag
+                                                                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+                                                                            """,
+                                                                            tenantId, settlementId, settlementNo,
+                                                                            merchantId, item.itemType(), item.bizNo(),
+                                                                            item.orderNo(), item.grossAmountCents(),
+                                                                            item.platformPromoCents(), item.commissionCents(),
+                                                                            item.netImpactCents(), item.bizSettledAt())
+                                                                            .mapEmpty());
+                                                                }
+                                                                return itemChain
+                                                                        .recover(cause -> {
+                                                                            if (duplicateConstraint(cause,
+                                                                                    "uk_mall_m_settle_item_active")) {
+                                                                                return Future.failedFuture(new B2b2cException(
+                                                                                        B2b2cErrorCode.SETTLEMENT_STATE_CONFLICT,
+                                                                                        "settlementNo",
+                                                                                        "Settlement items already claimed concurrently"));
+                                                                            }
+                                                                            return Future.failedFuture(cause);
+                                                                        })
+                                                                        .compose(ignored -> loadDetail(conn, tenantId, settlementId));
+                                                            }));
                                         })));
                     });
         });
@@ -348,6 +377,29 @@ public final class MerchantSettlementService {
                 });
     }
 
+    private static Future<Long> sumDebtOffsetsForOrders(SqlConnection conn, String tenantId, long merchantId,
+                                                        List<String> orderNos) {
+        if (orderNos.isEmpty()) {
+            return Future.succeededFuture(0L);
+        }
+        String marks = String.join(",", Collections.nCopies(orderNos.size(), "?"));
+        var args = new ArrayList<Object>(orderNos.size() + 2);
+        args.add(tenantId);
+        args.add(merchantId);
+        args.addAll(orderNos);
+        return conn.preparedQuery("""
+                        SELECT COALESCE(SUM(-delta_cents), 0) AS total_offset
+                        FROM mall_merchant_debt_log
+                        WHERE tenant_id = ?
+                          AND merchant_id = ?
+                          AND change_type = 'SETTLEMENT_AUTO_OFFSET'
+                          AND ref_type = 'ORDER'
+                          AND ref_no IN (%s)
+                        """.formatted(marks))
+                .execute(Tuple.from(args))
+                .map(rs -> rs.size() == 0 ? 0L : Math.max(0L, rs.iterator().next().getLong("total_offset")));
+    }
+
     private static MerchantSettlement mapSettlement(Row row) {
         return new MerchantSettlement(
                 row.getLong("id"),
@@ -361,8 +413,11 @@ public final class MerchantSettlementService {
                 row.getLong("gross_order_amount_cents"),
                 row.getLong("commission_cents"),
                 row.getLong("refund_clawback_cents"),
+                row.getLong("debt_advance_cents"),
+                row.getLong("debt_offset_cents"),
                 row.getLong("net_settlement_cents"),
                 row.getLong("ledger_balance_snapshot_cents"),
+                row.getLong("debt_balance_snapshot_cents"),
                 row.getString("status"),
                 row.getString("withdrawal_no"),
                 row.getLong("confirmed_by"),

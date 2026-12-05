@@ -4877,6 +4877,17 @@
             "type" : "integer",
             "minimum" : 0
           },
+          "payableDeductCents" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "receivableAdvanceCents" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "receivableAdvanceFlag" : {
+            "type" : "boolean"
+          },
           "restockOnRefund" : {
             "type" : "boolean"
           },

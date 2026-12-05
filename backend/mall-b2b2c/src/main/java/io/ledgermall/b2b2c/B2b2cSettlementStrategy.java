@@ -51,6 +51,11 @@ public final class B2b2cSettlementStrategy implements SettlementStrategy {
     }
 
     @Override
+    public boolean allowArbitrationClawbackAdvance() {
+        return true;
+    }
+
+    @Override
     public Future<SettlementPlan> planSettlement(MallScope scope, SettlementRequest request) {
         if (scope == null) {
             return Future.failedFuture(new MallException(MallErrorCode.INVALID_ARGUMENT, "scope", "scope is required"));
@@ -179,11 +184,18 @@ public final class B2b2cSettlementStrategy implements SettlementStrategy {
                                     + refundGross + ")");
                 }
                 long merchantClawback = refundGross - refundCommission;
-                var legs = new ArrayList<SettlementLeg>(4);
-                if (merchantClawback > 0L) {
+                long receivableAdvance = Math.min(Math.max(0L, request.receivableAdvanceCents()), merchantClawback);
+                long payableDeduct = merchantClawback - receivableAdvance;
+                var legs = new ArrayList<SettlementLeg>(5);
+                if (payableDeduct > 0L) {
                     legs.add(new SettlementLeg("MERCHANT_SETTLEMENT_PAYABLE", request.merchantId(),
-                            SettlementSide.DEBIT, merchantClawback,
+                            SettlementSide.DEBIT, payableDeduct,
                             "B2B2C merchant refund clawback for " + request.orderNo()));
+                }
+                if (receivableAdvance > 0L) {
+                    legs.add(new SettlementLeg("MERCHANT_CLAWBACK_RECEIVABLE", request.merchantId(),
+                            SettlementSide.DEBIT, receivableAdvance,
+                            "B2B2C platform arbitration clawback advance for " + request.orderNo()));
                 }
                 if (refundCommission > 0L) {
                     legs.add(new SettlementLeg("PLATFORM_COMMISSION_REVENUE",

@@ -43,6 +43,7 @@ import io.ledgermall.core.spi.MallLedgerPort;
 import io.ledgermall.core.spi.MallLedgerPort.AccountSpec;
 import io.ledgermall.core.spi.MallLedgerPort.LedgerHoldRequest;
 import io.ledgermall.core.spi.MallOutboxPort;
+import io.ledgermall.core.spi.MerchantDebtHook;
 import io.ledgermall.core.spi.MerchantScopePolicy;
 import io.ledgermall.core.spi.OrderLifecycleHook;
 import io.ledgermall.core.spi.OrderLifecycleHook.OrderCompletionEvent;
@@ -120,6 +121,7 @@ public final class DefaultOrderService implements OrderService {
     private final MallOutboxPort outboxPort;
     private final BizIdGenerator idGenerator;
     private final OrderLifecycleHook lifecycleHook;
+    private final MerchantDebtHook merchantDebtHook;
     private final OrderRepository repository = new OrderRepository();
     private final CouponRepository couponRepository = new CouponRepository();
     private final ShippingTemplateRepository shippingTemplateRepository = new ShippingTemplateRepository();
@@ -153,6 +155,24 @@ public final class DefaultOrderService implements OrderService {
                                MallOutboxPort outboxPort,
                                BizIdGenerator idGenerator,
                                OrderLifecycleHook lifecycleHook) {
+        this(pool, inventoryService, scopePolicy, governancePolicy, orderSplitStrategy,
+                promoAllocationStrategy, settlementStrategy, paymentGatewayRegistry,
+                ledgerPort, outboxPort, idGenerator, lifecycleHook, MerchantDebtHook.NOOP);
+    }
+
+    public DefaultOrderService(Pool pool,
+                               InventoryService inventoryService,
+                               MerchantScopePolicy scopePolicy,
+                               GovernancePolicy governancePolicy,
+                               OrderSplitStrategy orderSplitStrategy,
+                               PromoAllocationStrategy promoAllocationStrategy,
+                               SettlementStrategy settlementStrategy,
+                               PaymentGatewayRegistry paymentGatewayRegistry,
+                               MallLedgerPort ledgerPort,
+                               MallOutboxPort outboxPort,
+                               BizIdGenerator idGenerator,
+                               OrderLifecycleHook lifecycleHook,
+                               MerchantDebtHook merchantDebtHook) {
         this.pool = Objects.requireNonNull(pool, "pool");
         this.inventoryService = Objects.requireNonNull(inventoryService, "inventoryService");
         this.merchantGuard = new SqlMerchantGuard(Objects.requireNonNull(scopePolicy, "scopePolicy"));
@@ -165,6 +185,7 @@ public final class DefaultOrderService implements OrderService {
         this.outboxPort = Objects.requireNonNull(outboxPort, "outboxPort");
         this.idGenerator = Objects.requireNonNull(idGenerator, "idGenerator");
         this.lifecycleHook = lifecycleHook == null ? OrderLifecycleHook.NOOP : lifecycleHook;
+        this.merchantDebtHook = merchantDebtHook == null ? MerchantDebtHook.NOOP : merchantDebtHook;
     }
 
     @Override
@@ -415,10 +436,14 @@ public final class DefaultOrderService implements OrderService {
                                         null,
                                         null,
                                         lineItems))
-                                .compose(plan -> ledgerPort.ensureAccounts(scope,
-                                                collectAccountSpecs(List.of(plan), currency, null))
-                                        .map(accounts -> new PreparedSettlement(
-                                                plan, accounts, remainingPay, remainingPlatformPromo)));
+                                .compose(plan -> {
+                                    List<AccountSpec> specs = collectOrderCompletionAccountSpecs(
+                                            plan, currency, order.merchantId());
+                                    return ledgerPort.ensureAccounts(scope, specs)
+                                            .map(accounts -> new PreparedSettlement(
+                                                    order.merchantId(), currency, plan, accounts,
+                                                    remainingPay, remainingPlatformPromo));
+                                });
                     });
         });
     }
@@ -1173,7 +1198,11 @@ public final class DefaultOrderService implements OrderService {
 
     private Future<OrderDetail> executeCompleteOrderTx(MallScope scope, long memberId, String orderNo,
                                                        PreparedSettlement prep, boolean autoConfirmMode) {
-        return pool.withTransaction(conn -> repository.lockOrderByNo(conn, scope.tenantId(), orderNo).compose(order -> {
+        return pool.withTransaction(conn -> {
+            Future<Void> merchantLock = prep.merchantId() == 1L
+                    ? Future.succeededFuture()
+                    : first(conn, "SELECT id FROM mall_merchant WHERE id = ? FOR UPDATE", prep.merchantId()).mapEmpty();
+            return merchantLock.compose(ignoredLock -> repository.lockOrderByNo(conn, scope.tenantId(), orderNo).compose(order -> {
             if (autoConfirmMode) {
                 if (order == null || order.status() != OrderStatus.SHIPPED) {
                     return Future.succeededFuture(null);
@@ -1254,12 +1283,25 @@ public final class DefaultOrderService implements OrderService {
                                 return outboxPort.publish(conn, TOPIC_ORDER_COMPLETED,
                                         "ORDER_COMPLETED:" + order.orderNo(), payloadJson, Instant.now());
                             })
+                            .compose(ignored -> {
+                                long merchantNetPayableCents = prep.plan() == null
+                                        ? 0L : prep.plan().merchantNetCents();
+                                if (order.merchantId() == 1L || merchantNetPayableCents <= 0L) {
+                                    return Future.succeededFuture(0L);
+                                }
+                                return merchantDebtHook.offsetDebtOnOrderSettled(conn,
+                                        new MerchantDebtHook.OrderSettledDebtEvent(
+                                                scope, scope.tenantId(), order.merchantId(),
+                                                order.id(), order.orderNo(), merchantNetPayableCents,
+                                                prep.currency(), prep.resolvedAccounts()));
+                            })
                             .compose(ignored -> lifecycleHook.onOrderCompleted(conn, completionEvent))
                             .compose(ignored -> repository.findOrderById(conn, scope.tenantId(), order.id()))
                             .compose(updated -> loadOrderDetail(conn, scope.tenantId(), updated));
                 });
             });
         }));
+        });
     }
 
     // ---- Shared loaders & helpers ----
@@ -1319,6 +1361,21 @@ public final class DefaultOrderService implements OrderService {
                         repository.findItemsByOrderId(client, tenantId, order.id()),
                         repository.findPromosByOrderNo(client, tenantId, order.orderNo()))
                 .map(all -> new OrderDetail(order, all.resultAt(0), all.resultAt(1)));
+    }
+
+    private static List<AccountSpec> collectOrderCompletionAccountSpecs(SettlementPlan plan, String currency,
+                                                                        long merchantId) {
+        var unique = new LinkedHashMap<String, AccountSpec>();
+        for (AccountSpec spec : collectAccountSpecs(List.of(plan), currency, null)) {
+            unique.putIfAbsent(spec.key(), spec);
+        }
+        if (merchantId != 1L) {
+            var payable = new AccountSpec("MERCHANT_SETTLEMENT_PAYABLE", merchantId, currency);
+            var receivable = new AccountSpec("MERCHANT_CLAWBACK_RECEIVABLE", merchantId, currency);
+            unique.putIfAbsent(payable.key(), payable);
+            unique.putIfAbsent(receivable.key(), receivable);
+        }
+        return List.copyOf(unique.values());
     }
 
     private static List<AccountSpec> collectAccountSpecs(List<SettlementPlan> plans, String currency,
@@ -1395,7 +1452,8 @@ public final class DefaultOrderService implements OrderService {
 
     private record OrderItemPair(List<OrderItem> items, List<OrderPromoAllocation> allocations) {}
 
-    private record PreparedSettlement(SettlementPlan plan, Map<String, String> resolvedAccounts,
+    private record PreparedSettlement(long merchantId, String currency, SettlementPlan plan,
+                                      Map<String, String> resolvedAccounts,
                                       long expectedRemainingPay, long expectedRemainingPlatformPromo) {}
 
     private record PayOrderAndOrders(PayOrder payOrder, List<MallOrder> orders) {}

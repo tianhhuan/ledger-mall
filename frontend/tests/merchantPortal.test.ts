@@ -363,6 +363,17 @@ describe('Merchant Portal role guards, B2C isolation, 401 eviction, onboarding &
           { status: 200, headers: { 'Content-Type': 'application/json' } },
         )
       }
+      if (url.includes('/api/v1/mall/merchant/debt')) {
+        return new Response(
+          JSON.stringify({
+            merchantId: '2001',
+            debtBalanceCents: 0,
+            payableAvailableCents: 12032,
+            logs: { items: [], total: 0, page: 1, pageSize: 10 },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        )
+      }
       if (url.endsWith('/api/v1/mall/merchant/withdrawals') && req.method === 'POST') {
         return new Response(
           JSON.stringify({
@@ -411,6 +422,123 @@ describe('Merchant Portal role guards, B2C isolation, 401 eviction, onboarding &
 
     expect(wrapper.find('[data-testid="wd-error-alert"]').text()).toContain('409')
     expect(wrapper.find('[data-testid="wd-error-alert"]').text()).toContain('MALL_INSUFFICIENT_BALANCE')
+  })
+
+  it('renders merchant debt card, warning banner, debt logs, and 409 MALL_MERCHANT_DEBT_OUTSTANDING block', async () => {
+    const meFin = makeMe('FINANCE')
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const req = input as Request
+      const url = req.url
+      if (url.endsWith('/api/v1/mall/merchant/me')) {
+        return new Response(JSON.stringify(meFin), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      if (url.includes('/api/v1/mall/merchant/withdrawals') && req.method === 'GET') {
+        return new Response(
+          JSON.stringify({ items: [], total: 0, page: 1, pageSize: 20 }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        )
+      }
+      if (url.includes('/api/v1/mall/merchant/settlements')) {
+        return new Response(
+          JSON.stringify({ items: [], total: 0, page: 1, pageSize: 50 }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        )
+      }
+      if (url.includes('/api/v1/mall/merchant/debt')) {
+        return new Response(
+          JSON.stringify({
+            merchantId: '2001',
+            debtBalanceCents: 4300,
+            payableAvailableCents: 0,
+            logs: {
+              items: [
+                {
+                  id: '2',
+                  tenantId: 'default',
+                  merchantId: '2001',
+                  changeType: 'SETTLEMENT_AUTO_OFFSET',
+                  deltaCents: -5700,
+                  balanceAfterCents: 4300,
+                  refType: 'ORDER',
+                  refNo: 'ORD-2',
+                  idempotencyKey: 'DEBT_OFFSET:ORD-2',
+                  remark: 'Auto offset',
+                  createdAt: '2026-01-02T00:00:00.000Z',
+                },
+                {
+                  id: '1',
+                  tenantId: 'default',
+                  merchantId: '2001',
+                  changeType: 'ARBITRATION_ADVANCE',
+                  deltaCents: 10000,
+                  balanceAfterCents: 10000,
+                  refType: 'AFTER_SALE',
+                  refNo: 'AS-1',
+                  idempotencyKey: 'DEBT_ADVANCE:AS-1',
+                  remark: 'Arbitration advance',
+                  createdAt: '2026-01-01T00:00:00.000Z',
+                },
+              ],
+              total: 2,
+              page: 1,
+              pageSize: 10,
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        )
+      }
+      if (url.endsWith('/api/v1/mall/merchant/withdrawals') && req.method === 'POST') {
+        return new Response(
+          JSON.stringify({
+            status: 409,
+            errorCode: 'MALL_MERCHANT_DEBT_OUTSTANDING',
+            message: 'Merchant 2001 has outstanding clawback debt of 4300 cents',
+          }),
+          { status: 409, headers: { 'Content-Type': 'application/json' } },
+        )
+      }
+      throw new Error(`Unexpected URL: ${url}`)
+    })
+
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const api = createMerchantApi({
+      baseUrl: 'http://localhost',
+      storage: createMemoryStorage(),
+      fetch: fetchMock,
+    })
+    api.tokenStore.setSession({ accessToken: 'fin-jwt' })
+    configureMerchantApi(api)
+    const auth = useMerchantAuthStore(pinia)
+    auth.operator = meFin.operator
+    auth.merchant = meFin.merchant
+    auth.bootstrapped = true
+
+    const wrapper = mount(WithdrawalsView, {
+      global: {
+        plugins: [pinia],
+        stubs: { DialogPortal: { template: '<div><slot /></div>' } },
+      },
+    })
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="wd-debt-balance"]').text()).toContain('43.00')
+    expect(wrapper.find('[data-testid="merchant-debt-warning-banner"]').text()).toContain(
+      '当前存在平台仲裁垫付欠款',
+    )
+    expect(wrapper.find('[data-testid="merchant-debt-logs-card"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="merchant-debt-log-2"]').text()).toContain('ORD-2')
+
+    await wrapper.find('[data-testid="open-apply-withdrawal-btn"]').trigger('click')
+    await wrapper.find('#wd-amount-input').setValue('100.00')
+    await wrapper.find('[data-testid="wd-submit-btn"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="wd-error-alert"]').text()).toContain('MALL_MERCHANT_DEBT_OUTSTANDING')
+    expect(wrapper.find('[data-testid="wd-error-alert"]').text()).toContain('清零前暂停提现')
   })
 
   it('displays only masked bank account and idempotentReplay badge on OnboardingView', async () => {

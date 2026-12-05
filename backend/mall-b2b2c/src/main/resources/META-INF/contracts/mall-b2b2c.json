@@ -1360,6 +1360,112 @@
           }
         }
       }
+    },
+    "/api/v1/mall/admin/merchants/{merchantId}/debt" : {
+      "get" : {
+        "operationId" : "mallAdminGetMerchantDebt",
+        "x-extension" : true,
+        "x-permission" : "mall:settlement:read",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "merchantId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/Id"
+          }
+        }, {
+          "$ref" : "#/components/parameters/Page"
+        }, {
+          "$ref" : "#/components/parameters/PageSize"
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallB2b2cMerchantDebtSummaryView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/admin/merchants/{merchantId}/debt/repay" : {
+      "post" : {
+        "operationId" : "mallAdminRepayMerchantDebt",
+        "x-extension" : true,
+        "x-permission" : "mall:settlement:payout",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "merchantId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/Id"
+          }
+        } ],
+        "requestBody" : {
+          "required" : true,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MallB2b2cRepayDebtRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallB2b2cRepayDebtResponse"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/merchant/debt" : {
+      "get" : {
+        "operationId" : "mallMerchantGetDebt",
+        "x-extension" : true,
+        "security" : [ {
+          "merchantBearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "$ref" : "#/components/parameters/Page"
+        }, {
+          "$ref" : "#/components/parameters/PageSize"
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallB2b2cMerchantDebtSummaryView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
     }
   },
   "components" : {
@@ -1967,11 +2073,23 @@
           "refundClawbackCents" : {
             "type" : "integer"
           },
+          "debtAdvanceCents" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "debtOffsetCents" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
           "netSettlementCents" : {
             "type" : "integer"
           },
           "ledgerBalanceSnapshotCents" : {
             "type" : "integer"
+          },
+          "debtBalanceSnapshotCents" : {
+            "type" : "integer",
+            "minimum" : 0
           },
           "status" : {
             "$ref" : "#/components/schemas/MallB2b2cSettlementStatus"
@@ -2484,6 +2602,147 @@
           },
           "pageSize" : {
             "$ref" : "#/components/schemas/PageSize"
+          }
+        }
+      },
+      "MallB2b2cDebtChangeType" : {
+        "type" : "string",
+        "enum" : [ "ARBITRATION_ADVANCE", "SETTLEMENT_AUTO_OFFSET", "OFFLINE_REPAY" ]
+      },
+      "MallB2b2cMerchantDebtLogView" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "id", "tenantId", "merchantId", "changeType", "deltaCents", "balanceAfterCents", "refType", "refNo", "idempotencyKey", "createdAt" ],
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "tenantId" : {
+            "type" : "string",
+            "maxLength" : 64
+          },
+          "merchantId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "changeType" : {
+            "$ref" : "#/components/schemas/MallB2b2cDebtChangeType"
+          },
+          "deltaCents" : {
+            "type" : "integer"
+          },
+          "balanceAfterCents" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "refType" : {
+            "type" : "string",
+            "maxLength" : 32
+          },
+          "refNo" : {
+            "type" : "string",
+            "maxLength" : 64
+          },
+          "idempotencyKey" : {
+            "type" : "string",
+            "maxLength" : 128
+          },
+          "operatorId" : {
+            "type" : [ "string", "null" ]
+          },
+          "remark" : {
+            "type" : [ "string", "null" ],
+            "maxLength" : 255
+          },
+          "createdAt" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          }
+        }
+      },
+      "MallB2b2cMerchantDebtLogPage" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "items", "total", "page", "pageSize" ],
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/MallB2b2cMerchantDebtLogView"
+            }
+          },
+          "total" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "page" : {
+            "$ref" : "#/components/schemas/PageNumber"
+          },
+          "pageSize" : {
+            "$ref" : "#/components/schemas/PageSize"
+          }
+        }
+      },
+      "MallB2b2cMerchantDebtSummaryView" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "merchantId", "debtBalanceCents", "payableAvailableCents", "logs" ],
+        "properties" : {
+          "merchantId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "debtBalanceCents" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "payableAvailableCents" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "logs" : {
+            "$ref" : "#/components/schemas/MallB2b2cMerchantDebtLogPage"
+          }
+        }
+      },
+      "MallB2b2cRepayDebtRequest" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "idempotencyKey", "amountCents" ],
+        "properties" : {
+          "idempotencyKey" : {
+            "type" : "string",
+            "minLength" : 1,
+            "maxLength" : 128
+          },
+          "amountCents" : {
+            "type" : "integer",
+            "minimum" : 1
+          },
+          "remark" : {
+            "type" : [ "string", "null" ],
+            "maxLength" : 255
+          }
+        }
+      },
+      "MallB2b2cRepayDebtResponse" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "merchantId", "debtBalanceCents", "payableAvailableCents", "log", "idempotentReplay" ],
+        "properties" : {
+          "merchantId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "debtBalanceCents" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "payableAvailableCents" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "log" : {
+            "$ref" : "#/components/schemas/MallB2b2cMerchantDebtLogView"
+          },
+          "idempotentReplay" : {
+            "type" : "boolean"
           }
         }
       }

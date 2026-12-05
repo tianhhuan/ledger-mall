@@ -39,6 +39,8 @@ import io.ledgermall.core.spi.MallLedgerPort.AccountSpec;
 import io.ledgermall.core.spi.MallLedgerPort.LedgerAccountBalance;
 import io.ledgermall.core.spi.MallLedgerPort.LedgerHoldRequest;
 import io.ledgermall.core.spi.MallOutboxPort;
+import io.ledgermall.core.spi.MerchantDebtHook;
+import io.ledgermall.core.spi.MerchantDebtHook.ClawbackAdvanceEvent;
 import io.ledgermall.core.spi.MerchantScopePolicy;
 import io.ledgermall.core.spi.OrderLifecycleHook;
 import io.ledgermall.core.spi.OrderLifecycleHook.AfterSaleRefundEvent;
@@ -72,6 +74,7 @@ import static io.ledgermall.core.internal.MallSql.*;
 public final class DefaultAfterSaleService implements AfterSaleService {
     private static final String DEFAULT_CURRENCY = "CNY";
     private static final String MERCHANT_SETTLEMENT_PAYABLE = "MERCHANT_SETTLEMENT_PAYABLE";
+    private static final String MERCHANT_CLAWBACK_RECEIVABLE = "MERCHANT_CLAWBACK_RECEIVABLE";
     private static final String CLAWBACK_HOLD_BIZ_TYPE = "AFTER_SALE_CLAWBACK";
     private static final String CLAWBACK_HOLD_IDEM_PREFIX = "AFTERSALE_CLAWBACK_HOLD:";
     private static final String CLAWBACK_HOLD_RELEASE_IDEM_PREFIX = "AFTERSALE_CLAWBACK_RELEASE:";
@@ -95,6 +98,7 @@ public final class DefaultAfterSaleService implements AfterSaleService {
     private final BizIdGenerator idGenerator;
     private final long merchantTimeoutOverrideSeconds;
     private final OrderLifecycleHook lifecycleHook;
+    private final MerchantDebtHook merchantDebtHook;
     private final long autoConfirmSeconds;
     private final OrderRepository orderRepository = new OrderRepository();
     private final AfterSaleRepository repository = new AfterSaleRepository();
@@ -127,6 +131,24 @@ public final class DefaultAfterSaleService implements AfterSaleService {
                                    long merchantTimeoutOverrideSeconds,
                                    OrderLifecycleHook lifecycleHook,
                                    long autoConfirmSeconds) {
+        this(pool, inventoryService, scopePolicy, governancePolicy, settlementStrategy,
+                paymentGatewayRegistry, ledgerPort, outboxPort, idGenerator,
+                merchantTimeoutOverrideSeconds, lifecycleHook, autoConfirmSeconds, MerchantDebtHook.NOOP);
+    }
+
+    public DefaultAfterSaleService(Pool pool,
+                                   InventoryService inventoryService,
+                                   MerchantScopePolicy scopePolicy,
+                                   GovernancePolicy governancePolicy,
+                                   SettlementStrategy settlementStrategy,
+                                   PaymentGatewayRegistry paymentGatewayRegistry,
+                                   MallLedgerPort ledgerPort,
+                                   MallOutboxPort outboxPort,
+                                   BizIdGenerator idGenerator,
+                                   long merchantTimeoutOverrideSeconds,
+                                   OrderLifecycleHook lifecycleHook,
+                                   long autoConfirmSeconds,
+                                   MerchantDebtHook merchantDebtHook) {
         this.pool = Objects.requireNonNull(pool, "pool");
         this.inventoryService = Objects.requireNonNull(inventoryService, "inventoryService");
         this.scopePolicy = Objects.requireNonNull(scopePolicy, "scopePolicy");
@@ -141,6 +163,7 @@ public final class DefaultAfterSaleService implements AfterSaleService {
         this.lifecycleHook = lifecycleHook == null ? OrderLifecycleHook.NOOP : lifecycleHook;
         this.autoConfirmSeconds = autoConfirmSeconds > 0L
                 ? autoConfirmSeconds : DefaultShipmentService.DEFAULT_AUTO_CONFIRM_SECONDS;
+        this.merchantDebtHook = merchantDebtHook == null ? MerchantDebtHook.NOOP : merchantDebtHook;
     }
 
     @Override
@@ -557,11 +580,12 @@ public final class DefaultAfterSaleService implements AfterSaleService {
 
             Future<ClawbackHoldContext> holdCtxFuture = command.decision() == AfterSaleDecision.APPROVE
                     ? prepareClawbackHoldContext(scope, normalizedNo)
-                    : Future.succeededFuture(new ClawbackHoldContext(DEFAULT_CURRENCY, Map.of()));
+                    : Future.succeededFuture(new ClawbackHoldContext(null, DEFAULT_CURRENCY, Map.of()));
 
-            // Stage 1 (TX 1): validate state, pre-hold clawback if needed, advance to REFUNDING
+            // Stage 1 (TX 1): lock merchant (if non-self), validate state, pre-hold clawback if needed, advance to REFUNDING
             return holdCtxFuture.compose(holdCtx -> pool.withTransaction(conn ->
-                    repository.lockByNo(conn, scope.tenantId(), normalizedNo).compose(as -> {
+                    lockMerchantIfNeeded(conn, holdCtx.merchantId()).compose(ignoredLock ->
+                            repository.lockByNo(conn, scope.tenantId(), normalizedNo)).compose(as -> {
                         if (as == null) {
                             return Future.failedFuture(new MallException(
                                     MallErrorCode.AFTER_SALE_NOT_FOUND, "afterSaleNo",
@@ -598,7 +622,7 @@ public final class DefaultAfterSaleService implements AfterSaleService {
                                         .map(detail -> new Stage1Result(detail, false));
                             }
                             String refundNo = as.refundNo() != null ? as.refundNo() : "RF" + as.afterSaleNo();
-                            return reserveMerchantClawbackHoldIfNeeded(conn, scope, as, holdCtx)
+                            return reserveMerchantClawbackHoldIfNeeded(conn, scope, as, holdCtx, false)
                                     .compose(clawback -> repository.updateMerchantReview(
                                             conn, scope.tenantId(), as.id(),
                                             AfterSaleStatus.REFUNDING, refundNo, scope.operatorId(), remark))
@@ -629,9 +653,11 @@ public final class DefaultAfterSaleService implements AfterSaleService {
             AfterSaleActorType actorType = scope.isAdminPlatform()
                     ? AfterSaleActorType.PLATFORM : AfterSaleActorType.MERCHANT;
 
-            // Stage 1 (TX 1): ensureAccounts outside TX, then lock after_sale -> hold clawback -> REFUNDING
+            // Stage 1 (TX 1): ensureAccounts outside TX, then lock merchant -> after_sale -> hold clawback -> REFUNDING
             return prepareClawbackHoldContext(scope, normalizedNo).compose(holdCtx ->
-                    pool.withTransaction(conn -> repository.lockByNo(conn, scope.tenantId(), normalizedNo).compose(as -> {
+                    pool.withTransaction(conn -> lockMerchantIfNeeded(conn, holdCtx.merchantId())
+                            .compose(ignoredLock -> repository.lockByNo(conn, scope.tenantId(), normalizedNo))
+                            .compose(as -> {
                         if (as == null) {
                             return Future.failedFuture(new MallException(
                                     MallErrorCode.AFTER_SALE_NOT_FOUND, "afterSaleNo",
@@ -649,7 +675,7 @@ public final class DefaultAfterSaleService implements AfterSaleService {
                             }
                             boolean effectiveRestock = restockOverride != null ? restockOverride : as.restockOnRefund();
                             String refundNo = as.refundNo() != null ? as.refundNo() : "RF" + as.afterSaleNo();
-                            return reserveMerchantClawbackHoldIfNeeded(conn, scope, as, holdCtx)
+                            return reserveMerchantClawbackHoldIfNeeded(conn, scope, as, holdCtx, false)
                                     .compose(clawback -> repository.markRefundingOnReceipt(
                                             conn, scope.tenantId(), as.id(), refundNo, effectiveRestock))
                                     .compose(v -> repository.insertLog(
@@ -683,11 +709,12 @@ public final class DefaultAfterSaleService implements AfterSaleService {
 
             Future<ClawbackHoldContext> holdCtxFuture = command.decision() == AfterSaleDecision.APPROVE
                     ? prepareClawbackHoldContext(scope, normalizedNo)
-                    : Future.succeededFuture(new ClawbackHoldContext(DEFAULT_CURRENCY, Map.of()));
+                    : Future.succeededFuture(new ClawbackHoldContext(null, DEFAULT_CURRENCY, Map.of()));
 
             return scopePolicy.resolveScope(scope).compose(resolved ->
                     holdCtxFuture.compose(holdCtx ->
-                            pool.withTransaction(conn -> repository.lockByNo(conn, scope.tenantId(), normalizedNo)
+                            pool.withTransaction(conn -> lockMerchantIfNeeded(conn, holdCtx.merchantId())
+                                    .compose(ignoredLock -> repository.lockByNo(conn, scope.tenantId(), normalizedNo))
                                     .compose(as -> {
                                         if (as == null) {
                                             return Future.failedFuture(new MallException(
@@ -711,7 +738,7 @@ public final class DefaultAfterSaleService implements AfterSaleService {
                                             return repository.updateArbitration(
                                                             conn, scope.tenantId(), as.id(),
                                                             AfterSaleStatus.CLOSED_REJECTED, null,
-                                                            scope.operatorId(), remark)
+                                                            scope.operatorId(), remark, 0L, 0L, false)
                                                     .compose(v -> repository.insertLog(
                                                             conn, scope.tenantId(), as.id(), as.afterSaleNo(),
                                                             as.status(), AfterSaleStatus.CLOSED_REJECTED,
@@ -727,7 +754,7 @@ public final class DefaultAfterSaleService implements AfterSaleService {
                                             return repository.updateArbitration(
                                                             conn, scope.tenantId(), as.id(),
                                                             AfterSaleStatus.WAIT_BUYER_RETURN, null,
-                                                            scope.operatorId(), remark)
+                                                            scope.operatorId(), remark, 0L, 0L, false)
                                                     .compose(v -> repository.insertLog(
                                                             conn, scope.tenantId(), as.id(), as.afterSaleNo(),
                                                             as.status(), AfterSaleStatus.WAIT_BUYER_RETURN,
@@ -740,11 +767,14 @@ public final class DefaultAfterSaleService implements AfterSaleService {
                                         }
                                         String refundNo = as.refundNo() != null
                                                 ? as.refundNo() : "RF" + as.afterSaleNo();
-                                        return reserveMerchantClawbackHoldIfNeeded(conn, scope, as, holdCtx)
-                                                .compose(clawback -> repository.updateArbitration(
+                                        return reserveMerchantClawbackHoldIfNeeded(conn, scope, as, holdCtx, true)
+                                                .compose(split -> repository.updateArbitration(
                                                         conn, scope.tenantId(), as.id(),
                                                         AfterSaleStatus.REFUNDING, refundNo,
-                                                        scope.operatorId(), remark))
+                                                        scope.operatorId(), remark,
+                                                        split.payableDeductCents(),
+                                                        split.receivableAdvanceCents(),
+                                                        split.receivableAdvanceFlag()))
                                                 .compose(v -> repository.insertLog(
                                                         conn, scope.tenantId(), as.id(), as.afterSaleNo(),
                                                         as.status(), AfterSaleStatus.REFUNDING,
@@ -785,7 +815,8 @@ public final class DefaultAfterSaleService implements AfterSaleService {
                                 "Retry refund requires REFUNDING status; current=" + initialAs.status()));
                     }
                     return prepareClawbackHoldContext(scope, normalizedNo).compose(holdCtx ->
-                            pool.withTransaction(conn -> repository.lockByNo(conn, tenantId, normalizedNo)
+                            pool.withTransaction(conn -> lockMerchantIfNeeded(conn, holdCtx.merchantId())
+                                    .compose(ignoredLock -> repository.lockByNo(conn, tenantId, normalizedNo))
                                     .compose(as -> {
                                         if (as == null) {
                                             return Future.failedFuture(new MallException(
@@ -806,6 +837,9 @@ public final class DefaultAfterSaleService implements AfterSaleService {
                                                     if (as.merchantId() == 1L) {
                                                         return Future.succeededFuture(false);
                                                     }
+                                                    if (as.receivableAdvanceFlag() && as.payableDeductCents() <= 0L) {
+                                                        return Future.succeededFuture(false);
+                                                    }
                                                     AccountSpec merchantSpec = new AccountSpec(
                                                             MERCHANT_SETTLEMENT_PAYABLE,
                                                             as.merchantId(),
@@ -813,11 +847,20 @@ public final class DefaultAfterSaleService implements AfterSaleService {
                                                     return ledgerPort.hasOpenHoldForBizRefWithConnection(
                                                                     conn, scope, merchantSpec,
                                                                     CLAWBACK_HOLD_BIZ_TYPE, as.afterSaleNo())
-                                                            .compose(hasHold -> hasHold
-                                                                    ? Future.succeededFuture(false)
-                                                                    : reserveMerchantClawbackHoldIfNeeded(
-                                                                            conn, scope, as, holdCtx)
-                                                                            .map(false));
+                                                            .compose(hasHold -> {
+                                                                if (hasHold) {
+                                                                    return Future.succeededFuture(false);
+                                                                }
+                                                                if (as.receivableAdvanceFlag()) {
+                                                                    return holdAmountForClawback(
+                                                                                    conn, scope, as, holdCtx,
+                                                                                    as.payableDeductCents())
+                                                                            .map(false);
+                                                                }
+                                                                return reserveMerchantClawbackHoldIfNeeded(
+                                                                                conn, scope, as, holdCtx, false)
+                                                                        .map(ignoredSplit -> false);
+                                                            });
                                                 });
                                     }))
                                     .recover(cause -> enrichInsufficientBalanceAfterRollback(scope, cause))
@@ -852,23 +895,33 @@ public final class DefaultAfterSaleService implements AfterSaleService {
 
     // ---- Clawback hold pre-reservation & two-phase refund Stages 2 (outside TX) & 3 (atomic TX 2) ----
 
+    private Future<Void> lockMerchantIfNeeded(SqlConnection conn, Long merchantId) {
+        if (merchantId == null || merchantId == 1L) {
+            return Future.succeededFuture();
+        }
+        return first(conn, "SELECT id FROM mall_merchant WHERE id = ? FOR UPDATE", merchantId).mapEmpty();
+    }
+
     private Future<ClawbackHoldContext> prepareClawbackHoldContext(MallScope scope, String afterSaleNo) {
         String tenantId = scope.tenantId();
         return repository.findByNo(pool, tenantId, afterSaleNo).compose(as -> {
             if (as == null || as.merchantId() == 1L) {
-                return Future.succeededFuture(new ClawbackHoldContext(DEFAULT_CURRENCY, Map.of()));
+                return Future.succeededFuture(new ClawbackHoldContext(
+                        as == null ? null : as.merchantId(), DEFAULT_CURRENCY, Map.of()));
             }
             return orderRepository.findPayOrderByNo(pool, tenantId, as.payOrderNo()).compose(payOrder -> {
                 String currency = payOrder != null ? payOrder.currency() : DEFAULT_CURRENCY;
                 return ledgerPort.ensureAccounts(scope, List.of(
-                                new AccountSpec(MERCHANT_SETTLEMENT_PAYABLE, as.merchantId(), currency)))
-                        .map(accounts -> new ClawbackHoldContext(currency, accounts));
+                                new AccountSpec(MERCHANT_SETTLEMENT_PAYABLE, as.merchantId(), currency),
+                                new AccountSpec(MERCHANT_CLAWBACK_RECEIVABLE, as.merchantId(), currency)))
+                        .map(accounts -> new ClawbackHoldContext(as.merchantId(), currency, accounts));
             });
         });
     }
 
-    private Future<Long> reserveMerchantClawbackHoldIfNeeded(SqlConnection conn, MallScope scope, AfterSale as,
-                                                             ClawbackHoldContext holdCtx) {
+    private Future<ClawbackSplit> reserveMerchantClawbackHoldIfNeeded(SqlConnection conn, MallScope scope, AfterSale as,
+                                                                       ClawbackHoldContext holdCtx,
+                                                                       boolean allowAdvance) {
         String tenantId = scope.tenantId();
         return orderRepository.lockOrderByNo(conn, tenantId, as.orderNo()).compose(order -> {
             if (order == null) {
@@ -877,40 +930,64 @@ public final class DefaultAfterSaleService implements AfterSaleService {
             }
             boolean orderSettled = order.status() == OrderStatus.COMPLETED;
             if (!orderSettled || as.merchantId() == 1L) {
-                return Future.succeededFuture(0L);
+                return Future.succeededFuture(new ClawbackSplit(0L, 0L, false));
             }
             long platformPromoBear = as.refundPlatformPromoCents();
             if (as.refundBuyerCents() == 0L && platformPromoBear == 0L) {
-                return Future.succeededFuture(0L);
+                return Future.succeededFuture(new ClawbackSplit(0L, 0L, false));
             }
             return computeOverrideCommission(conn, tenantId, as, order, true).compose(overrideComm -> {
                 long refundGross = Math.addExact(as.refundBuyerCents(), platformPromoBear);
                 long commission = overrideComm == null ? 0L : overrideComm;
                 long clawbackCents = Math.max(0L, refundGross - commission);
                 if (clawbackCents <= 0L) {
-                    return Future.succeededFuture(0L);
+                    return Future.succeededFuture(new ClawbackSplit(0L, 0L, false));
+                }
+                boolean advanceMode = allowAdvance && settlementStrategy.allowArbitrationClawbackAdvance();
+                if (!advanceMode) {
+                    return holdAmountForClawback(conn, scope, as, holdCtx, clawbackCents)
+                            .map(held -> new ClawbackSplit(held, 0L, false));
                 }
                 AccountSpec merchantAccount = new AccountSpec(
                         MERCHANT_SETTLEMENT_PAYABLE, as.merchantId(), holdCtx.currency());
-                var holdReq = new LedgerHoldRequest(
-                        CLAWBACK_HOLD_IDEM_PREFIX + as.afterSaleNo(),
-                        merchantAccount,
-                        clawbackCents,
-                        CLAWBACK_HOLD_EXPIRES_AT,
-                        CLAWBACK_HOLD_BIZ_TYPE,
-                        as.afterSaleNo(),
-                        "After-sale clawback hold " + as.afterSaleNo());
-                return ledgerPort.holdWithConnection(conn, scope, holdReq, holdCtx.resolvedAccounts())
-                        .recover(cause -> {
-                            if (cause instanceof MallException mall && mall.code() == MallErrorCode.INSUFFICIENT_BALANCE) {
-                                return Future.failedFuture(new InsufficientClawbackBalanceSignal(
-                                        as.merchantId(), holdCtx.currency(), clawbackCents, as.afterSaleNo()));
-                            }
-                            return Future.failedFuture(cause);
-                        })
-                        .map(clawbackCents);
+                return ledgerPort.getAccountBalanceWithConnection(conn, scope, merchantAccount)
+                        .compose(bal -> {
+                            long avail = Math.max(0L, bal.availableBalanceCents());
+                            long payableDeduct = Math.min(avail, clawbackCents);
+                            long receivableAdvance = clawbackCents - payableDeduct;
+                            Future<Long> holdFuture = payableDeduct > 0L
+                                    ? holdAmountForClawback(conn, scope, as, holdCtx, payableDeduct)
+                                    : Future.succeededFuture(0L);
+                            return holdFuture.map(held -> new ClawbackSplit(payableDeduct, receivableAdvance, true));
+                        });
             });
         });
+    }
+
+    private Future<Long> holdAmountForClawback(SqlConnection conn, MallScope scope, AfterSale as,
+                                               ClawbackHoldContext holdCtx, long holdAmountCents) {
+        if (holdAmountCents <= 0L) {
+            return Future.succeededFuture(0L);
+        }
+        AccountSpec merchantAccount = new AccountSpec(
+                MERCHANT_SETTLEMENT_PAYABLE, as.merchantId(), holdCtx.currency());
+        var holdReq = new LedgerHoldRequest(
+                CLAWBACK_HOLD_IDEM_PREFIX + as.afterSaleNo(),
+                merchantAccount,
+                holdAmountCents,
+                CLAWBACK_HOLD_EXPIRES_AT,
+                CLAWBACK_HOLD_BIZ_TYPE,
+                as.afterSaleNo(),
+                "After-sale clawback hold " + as.afterSaleNo());
+        return ledgerPort.holdWithConnection(conn, scope, holdReq, holdCtx.resolvedAccounts())
+                .recover(cause -> {
+                    if (cause instanceof MallException mall && mall.code() == MallErrorCode.INSUFFICIENT_BALANCE) {
+                        return Future.failedFuture(new InsufficientClawbackBalanceSignal(
+                                as.merchantId(), holdCtx.currency(), holdAmountCents, as.afterSaleNo()));
+                    }
+                    return Future.failedFuture(cause);
+                })
+                .map(holdAmountCents);
     }
 
     private <T> Future<T> enrichInsufficientBalanceAfterRollback(MallScope scope, Throwable cause) {
@@ -1027,12 +1104,14 @@ public final class DefaultAfterSaleService implements AfterSaleService {
         long merchantPromoBear = orderSettled ? as.refundMerchantPromoCents() : 0L;
         String currency = payOrder.currency();
         if (as.refundBuyerCents() == 0L && platformPromoBear == 0L) {
-            return Future.succeededFuture(new PreparedRefundSettlement(null, Map.of(), currency));
+            return Future.succeededFuture(new PreparedRefundSettlement(
+                    as.merchantId(), null, Map.of(), currency));
         }
         boolean isBalancePay = DefaultOrderService.LEDGER_BALANCE_CHANNEL.equals(payOrder.payChannel());
         String targetRole = isBalancePay ? "BUYER_BALANCE" : "PLATFORM_REFUND_PAYABLE";
         Long refundMemberId = isBalancePay ? order.memberId() : null;
         String txIdemKey = "MALL:AFTER_SALE_REFUNDED:" + as.afterSaleNo();
+        long receivableAdvance = (orderSettled && as.receivableAdvanceFlag()) ? as.receivableAdvanceCents() : 0L;
 
         return settlementStrategy.planSettlement(scope, new SettlementRequest(
                         SettlementEventType.AFTER_SALE_REFUNDED,
@@ -1046,15 +1125,24 @@ public final class DefaultAfterSaleService implements AfterSaleService {
                         targetRole,
                         refundMemberId,
                         overrideCommissionCents,
-                        txIdemKey))
+                        txIdemKey,
+                        List.of(),
+                        receivableAdvance))
                 .compose(plan -> {
                     var unique = new LinkedHashMap<String, AccountSpec>();
                     for (SettlementLeg leg : plan.legs()) {
                         var spec = new AccountSpec(leg.accountRole(), leg.ledgerOwnerId(), currency);
                         unique.putIfAbsent(spec.key(), spec);
                     }
+                    if (as.merchantId() != 1L) {
+                        var payableSpec = new AccountSpec(MERCHANT_SETTLEMENT_PAYABLE, as.merchantId(), currency);
+                        var receivableSpec = new AccountSpec(MERCHANT_CLAWBACK_RECEIVABLE, as.merchantId(), currency);
+                        unique.putIfAbsent(payableSpec.key(), payableSpec);
+                        unique.putIfAbsent(receivableSpec.key(), receivableSpec);
+                    }
                     return ledgerPort.ensureAccounts(scope, List.copyOf(unique.values()))
-                            .map(accounts -> new PreparedRefundSettlement(plan, accounts, currency));
+                            .map(accounts -> new PreparedRefundSettlement(
+                                    as.merchantId(), plan, accounts, currency));
                 });
     }
 
@@ -1063,8 +1151,11 @@ public final class DefaultAfterSaleService implements AfterSaleService {
                                                           PreparedRefundSettlement prep) {
         String tenantId = scope.tenantId();
         return pool.withTransaction(conn ->
-                // Lock order 1: mall_after_sale FOR UPDATE
-                repository.lockByNo(conn, tenantId, afterSaleNo).compose(as -> {
+                // Lock order 0: mall_merchant FOR UPDATE (global lock order)
+                lockMerchantIfNeeded(conn, prep.merchantId())
+                        // Lock order 1: mall_after_sale FOR UPDATE
+                        .compose(ignoredLock -> repository.lockByNo(conn, tenantId, afterSaleNo))
+                        .compose(as -> {
                     if (as == null) {
                         return Future.failedFuture(new MallException(
                                 MallErrorCode.AFTER_SALE_NOT_FOUND, "afterSaleNo",
@@ -1167,6 +1258,20 @@ public final class DefaultAfterSaleService implements AfterSaleService {
                                                                  conn, TOPIC_AFTER_SALE_REFUNDED,
                                                                  "AFTER_SALE_REFUNDED:" + as.afterSaleNo(),
                                                                  payloadJson, Instant.now());
+                                                     })
+                                                     .compose(v -> {
+                                                         if (!expectedOrderSettled
+                                                                 || !as.receivableAdvanceFlag()
+                                                                 || as.receivableAdvanceCents() <= 0L) {
+                                                             return Future.succeededFuture();
+                                                         }
+                                                         return merchantDebtHook.onClawbackAdvanced(conn,
+                                                                 new ClawbackAdvanceEvent(
+                                                                         scope, tenantId, as.merchantId(),
+                                                                         as.id(), as.afterSaleNo(),
+                                                                         order.id(), order.orderNo(),
+                                                                         as.receivableAdvanceCents(),
+                                                                         prep.currency(), scope.operatorId()));
                                                      })
                                                      .compose(v -> expectedOrderSettled
                                                              ? repository.sumPreSettlementRefundBuyer(
@@ -1272,10 +1377,12 @@ public final class DefaultAfterSaleService implements AfterSaleService {
 
     private record Stage1Result(AfterSaleDetail detail, boolean triggerRefund) {}
 
-    private record ClawbackHoldContext(String currency, Map<String, String> resolvedAccounts) {}
+    private record ClawbackHoldContext(Long merchantId, String currency, Map<String, String> resolvedAccounts) {}
 
-    private record PreparedRefundSettlement(SettlementPlan plan, Map<String, String> resolvedAccounts,
-                                            String currency) {}
+    private record ClawbackSplit(long payableDeductCents, long receivableAdvanceCents, boolean receivableAdvanceFlag) {}
+
+    private record PreparedRefundSettlement(long merchantId, SettlementPlan plan,
+                                            Map<String, String> resolvedAccounts, String currency) {}
 
     private static final class InsufficientClawbackBalanceSignal extends RuntimeException {
         private final long merchantId;
