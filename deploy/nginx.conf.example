@@ -1,0 +1,153 @@
+# LedgerMall 生产环境三端合一 Nginx 反向代理模板（Storefront + Admin + Merchant）
+#
+# 使用前须知：
+# 1. 请勿直接覆盖宿主机已有配置，先按实际域名、TLS 证书与静态构建目录路径调整后启用。
+# 2. 构建多端 sub-path 产物时，请显式传入对应的 VITE_BASE_PATH：
+#      - Admin:      VITE_BASE_PATH=/admin/ npm run build:admin
+#      - Merchant:   VITE_BASE_PATH=/merchant/ npm run build:merchant   (Path A 自营部署可省略构建并注释下方 /merchant/ 块)
+#      - Storefront: VITE_BASE_PATH=/ VITE_ENABLE_MOCK_PAY=false npm run build:storefront
+# 3. 生产构建 Storefront 严禁开启 VITE_ENABLE_MOCK_PAY=true，严禁在前端注入真实支付签名密钥。
+
+upstream ledgermall_api {
+    # 宿主机直接运行 Fat-Jar 时使用 127.0.0.1:8080；
+    # 若 Nginx 运行在 Docker 容器中桥接宿主机后端，可改为 host.docker.internal:8080 或宿主机内网 IP:8080。
+    server 127.0.0.1:8080 max_fails=3 fail_timeout=10s;
+    keepalive 32;
+}
+
+server {
+    listen 80;
+    # 生产环境建议启用 HTTPS 443 并配置 HTTP -> HTTPS 301 重定向：
+    # listen 443 ssl http2;
+    # ssl_certificate     /etc/nginx/certs/ledgermall.crt;
+    # ssl_certificate_key /etc/nginx/certs/ledgermall.key;
+
+    server_name mall.example.com;
+
+    # 基础安全响应头（注意：子 location 若使用 add_header 会覆盖 server 级 add_header，下方静态块已显式继承）
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    # Content-Security-Policy 基线示例（按实际 CDN/字体/图片域收紧）：
+    # add_header Content-Security-Policy "default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self';" always;
+
+    client_max_body_size 10m;
+
+    # ---- 后端 API 反向代理（含支付网关 HMAC-SHA256 签名回调透传） ----
+    location /api/ {
+        proxy_pass http://ledgermall_api;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        # 显式透传支付网关回调签名头，确保验签载荷与请求头无损抵达后端
+        proxy_set_header X-Mall-Signature $http_x_mall_signature;
+        proxy_pass_header X-Mall-Signature;
+
+        # 关闭缓冲延迟并设置合理超时
+        proxy_buffering off;
+        proxy_request_buffering off;
+        proxy_connect_timeout 5s;
+        proxy_send_timeout 30s;
+        proxy_read_timeout 60s;
+    }
+
+    # ---- 健康检查端点代理 ----
+    location /health/ {
+        proxy_pass http://ledgermall_api;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        proxy_buffering off;
+        proxy_connect_timeout 3s;
+        proxy_read_timeout 10s;
+    }
+
+    # ---- 1) 平台运营管理后台 SPA (/admin/) ----
+    # 构建命令：VITE_BASE_PATH=/admin/ npm run build:admin
+    location = /admin {
+        return 301 /admin/;
+    }
+
+    location = /admin/index.html {
+        alias /var/www/ledgermall/apps/admin/dist/index.html;
+        add_header Cache-Control "no-cache, no-store, must-revalidate" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "SAMEORIGIN" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    }
+
+    location ^~ /admin/assets/ {
+        alias /var/www/ledgermall/apps/admin/dist/assets/;
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "SAMEORIGIN" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    }
+
+    location ^~ /admin/ {
+        alias /var/www/ledgermall/apps/admin/dist/;
+        index index.html;
+        try_files $uri $uri/ /admin/index.html;
+    }
+
+    # ---- 2) 商户工作台 SPA (/merchant/) ----
+    # 构建命令：VITE_BASE_PATH=/merchant/ npm run build:merchant
+    # 注意：若采用 Path A（B2C 自营单店）部署，请直接注释或删除整个 /merchant* location 块。
+    location = /merchant {
+        return 301 /merchant/;
+    }
+
+    location = /merchant/index.html {
+        alias /var/www/ledgermall/apps/merchant/dist/index.html;
+        add_header Cache-Control "no-cache, no-store, must-revalidate" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "SAMEORIGIN" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    }
+
+    location ^~ /merchant/assets/ {
+        alias /var/www/ledgermall/apps/merchant/dist/assets/;
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "SAMEORIGIN" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    }
+
+    location ^~ /merchant/ {
+        alias /var/www/ledgermall/apps/merchant/dist/;
+        index index.html;
+        try_files $uri $uri/ /merchant/index.html;
+    }
+
+    # ---- 3) C 端商城前台 SPA (/) ----
+    # 构建命令：VITE_BASE_PATH=/ VITE_ENABLE_MOCK_PAY=false npm run build:storefront
+    root /var/www/ledgermall/apps/storefront/dist;
+    index index.html;
+
+    location = /index.html {
+        add_header Cache-Control "no-cache, no-store, must-revalidate" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "SAMEORIGIN" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    }
+
+    location ^~ /assets/ {
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "SAMEORIGIN" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    }
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}

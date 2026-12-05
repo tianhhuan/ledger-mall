@@ -1,0 +1,25 @@
+{
+  "name": "@ledgermall/ui",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./styles/tokens.css": "./src/styles/tokens.css"
+  },
+  "scripts": {
+    "type-check": "vue-tsc --noEmit"
+  },
+  "dependencies": {
+    "@ledgermall/api": "*",
+    "@lucide/vue": "^1.83.0",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "reka-ui": "^2.12.0",
+    "tailwind-merge": "^3.7.1",
+    "vue": "~3.5.0",
+    "vue-sonner": "^2.0.9"
+  }
+}

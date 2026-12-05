@@ -5,3 +5,10 @@ contracts/generated/
 .idea/
 *.iml
 *.log
+node_modules/
+dist/
+.vite/
+coverage/
+*.tsbuildinfo
+.env.local
+.env.*.local

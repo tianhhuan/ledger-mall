@@ -1,0 +1,323 @@
+import {
+  createRealmClient,
+  createRealmTokenStore,
+  hasModule,
+  unwrapData,
+  type B2b2cComponents,
+  type B2b2cPaths,
+  type RealmTokenStore,
+  type StorageLike,
+} from '@ledgermall/api'
+
+export type MerchantSchemas = B2b2cComponents['schemas']
+
+export type SystemModule = MerchantSchemas['SystemModule']
+export type SystemModuleListResponse = MerchantSchemas['SystemModuleListResponse']
+
+export type MerchantRole = MerchantSchemas['MallB2b2cMerchantRole']
+export type ApplicationStatus = MerchantSchemas['MallB2b2cApplicationStatus']
+export type SubmitApplicationRequest = MerchantSchemas['MallB2b2cSubmitApplicationRequest']
+export type ApplicationView = MerchantSchemas['MallB2b2cApplicationView']
+export type ApplicationResult = MerchantSchemas['MallB2b2cApplicationResult']
+
+export type MerchantLoginRequest = MerchantSchemas['MallMerchantLoginRequest']
+export type MerchantLoginResponse = MerchantSchemas['MallMerchantLoginResponse']
+export type MerchantMeResponse = MerchantSchemas['MallMerchantMeResponse']
+export type MerchantOperatorView = MerchantSchemas['MallMerchantOperatorView']
+export type CreateOperatorRequest = MerchantSchemas['MallMerchantCreateOperatorRequest']
+export type UpdateOperatorStatusRequest = MerchantSchemas['MallMerchantUpdateOperatorStatusRequest']
+export type MerchantView = MerchantSchemas['MallB2b2cMerchantView']
+export type LedgerBalanceView = MerchantSchemas['MallB2b2cLedgerBalanceView']
+
+export type CategoryTreeNode = MerchantSchemas['MallCategoryTreeNode']
+export type SpuView = MerchantSchemas['MallSpuView']
+export type SpuDetailView = MerchantSchemas['MallSpuDetailView']
+export type SpuPage = MerchantSchemas['MallSpuPage']
+export type SpuCreateRequest = MerchantSchemas['MallSpuCreateRequest']
+export type SkuCreateRequest = MerchantSchemas['MallSkuCreateRequest']
+export type AdminSkuView = MerchantSchemas['MallAdminSkuView']
+export type SaleStatus = MerchantSchemas['MallSaleStatus']
+export type AuditStatus = MerchantSchemas['MallAuditStatus']
+export type ItemType = MerchantSchemas['MallItemType']
+export type StoreSpuDetailView = MerchantSchemas['MallStoreSpuDetailView']
+
+export type OrderStatus = MerchantSchemas['MallOrderStatus']
+export type OrderView = MerchantSchemas['MallOrderView']
+export type OrderPage = MerchantSchemas['MallOrderPage']
+export type CreateShipmentRequest = MerchantSchemas['MallCreateShipmentRequest']
+export type ShipmentItemInput = MerchantSchemas['MallShipmentItemInput']
+export type ShipmentDetailView = MerchantSchemas['MallShipmentDetailView']
+
+export type AfterSaleDecision = MerchantSchemas['MallAfterSaleDecision']
+export type AfterSaleStatus = MerchantSchemas['MallAfterSaleStatus']
+export type AfterSaleView = MerchantSchemas['MallAfterSaleView']
+export type AfterSaleDetailView = MerchantSchemas['MallAfterSaleDetailView']
+export type ReviewAfterSaleRequest = MerchantSchemas['MallReviewAfterSaleRequest']
+
+export type SettlementStatus = MerchantSchemas['MallB2b2cSettlementStatus']
+export type SettlementView = MerchantSchemas['MallB2b2cSettlementView']
+export type SettlementItemView = MerchantSchemas['MallB2b2cSettlementItemView']
+export type SettlementDetailView = MerchantSchemas['MallB2b2cSettlementDetailView']
+export type SettlementPage = MerchantSchemas['MallB2b2cSettlementPage']
+
+export type WithdrawalStatus = MerchantSchemas['MallB2b2cWithdrawalStatus']
+export type WithdrawalView = MerchantSchemas['MallB2b2cWithdrawalView']
+export type WithdrawalLogView = MerchantSchemas['MallB2b2cWithdrawalLogView']
+export type WithdrawalDetailView = MerchantSchemas['MallB2b2cWithdrawalDetailView']
+export type WithdrawalPage = MerchantSchemas['MallB2b2cWithdrawalPage']
+export type ApplyWithdrawalRequest = MerchantSchemas['MallMerchantApplyWithdrawalRequest']
+export type RemarkRequest = MerchantSchemas['MallB2b2cRemarkRequest']
+
+export interface ModuleProbeResult {
+  b2b2cEnabled: boolean
+  modules: SystemModule[]
+  source: 'system-modules' | 'route-probe'
+}
+
+export interface CreateMerchantApiOptions {
+  baseUrl?: string
+  storage?: StorageLike
+  fetch?: typeof globalThis.fetch
+  onUnauthorized?: () => void
+  tokenStore?: RealmTokenStore
+}
+
+export function createMerchantApi(options: CreateMerchantApiOptions = {}) {
+  const baseUrl = options.baseUrl ?? ''
+  const fetchImpl = options.fetch ?? globalThis.fetch.bind(globalThis)
+  const tokenStore: RealmTokenStore =
+    options.tokenStore ?? createRealmTokenStore('merchant', options.storage)
+
+  const client = createRealmClient<B2b2cPaths>({
+    realm: 'merchant',
+    baseUrl,
+    tokenStore,
+    fetch: options.fetch,
+    onUnauthorized: () => {
+      options.onUnauthorized?.()
+    },
+  })
+
+  function buildUrl(path: string): string {
+    return baseUrl ? `${baseUrl}${path}` : path
+  }
+
+  return {
+    tokenStore,
+
+    /**
+     * Probes deployment path at startup without triggering merchant token eviction
+     * and without calling any `/api/v1/mall/merchant/*` or onboarding endpoint.
+     */
+    async probeB2b2cAvailability(): Promise<ModuleProbeResult> {
+      const modulesRes = await fetchImpl(buildUrl('/api/v1/system/modules'), {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+      })
+
+      if (modulesRes.ok) {
+        const body = (await modulesRes.json()) as Partial<SystemModuleListResponse>
+        const modules = Array.isArray(body.items) ? body.items : []
+        return {
+          b2b2cEnabled: hasModule(modules, 'mall-b2b2c'),
+          modules,
+          source: 'system-modules',
+        }
+      }
+
+      // Real ledger-gate Fat-Jars require Admin bearerAuth on `/api/v1/system/modules` (401).
+      // Fall back to safe non-merchant route existence probing:
+      // - Path A (b2c) mounts `/api/v1/mall/b2c/loyalty/me` (401 without member token)
+      // - Path B (b2b2c) mounts `/api/v1/mall/admin/merchants` (401 without admin token) and returns 404 on b2c route
+      if (modulesRes.status === 401 || modulesRes.status === 403) {
+        const b2cRes = await fetchImpl(buildUrl('/api/v1/mall/b2c/loyalty/me'), {
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+        })
+        if (b2cRes.status !== 404) {
+          return {
+            b2b2cEnabled: false,
+            modules: [],
+            source: 'route-probe',
+          }
+        }
+        const b2b2cRes = await fetchImpl(buildUrl('/api/v1/mall/admin/merchants'), {
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+        })
+        return {
+          b2b2cEnabled: b2b2cRes.status !== 404,
+          modules: [],
+          source: 'route-probe',
+        }
+      }
+
+      throw new Error(`模块探测失败（HTTP ${modulesRes.status}）`)
+    },
+
+    // Public onboarding
+    async submitOnboardingApplication(body: SubmitApplicationRequest): Promise<ApplicationResult> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/b2b2c/onboarding/applications', { body }),
+      )
+    },
+
+    // Merchant auth
+    async login(body: MerchantLoginRequest): Promise<MerchantLoginResponse> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/merchant/auth/login', { body }),
+      )
+    },
+    async logout(): Promise<void> {
+      await client.POST('/api/v1/mall/merchant/auth/logout')
+    },
+    async me(): Promise<MerchantMeResponse> {
+      return unwrapData(await client.GET('/api/v1/mall/merchant/me'))
+    },
+
+    // Sub-operators (OWNER only)
+    async createOperator(body: CreateOperatorRequest): Promise<MerchantOperatorView> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/merchant/operators', { body }),
+      )
+    },
+    async updateOperatorStatus(
+      operatorId: string,
+      body: UpdateOperatorStatusRequest,
+    ): Promise<MerchantOperatorView> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/merchant/operators/{operatorId}/status', {
+          params: { path: { operatorId } },
+          body,
+        }),
+      )
+    },
+
+    // Catalog & Products
+    async listCategories(): Promise<CategoryTreeNode[]> {
+      const res = unwrapData(await client.GET('/api/v1/mall/categories'))
+      return res.items
+    },
+    async listSpus(query?: {
+      page?: number
+      pageSize?: number
+      saleStatus?: SaleStatus
+      auditStatus?: AuditStatus
+      categoryId?: string
+      keyword?: string
+    }): Promise<SpuPage> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/merchant/spus', {
+          params: { query },
+        }),
+      )
+    },
+    async createSpu(body: SpuCreateRequest): Promise<SpuDetailView> {
+      return unwrapData(await client.POST('/api/v1/mall/merchant/spus', { body }))
+    },
+    async publishSpu(id: string): Promise<SpuDetailView> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/merchant/spus/{id}/publish', {
+          params: { path: { id } },
+        }),
+      )
+    },
+    async getStoreSpuDetail(id: string): Promise<StoreSpuDetailView> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/spus/{id}', {
+          params: { path: { id } },
+        }),
+      )
+    },
+
+    // Orders & Shipments
+    async listOrders(query?: {
+      page?: number
+      pageSize?: number
+      status?: OrderStatus
+      orderNo?: string
+      payOrderNo?: string
+    }): Promise<OrderPage> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/merchant/orders', {
+          params: { query },
+        }),
+      )
+    },
+    async createShipment(
+      orderNo: string,
+      body: CreateShipmentRequest,
+    ): Promise<ShipmentDetailView> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/merchant/orders/{orderNo}/shipments', {
+          params: { path: { orderNo } },
+          body,
+        }),
+      )
+    },
+
+    // After-sales
+    async reviewAfterSale(
+      afterSaleNo: string,
+      body: ReviewAfterSaleRequest,
+    ): Promise<AfterSaleDetailView> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/merchant/after-sales/{afterSaleNo}/review', {
+          params: { path: { afterSaleNo } },
+          body,
+        }),
+      )
+    },
+
+    // Settlements (OWNER / FINANCE)
+    async listSettlements(query?: {
+      page?: number
+      pageSize?: number
+      status?: SettlementStatus
+    }): Promise<SettlementPage> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/merchant/settlements', {
+          params: { query },
+        }),
+      )
+    },
+    async confirmSettlement(settlementNo: string): Promise<SettlementDetailView> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/merchant/settlements/{settlementNo}/confirm', {
+          params: { path: { settlementNo } },
+        }),
+      )
+    },
+
+    // Withdrawals (OWNER / FINANCE)
+    async listWithdrawals(query?: {
+      page?: number
+      pageSize?: number
+      status?: WithdrawalStatus
+    }): Promise<WithdrawalPage> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/merchant/withdrawals', {
+          params: { query },
+        }),
+      )
+    },
+    async applyWithdrawal(body: ApplyWithdrawalRequest): Promise<WithdrawalDetailView> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/merchant/withdrawals', { body }),
+      )
+    },
+    async cancelWithdrawal(
+      withdrawalNo: string,
+      body?: RemarkRequest,
+    ): Promise<WithdrawalDetailView> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/merchant/withdrawals/{withdrawalNo}/cancel', {
+          params: { path: { withdrawalNo } },
+          body: body ?? {},
+        }),
+      )
+    },
+  }
+}
+
+export type MerchantApi = ReturnType<typeof createMerchantApi>

@@ -1,0 +1,121 @@
+import type { MerchantRole } from '@/api/merchantClient'
+
+export interface MerchantNavItem {
+  id: string
+  title: string
+  path: string
+  routeName: string
+  icon:
+    | 'overview'
+    | 'operators'
+    | 'products'
+    | 'orders'
+    | 'afterSales'
+    | 'settlements'
+    | 'withdrawals'
+  allowedRoles: readonly MerchantRole[]
+}
+
+export interface MerchantNavGroup {
+  id: string
+  title: string
+  items: MerchantNavItem[]
+}
+
+export const MERCHANT_NAVIGATION: MerchantNavGroup[] = [
+  {
+    id: 'workspace',
+    title: '工作台',
+    items: [
+      {
+        id: 'overview',
+        title: '商户总览',
+        path: '/',
+        routeName: 'overview',
+        icon: 'overview',
+        allowedRoles: ['OWNER', 'OPERATOR', 'FINANCE'],
+      },
+      {
+        id: 'operators',
+        title: '操作员与安全',
+        path: '/operators',
+        routeName: 'operators',
+        icon: 'operators',
+        allowedRoles: ['OWNER'],
+      },
+    ],
+  },
+  {
+    id: 'operations',
+    title: '经营与履约',
+    items: [
+      {
+        id: 'products',
+        title: '商品与库存',
+        path: '/products',
+        routeName: 'products',
+        icon: 'products',
+        allowedRoles: ['OWNER', 'OPERATOR'],
+      },
+      {
+        id: 'orders',
+        title: '订单与多包裹发货',
+        path: '/orders',
+        routeName: 'orders',
+        icon: 'orders',
+        allowedRoles: ['OWNER', 'OPERATOR'],
+      },
+      {
+        id: 'after-sales',
+        title: '售后初审台',
+        path: '/after-sales',
+        routeName: 'after-sales',
+        icon: 'afterSales',
+        allowedRoles: ['OWNER', 'OPERATOR'],
+      },
+    ],
+  },
+  {
+    id: 'finance',
+    title: '结算与资金',
+    items: [
+      {
+        id: 'settlements',
+        title: '结算对账单',
+        path: '/settlements',
+        routeName: 'settlements',
+        icon: 'settlements',
+        allowedRoles: ['OWNER', 'FINANCE'],
+      },
+      {
+        id: 'withdrawals',
+        title: '提现与打款追踪',
+        path: '/withdrawals',
+        routeName: 'withdrawals',
+        icon: 'withdrawals',
+        allowedRoles: ['OWNER', 'FINANCE'],
+      },
+    ],
+  },
+]
+
+export function isRoleAllowed(
+  role: MerchantRole | null | undefined,
+  allowedRoles?: readonly MerchantRole[],
+): boolean {
+  if (!allowedRoles || allowedRoles.length === 0) return true
+  if (!role) return false
+  return allowedRoles.includes(role)
+}
+
+export function filterMerchantNavigation(
+  groups: readonly MerchantNavGroup[],
+  role: MerchantRole | null | undefined,
+): MerchantNavGroup[] {
+  return groups
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) => isRoleAllowed(role, item.allowedRoles)),
+    }))
+    .filter((group) => group.items.length > 0)
+}

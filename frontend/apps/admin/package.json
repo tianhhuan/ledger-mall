@@ -1,0 +1,21 @@
+{
+  "name": "@ledgermall/admin",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "type-check": "vue-tsc --noEmit"
+  },
+  "dependencies": {
+    "@ledgermall/api": "*",
+    "@ledgermall/ui": "*",
+    "@lucide/vue": "^1.83.0",
+    "pinia": "^3.0.4",
+    "reka-ui": "^2.12.0",
+    "vue": "~3.5.0",
+    "vue-router": "^4.6.5"
+  }
+}

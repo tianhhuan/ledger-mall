@@ -1,0 +1,235 @@
+import { hasModule } from '@ledgermall/api'
+import type { SystemModule } from '@/api/adminClient'
+
+export type MallModuleRequirement = 'mall' | 'mall-b2c' | 'mall-b2b2c'
+
+export interface AdminNavItem {
+  id: string
+  title: string
+  path: string
+  routeName: string
+  icon:
+    | 'overview'
+    | 'reconcile'
+    | 'categories'
+    | 'products'
+    | 'orders'
+    | 'afterSales'
+    | 'coupons'
+    | 'shipping'
+    | 'loyalty'
+    | 'points'
+    | 'merchants'
+    | 'commissions'
+    | 'settlements'
+    | 'withdrawals'
+  requiredModule?: MallModuleRequirement
+  requiredPermission?: string
+  placeholder?: boolean
+  badgeText?: string
+}
+
+export interface AdminNavGroup {
+  id: string
+  title: string
+  requiredModule?: MallModuleRequirement
+  items: AdminNavItem[]
+}
+
+export const ADMIN_NAVIGATION: AdminNavGroup[] = [
+  {
+    id: 'overview-ops',
+    title: '总览与运维',
+    requiredModule: 'mall',
+    items: [
+      {
+        id: 'overview',
+        title: '工作台总览',
+        path: '/',
+        routeName: 'overview',
+        icon: 'overview',
+        requiredModule: 'mall',
+      },
+      {
+        id: 'ops-reconcile',
+        title: '账本对账巡检',
+        path: '/ops/reconcile',
+        routeName: 'ops-reconcile',
+        icon: 'reconcile',
+        requiredModule: 'mall',
+        requiredPermission: 'mall:ops:read',
+      },
+    ],
+  },
+  {
+    id: 'catalog-trade',
+    title: '商品与交易',
+    requiredModule: 'mall',
+    items: [
+      {
+        id: 'catalog-categories',
+        title: '商品类目管理',
+        path: '/catalog/categories',
+        routeName: 'catalog-categories',
+        icon: 'categories',
+        requiredModule: 'mall',
+        requiredPermission: 'mall:category:read',
+      },
+      {
+        id: 'catalog-products',
+        title: '商品与库存中心',
+        path: '/catalog/products',
+        routeName: 'catalog-products',
+        icon: 'products',
+        requiredModule: 'mall',
+        requiredPermission: 'mall:product:read',
+      },
+      {
+        id: 'trade-orders',
+        title: '订单与发货台',
+        path: '/trade/orders',
+        routeName: 'trade-orders',
+        icon: 'orders',
+        requiredModule: 'mall',
+        requiredPermission: 'mall:order:read',
+      },
+      {
+        id: 'trade-after-sales',
+        title: '售后审核与仲裁',
+        path: '/trade/after-sales',
+        routeName: 'trade-after-sales',
+        icon: 'afterSales',
+        requiredModule: 'mall',
+        requiredPermission: 'mall:after-sale:read',
+      },
+      {
+        id: 'marketing-coupons',
+        title: '优惠券管理',
+        path: '/marketing/coupons',
+        routeName: 'marketing-coupons',
+        icon: 'coupons',
+        requiredModule: 'mall',
+        requiredPermission: 'mall:coupon:read',
+      },
+      {
+        id: 'fulfillment-shipping',
+        title: '运费模板管理',
+        path: '/fulfillment/shipping-templates',
+        routeName: 'fulfillment-shipping-templates',
+        icon: 'shipping',
+        requiredModule: 'mall',
+        requiredPermission: 'mall:shipping:read',
+      },
+    ],
+  },
+  {
+    id: 'b2c-loyalty',
+    title: '自营会员积分',
+    requiredModule: 'mall-b2c',
+    items: [
+      {
+        id: 'b2c-tiers',
+        title: '会员等级配置',
+        path: '/b2c/tiers',
+        routeName: 'b2c-tiers',
+        icon: 'loyalty',
+        requiredModule: 'mall-b2c',
+        requiredPermission: 'mall:b2c-loyalty:read',
+      },
+      {
+        id: 'b2c-loyalty',
+        title: '会员积分查询与调账',
+        path: '/b2c/loyalty',
+        routeName: 'b2c-loyalty',
+        icon: 'points',
+        requiredModule: 'mall-b2c',
+        requiredPermission: 'mall:b2c-loyalty:read',
+      },
+    ],
+  },
+  {
+    id: 'b2b2c-governance',
+    title: '多商户平台治理',
+    requiredModule: 'mall-b2b2c',
+    items: [
+      {
+        id: 'b2b2c-merchants',
+        title: '商户入驻与治理',
+        path: '/b2b2c/merchants',
+        routeName: 'b2b2c-merchants',
+        icon: 'merchants',
+        requiredModule: 'mall-b2b2c',
+        requiredPermission: 'mall:merchant:read',
+      },
+      {
+        id: 'b2b2c-commissions',
+        title: '多级抽佣管理',
+        path: '/b2b2c/commissions',
+        routeName: 'b2b2c-commissions',
+        icon: 'commissions',
+        requiredModule: 'mall-b2b2c',
+        requiredPermission: 'mall:merchant:read',
+      },
+      {
+        id: 'b2b2c-settlements',
+        title: '结算对账与批量任务',
+        path: '/b2b2c/settlements',
+        routeName: 'b2b2c-settlements',
+        icon: 'settlements',
+        requiredModule: 'mall-b2b2c',
+        requiredPermission: 'mall:settlement:read',
+      },
+      {
+        id: 'b2b2c-withdrawals',
+        title: '提现审核与打款台',
+        path: '/b2b2c/withdrawals',
+        routeName: 'b2b2c-withdrawals',
+        icon: 'withdrawals',
+        requiredModule: 'mall-b2b2c',
+        requiredPermission: 'mall:settlement:read',
+      },
+    ],
+  },
+]
+
+export interface AccessContext {
+  modules: readonly SystemModule[]
+  permissions: readonly string[]
+  isSuperAdmin?: boolean
+}
+
+export function hasRequiredPermission(ctx: AccessContext, permission?: string): boolean {
+  if (!permission) return true
+  if (ctx.isSuperAdmin) return true
+  return ctx.permissions.includes(permission)
+}
+
+export function canAccessRequirement(
+  requirement: { requiredModule?: MallModuleRequirement; requiredPermission?: string },
+  ctx: AccessContext,
+): { allowed: true } | { allowed: false; reason: 'module-disabled' | 'forbidden' } {
+  if (requirement.requiredModule && !hasModule(ctx.modules, requirement.requiredModule)) {
+    return { allowed: false, reason: 'module-disabled' }
+  }
+  if (!hasRequiredPermission(ctx, requirement.requiredPermission)) {
+    return { allowed: false, reason: 'forbidden' }
+  }
+  return { allowed: true }
+}
+
+export function filterNavigation(
+  groups: readonly AdminNavGroup[],
+  ctx: AccessContext,
+): AdminNavGroup[] {
+  const result: AdminNavGroup[] = []
+  for (const group of groups) {
+    if (group.requiredModule && !hasModule(ctx.modules, group.requiredModule)) {
+      continue
+    }
+    const items = group.items.filter((item) => canAccessRequirement(item, ctx).allowed)
+    if (items.length > 0) {
+      result.push({ ...group, items })
+    }
+  }
+  return result
+}

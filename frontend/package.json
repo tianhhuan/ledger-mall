@@ -1,0 +1,40 @@
+{
+  "name": "ledger-mall-frontend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/mall-api",
+    "packages/mall-ui",
+    "apps/admin",
+    "apps/merchant",
+    "apps/storefront"
+  ],
+  "scripts": {
+    "gen:api": "bash ../scripts/gen-frontend-api.sh",
+    "dev:admin": "npm --workspace=@ledgermall/admin run dev",
+    "build:admin": "npm --workspace=@ledgermall/admin run build",
+    "preview:admin": "npm --workspace=@ledgermall/admin run preview",
+    "dev:merchant": "npm --workspace=@ledgermall/merchant run dev",
+    "build:merchant": "npm --workspace=@ledgermall/merchant run build",
+    "preview:merchant": "npm --workspace=@ledgermall/merchant run preview",
+    "dev:storefront": "npm --workspace=@ledgermall/storefront run dev",
+    "build:storefront": "npm --workspace=@ledgermall/storefront run build",
+    "preview:storefront": "npm --workspace=@ledgermall/storefront run preview",
+    "build:all": "npm run build:admin && npm run build:merchant && npm run build:storefront",
+    "type-check": "npm --workspace=@ledgermall/api run type-check && npm --workspace=@ledgermall/ui run type-check && npm --workspace=@ledgermall/admin run type-check && npm --workspace=@ledgermall/merchant run type-check && npm --workspace=@ledgermall/storefront run type-check",
+    "test:unit": "vitest run"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^24.0.0",
+    "@vitejs/plugin-vue": "^5.2.4",
+    "@vue/test-utils": "^2.4.6",
+    "happy-dom": "^17.4.4",
+    "openapi-typescript": "^7.13.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "~5.9.0",
+    "vitest": "^3.2.7",
+    "vue-tsc": "^3.1.5"
+  }
+}

@@ -1,0 +1,199 @@
+import {
+  createRealmClient,
+  unwrapData,
+  type B2b2cComponents,
+  type B2b2cPaths,
+} from '@ledgermall/api'
+import { getAdminApi } from '@/stores/auth'
+import type { CreateAdminApiOptions } from './adminClient'
+
+export type B2b2cSchemas = B2b2cComponents['schemas']
+export type ApplicationStatus = B2b2cSchemas['MallB2b2cApplicationStatus']
+export type ApplicationView = B2b2cSchemas['MallB2b2cApplicationView']
+export type ApplicationPage = B2b2cSchemas['MallB2b2cApplicationPage']
+export type ReviewApplicationRequest = B2b2cSchemas['MallB2b2cReviewApplicationRequest']
+export type MerchantView = B2b2cSchemas['MallB2b2cMerchantView']
+export type MerchantPage = B2b2cSchemas['MallB2b2cMerchantPage']
+export type UpdateMerchantStatusRequest = B2b2cSchemas['MallB2b2cUpdateMerchantStatusRequest']
+export type UpdateMerchantCommissionRequest = B2b2cSchemas['MallB2b2cUpdateMerchantCommissionRequest']
+export type CategoryCommissionView = B2b2cSchemas['MallB2b2cCategoryCommissionView']
+export type UpsertCategoryCommissionRequest = B2b2cSchemas['MallB2b2cUpsertCategoryCommissionRequest']
+export type SettlementStatus = B2b2cSchemas['MallB2b2cSettlementStatus']
+export type SettlementDetailView = B2b2cSchemas['MallB2b2cSettlementDetailView']
+export type SettlementPage = B2b2cSchemas['MallB2b2cSettlementPage']
+export type GenerateSettlementRequest = B2b2cSchemas['MallB2b2cGenerateSettlementRequest']
+export type SettlementJobRunView = B2b2cSchemas['MallB2b2cSettlementJobRunView']
+export type SettlementJobRunPage = B2b2cSchemas['MallB2b2cSettlementJobRunPage']
+export type RunSettlementJobRequest = B2b2cSchemas['MallB2b2cRunSettlementJobRequest']
+export type WithdrawalStatus = B2b2cSchemas['MallB2b2cWithdrawalStatus']
+export type WithdrawalDetailView = B2b2cSchemas['MallB2b2cWithdrawalDetailView']
+export type WithdrawalPage = B2b2cSchemas['MallB2b2cWithdrawalPage']
+export type RemarkRequest = B2b2cSchemas['MallB2b2cRemarkRequest']
+
+export function createB2b2cAdminApi(options?: CreateAdminApiOptions) {
+  const resolved = options ?? getAdminApi().clientOptions
+  const tokenStore = resolved.tokenStore ?? getAdminApi().tokenStore
+  const client = createRealmClient<B2b2cPaths>({
+    realm: 'admin',
+    baseUrl: resolved.baseUrl ?? '',
+    tokenStore,
+    fetch: resolved.fetch,
+    onUnauthorized: () => {
+      resolved.onUnauthorized?.()
+    },
+  })
+
+  return {
+    async listApplications(query?: {
+      page?: number
+      pageSize?: number
+      status?: ApplicationStatus
+    }): Promise<ApplicationPage> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/admin/merchants/applications', {
+          params: { query },
+        }),
+      )
+    },
+    async reviewApplication(
+      applicationNo: string,
+      body: ReviewApplicationRequest,
+    ): Promise<ApplicationView> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/admin/merchants/applications/{applicationNo}/review', {
+          params: { path: { applicationNo } },
+          body,
+        }),
+      )
+    },
+    async listMerchants(query?: {
+      page?: number
+      pageSize?: number
+      status?: 'ACTIVE' | 'FROZEN' | 'CLOSED'
+    }): Promise<MerchantPage> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/admin/merchants', {
+          params: { query },
+        }),
+      )
+    },
+    async getMerchant(merchantId: string): Promise<MerchantView> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/admin/merchants/{merchantId}', {
+          params: { path: { merchantId } },
+        }),
+      )
+    },
+    async updateMerchantStatus(
+      merchantId: string,
+      body: UpdateMerchantStatusRequest,
+    ): Promise<MerchantView> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/admin/merchants/{merchantId}/status', {
+          params: { path: { merchantId } },
+          body,
+        }),
+      )
+    },
+    async updateMerchantCommission(
+      merchantId: string,
+      body: UpdateMerchantCommissionRequest,
+    ): Promise<MerchantView> {
+      return unwrapData(
+        await client.PUT('/api/v1/mall/admin/merchants/{merchantId}/commission', {
+          params: { path: { merchantId } },
+          body,
+        }),
+      )
+    },
+    async listCategoryCommissions(merchantId: string): Promise<CategoryCommissionView[]> {
+      const res = unwrapData(
+        await client.GET('/api/v1/mall/admin/merchants/{merchantId}/category-commissions', {
+          params: { path: { merchantId } },
+        }),
+      )
+      return res.items
+    },
+    async upsertCategoryCommission(
+      merchantId: string,
+      categoryId: string,
+      body: UpsertCategoryCommissionRequest,
+    ): Promise<CategoryCommissionView> {
+      return unwrapData(
+        await client.PUT('/api/v1/mall/admin/merchants/{merchantId}/category-commissions/{categoryId}', {
+          params: { path: { merchantId, categoryId } },
+          body,
+        }),
+      )
+    },
+    async deleteCategoryCommission(merchantId: string, categoryId: string) {
+      return unwrapData(
+        await client.DELETE('/api/v1/mall/admin/merchants/{merchantId}/category-commissions/{categoryId}', {
+          params: { path: { merchantId, categoryId } },
+        }),
+      )
+    },
+    async listSettlements(query?: {
+      page?: number
+      pageSize?: number
+      merchantId?: string
+      status?: SettlementStatus
+    }): Promise<SettlementPage> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/admin/settlements', {
+          params: { query },
+        }),
+      )
+    },
+    async generateSettlement(body: GenerateSettlementRequest): Promise<SettlementDetailView> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/admin/settlements/generate', { body }),
+      )
+    },
+    async listSettlementJobs(query?: { page?: number; pageSize?: number }): Promise<SettlementJobRunPage> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/admin/settlements/jobs', {
+          params: { query },
+        }),
+      )
+    },
+    async runSettlementJob(body?: RunSettlementJobRequest): Promise<SettlementJobRunView> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/admin/settlements/jobs/run', { body }),
+      )
+    },
+    async listWithdrawals(query?: {
+      page?: number
+      pageSize?: number
+      merchantId?: string
+      status?: WithdrawalStatus
+    }): Promise<WithdrawalPage> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/admin/withdrawals', {
+          params: { query },
+        }),
+      )
+    },
+    async approveWithdrawalPayout(
+      withdrawalNo: string,
+      body?: RemarkRequest,
+    ): Promise<WithdrawalDetailView> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/admin/withdrawals/{withdrawalNo}/approve-payout', {
+          params: { path: { withdrawalNo } },
+          body,
+        }),
+      )
+    },
+    async rejectWithdrawal(withdrawalNo: string, body?: RemarkRequest): Promise<WithdrawalDetailView> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/admin/withdrawals/{withdrawalNo}/reject', {
+          params: { path: { withdrawalNo } },
+          body,
+        }),
+      )
+    },
+  }
+}
+
+export type B2b2cAdminApi = ReturnType<typeof createB2b2cAdminApi>

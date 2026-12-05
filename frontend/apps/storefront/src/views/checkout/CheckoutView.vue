@@ -1,0 +1,438 @@
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref, shallowRef } from 'vue'
+import { useRouter } from 'vue-router'
+import { AlertCircle, MapPin, Split, Store, Ticket } from '@lucide/vue'
+import { ApiError, createIdempotencyKey } from '@ledgermall/api'
+import {
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+  EmptyState,
+  ErrorState,
+  IdempotentButton,
+  Input,
+  MoneyText,
+  Select,
+  Skeleton,
+  toast,
+} from '@ledgermall/ui'
+import type { OrderPreviewResponse, UserCouponView } from '@/api/storefrontClient'
+import { getStorefrontApi, useMemberAuthStore } from '@/stores/auth'
+import { useCartStore } from '@/stores/cart'
+import { usePaySessionStore } from '@/stores/paySession'
+import { formatMerchantLabel } from '@/utils/cart'
+
+const ADDRESS_STORAGE_KEY = 'lm_member_saved_address'
+
+const router = useRouter()
+const api = getStorefrontApi()
+const auth = useMemberAuthStore()
+const cart = useCartStore()
+const paySession = usePaySessionStore()
+
+const loading = ref(true)
+const previewLoading = ref(false)
+const errorMessage = ref('')
+const submitError = ref('')
+
+const availableCoupons = shallowRef<UserCouponView[]>([])
+const selectedCouponNo = ref<string>('')
+const payChannel = ref<'MOCK_GATEWAY' | 'LEDGER_BALANCE'>('MOCK_GATEWAY')
+const preview = shallowRef<OrderPreviewResponse | null>(null)
+const orderIdempotencyKey = ref(createIdempotencyKey('ord'))
+
+const addressForm = reactive({
+  province: '浙江省',
+  city: '杭州市',
+  district: '西湖区',
+  detail: '文三路 99 号创业大厦 808 室',
+  receiverName: '张买家',
+  receiverMobile: '13800138000',
+  receiverRegionCode: 'DEFAULT',
+  buyerRemark: '',
+})
+
+function loadSavedAddress() {
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(ADDRESS_STORAGE_KEY) : null
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<typeof addressForm>
+      Object.assign(addressForm, parsed)
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+}
+
+function saveAddress() {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(ADDRESS_STORAGE_KEY, JSON.stringify(addressForm))
+    }
+  } catch {
+    // Ignore storage write errors
+  }
+}
+
+function fillQuickAddress() {
+  addressForm.province = '浙江省'
+  addressForm.city = '杭州市'
+  addressForm.district = '滨江区'
+  addressForm.detail = '江南大道 388 号'
+  addressForm.receiverName = auth.member?.nickname || '测试买家'
+  addressForm.receiverMobile = auth.member?.mobile || '13800138000'
+  addressForm.receiverRegionCode = 'DEFAULT'
+}
+
+const fullReceiverAddress = computed(() =>
+  [
+    addressForm.province.trim(),
+    addressForm.city.trim(),
+    addressForm.district.trim(),
+    addressForm.detail.trim(),
+  ]
+    .filter(Boolean)
+    .join(' '),
+)
+
+const isCrossMerchant = computed(() => (preview.value?.groups.length ?? 0) > 1)
+
+async function runPreview() {
+  previewLoading.value = true
+  errorMessage.value = ''
+  try {
+    preview.value = await api.previewOrder({
+      fromCart: true,
+      couponNo: selectedCouponNo.value || null,
+      receiverRegionCode: addressForm.receiverRegionCode.trim() || null,
+    })
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '订单试算失败'
+  } finally {
+    previewLoading.value = false
+  }
+}
+
+async function initCheckout() {
+  loading.value = true
+  errorMessage.value = ''
+  loadSavedAddress()
+  try {
+    const [coupons] = await Promise.all([
+      api.listMyCoupons('AVAILABLE').catch(() => [] as UserCouponView[]),
+      cart.fetchCart().catch(() => null),
+    ])
+    availableCoupons.value = coupons
+    await runPreview()
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '加载结算信息失败'
+  } finally {
+    loading.value = false
+  }
+}
+
+function handleCouponChange() {
+  orderIdempotencyKey.value = createIdempotencyKey('ord')
+  void runPreview()
+}
+
+async function handlePlaceOrder() {
+  submitError.value = ''
+  if (
+    !addressForm.province.trim() ||
+    !addressForm.city.trim() ||
+    !addressForm.district.trim() ||
+    !addressForm.detail.trim() ||
+    !addressForm.receiverName.trim() ||
+    !addressForm.receiverMobile.trim()
+  ) {
+    submitError.value = '请完整填写省、市、区、详细地址、收件人与手机号'
+    return
+  }
+
+  saveAddress()
+
+  try {
+    const placed = await api.placeOrder({
+      idempotencyKey: orderIdempotencyKey.value,
+      fromCart: true,
+      couponNo: selectedCouponNo.value || null,
+      payChannel: payChannel.value,
+      receiverName: addressForm.receiverName.trim(),
+      receiverMobile: addressForm.receiverMobile.trim(),
+      receiverAddress: fullReceiverAddress.value,
+      receiverRegionCode: addressForm.receiverRegionCode.trim() || null,
+      buyerRemark: addressForm.buyerRemark.trim() || null,
+    })
+    paySession.savePlacement(placed)
+    void cart.fetchCart().catch(() => {})
+    toast.success(`下单成功，支付单号 ${placed.payOrder.payOrderNo}`)
+    await router.replace({
+      name: 'pay',
+      params: { payOrderNo: placed.payOrder.payOrderNo },
+    })
+  } catch (error) {
+    if (error instanceof ApiError) {
+      submitError.value = `${error.errorCode ? `[${error.errorCode}] ` : ''}${error.message}`
+      return
+    }
+    submitError.value = error instanceof Error ? error.message : '提交订单失败'
+  }
+}
+
+onMounted(() => {
+  void initCheckout()
+})
+</script>
+
+<template>
+  <div class="space-y-6">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h1 class="text-xl font-semibold tracking-tight text-foreground">确认订单与结算</h1>
+        <p class="mt-0.5 text-xs text-muted-foreground">
+          实时试算优惠分摊、区域运费与跨店拆单预览。
+        </p>
+      </div>
+      <Button type="button" variant="outline" size="sm" @click="router.push('/cart')">
+        返回购物车
+      </Button>
+    </div>
+
+    <div v-if="loading" class="space-y-4">
+      <Skeleton class="h-48 w-full rounded-2xl" />
+      <Skeleton class="h-56 w-full rounded-2xl" />
+    </div>
+
+    <ErrorState v-else-if="errorMessage && !preview" :message="errorMessage" @retry="initCheckout" />
+
+    <EmptyState
+      v-else-if="preview && preview.groups.length === 0"
+      title="没有可结算的商品"
+      description="请先在购物车中勾选至少一件有效商品。"
+    >
+      <template #action>
+        <Button type="button" @click="router.push('/cart')">返回购物车</Button>
+      </template>
+    </EmptyState>
+
+    <div v-else-if="preview" class="grid gap-6 lg:grid-cols-3">
+      <!-- Left 2 Columns: Address, Coupon, Split Preview -->
+      <div class="space-y-5 lg:col-span-2">
+        <!-- Receiver Address -->
+        <Card class="rounded-2xl border border-border shadow-panel">
+          <CardHeader class="flex flex-row items-center justify-between">
+            <div>
+              <CardTitle class="flex items-center gap-2 text-base">
+                <MapPin class="size-4 text-primary" />
+                <span>收货地址</span>
+              </CardTitle>
+              <CardDescription>省/市/区/详细地址与收件人信息将写入子订单快照。</CardDescription>
+            </div>
+            <Button type="button" variant="ghost" size="sm" @click="fillQuickAddress">
+              快速填充
+            </Button>
+          </CardHeader>
+          <CardContent class="grid gap-3 sm:grid-cols-3">
+            <div class="space-y-1">
+              <label class="text-xs font-medium text-foreground">省 <span class="text-danger">*</span></label>
+              <Input v-model="addressForm.province" placeholder="浙江省" data-testid="addr-province" />
+            </div>
+            <div class="space-y-1">
+              <label class="text-xs font-medium text-foreground">市 <span class="text-danger">*</span></label>
+              <Input v-model="addressForm.city" placeholder="杭州市" data-testid="addr-city" />
+            </div>
+            <div class="space-y-1">
+              <label class="text-xs font-medium text-foreground">区/县 <span class="text-danger">*</span></label>
+              <Input v-model="addressForm.district" placeholder="西湖区" data-testid="addr-district" />
+            </div>
+            <div class="space-y-1 sm:col-span-3">
+              <label class="text-xs font-medium text-foreground">详细地址 <span class="text-danger">*</span></label>
+              <Input v-model="addressForm.detail" placeholder="街道、门牌号" data-testid="addr-detail" />
+            </div>
+            <div class="space-y-1">
+              <label class="text-xs font-medium text-foreground">收件人 <span class="text-danger">*</span></label>
+              <Input v-model="addressForm.receiverName" placeholder="姓名" data-testid="addr-name" />
+            </div>
+            <div class="space-y-1">
+              <label class="text-xs font-medium text-foreground">手机号 <span class="text-danger">*</span></label>
+              <Input v-model="addressForm.receiverMobile" placeholder="11 位手机号" data-testid="addr-mobile" />
+            </div>
+            <div class="space-y-1">
+              <label class="text-xs font-medium text-foreground">运费区域码</label>
+              <Input v-model="addressForm.receiverRegionCode" placeholder="DEFAULT" data-testid="addr-region" />
+            </div>
+            <div class="space-y-1 sm:col-span-3">
+              <label class="text-xs font-medium text-foreground">买家留言（选填）</label>
+              <Input v-model="addressForm.buyerRemark" placeholder="如：工作日派送" data-testid="addr-remark" />
+            </div>
+          </CardContent>
+        </Card>
+
+        <!-- Cross-Merchant Split Alert -->
+        <div
+          v-if="isCrossMerchant"
+          role="status"
+          data-testid="cross-merchant-split-notice"
+          class="flex items-start gap-3 rounded-2xl border border-info/30 bg-info/10 p-4 text-sm text-foreground"
+        >
+          <Split class="mt-0.5 size-5 shrink-0 text-info" />
+          <div class="space-y-1">
+            <p class="font-semibold">跨店自动拆单提示</p>
+            <p class="text-xs text-muted-foreground">
+              当前购物车包含 {{ preview.groups.length }} 家不同商户商品，提交后系统将自动拆分为
+              {{ preview.groups.length }} 笔独立商户子订单，并生成同一笔支付单合并付款。
+            </p>
+          </div>
+        </div>
+
+        <!-- Preview Groups -->
+        <div class="space-y-4">
+          <Card
+            v-for="group in preview.groups"
+            :key="group.merchantId"
+            data-testid="preview-group-card"
+            class="rounded-2xl border border-border shadow-panel"
+          >
+            <CardHeader class="flex flex-row items-center justify-between border-b border-border py-3.5">
+              <CardTitle class="flex items-center gap-2 text-sm font-semibold">
+                <Store class="size-4 text-primary" />
+                <span>{{ formatMerchantLabel(group.merchantId, auth.deploymentPath) }}</span>
+              </CardTitle>
+              <Badge variant="outline">
+                {{ isCrossMerchant ? '将独立拆分子订单' : '单笔订单' }}
+              </Badge>
+            </CardHeader>
+            <CardContent class="space-y-3 p-4">
+              <div
+                v-for="line in group.lines"
+                :key="line.skuId"
+                class="flex items-center justify-between gap-3 border-b border-border/60 pb-2.5 last:border-b-0 last:pb-0"
+              >
+                <div class="min-w-0">
+                  <div class="truncate text-sm font-medium text-foreground">{{ line.spuTitle }}</div>
+                  <div class="text-xs text-muted-foreground">
+                    {{ line.skuName }} × <span class="tabular-nums">{{ line.quantity }}</span>
+                  </div>
+                </div>
+                <div class="text-right text-xs tabular-nums">
+                  <MoneyText :cents="line.payableAmountCents" class="text-sm font-semibold" />
+                  <div v-if="line.totalDiscountCents > 0" class="text-success">
+                    已优惠 <MoneyText :cents="line.totalDiscountCents" tone="positive" />
+                  </div>
+                </div>
+              </div>
+
+              <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-muted/50 px-3 py-2 text-xs text-muted-foreground tabular-nums">
+                <span>商品 <MoneyText :cents="group.goodsAmountCents" /> · 运费 <MoneyText :cents="group.shippingAmountCents" /></span>
+                <span>子单应付：<MoneyText :cents="group.payableAmountCents" class="font-semibold text-foreground" /></span>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+
+      <!-- Right Column: Coupon, Pay Channel, Totals & Submit -->
+      <div class="space-y-4">
+        <Card class="rounded-2xl border border-border shadow-panel">
+          <CardHeader>
+            <CardTitle class="flex items-center gap-2 text-base">
+              <Ticket class="size-4 text-primary" />
+              <span>优惠券与支付方式</span>
+            </CardTitle>
+          </CardHeader>
+          <CardContent class="space-y-4">
+            <div class="space-y-1.5">
+              <label for="checkout-coupon-select" class="block text-xs font-medium text-foreground">
+                选择可用优惠券 ({{ availableCoupons.length }})
+              </label>
+              <Select
+                id="checkout-coupon-select"
+                v-model="selectedCouponNo"
+                data-testid="checkout-coupon-select"
+                @change="handleCouponChange"
+              >
+                <option value="">不使用优惠券</option>
+                <option
+                  v-for="c in availableCoupons"
+                  :key="c.couponNo"
+                  :value="c.couponNo"
+                >
+                  {{ c.templateName }} ({{ c.couponNo }})
+                </option>
+              </Select>
+            </div>
+
+            <div class="space-y-1.5">
+              <label for="checkout-pay-channel" class="block text-xs font-medium text-foreground">
+                支付通道
+              </label>
+              <Select
+                id="checkout-pay-channel"
+                v-model="payChannel"
+                data-testid="checkout-pay-channel"
+              >
+                <option value="MOCK_GATEWAY">MOCK_GATEWAY · 在线网关支付</option>
+                <option value="LEDGER_BALANCE">LEDGER_BALANCE · 会员账本余额</option>
+              </Select>
+            </div>
+
+            <div class="space-y-2 border-t border-border pt-3 text-xs tabular-nums">
+              <div class="flex justify-between">
+                <span class="text-muted-foreground">商品总额</span>
+                <MoneyText :cents="preview.goodsAmountCents" />
+              </div>
+              <div class="flex justify-between">
+                <span class="text-muted-foreground">总运费</span>
+                <MoneyText :cents="preview.shippingAmountCents" />
+              </div>
+              <div class="flex justify-between">
+                <span class="text-muted-foreground">平台分摊优惠</span>
+                <MoneyText :cents="preview.platformDiscountCents" tone="positive" />
+              </div>
+              <div class="flex justify-between">
+                <span class="text-muted-foreground">商户分摊优惠</span>
+                <MoneyText :cents="preview.merchantDiscountCents" tone="positive" />
+              </div>
+              <div class="flex items-baseline justify-between border-t border-border pt-2 text-sm font-semibold">
+                <span>合共应付</span>
+                <MoneyText :cents="preview.payAmountCents" data-testid="checkout-pay-amount" class="text-xl font-bold text-primary" />
+              </div>
+            </div>
+
+            <p
+              v-if="errorMessage"
+              role="alert"
+              class="flex items-center gap-1.5 rounded-xl border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning"
+            >
+              <AlertCircle class="size-3.5 shrink-0" />
+              <span>{{ errorMessage }}</span>
+            </p>
+
+            <p
+              v-if="submitError"
+              role="alert"
+              data-testid="checkout-submit-error"
+              class="rounded-xl border border-danger/30 bg-danger/10 px-3 py-2 text-xs text-danger"
+            >
+              {{ submitError }}
+            </p>
+
+            <IdempotentButton
+              class="h-11 w-full"
+              :disabled="previewLoading"
+              data-testid="place-order-btn"
+              :action="handlePlaceOrder"
+            >
+              提交订单（{{ preview.groups.length }} 笔子单）
+            </IdempotentButton>
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  </div>
+</template>
