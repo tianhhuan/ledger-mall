@@ -53,6 +53,8 @@ public interface AfterSaleService {
 
     Future<AfterSaleDetail> arbitrate(MallScope scope, String afterSaleNo, ArbitrateAfterSaleCommand command);
 
+    Future<AfterSaleDetail> retryRefund(MallScope scope, String afterSaleNo);
+
     Future<Void> handleMerchantTimeout(MallScope scope, String afterSaleNo);
 
     static AfterSaleService create(Pool pool,

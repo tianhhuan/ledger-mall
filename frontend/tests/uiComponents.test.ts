@@ -1,3 +1,5 @@
+import { existsSync, readFileSync, statSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import {
@@ -141,5 +143,28 @@ describe('@ledgermall/ui domain components', () => {
     await wrapper.find('[data-testid="confirm-dialog-submit"]').trigger('click')
     await new Promise((r) => setTimeout(r, 0))
     expect(onConfirm).toHaveBeenCalledWith('资料不全')
+  })
+
+  it('resolves Tailwind v4 @source directives in all three apps to existing directories including mall-ui/src', () => {
+    const frontendRoot = resolve(__dirname, '..')
+    const expectedMallUiSrc = resolve(frontendRoot, 'packages/mall-ui/src')
+    expect(existsSync(expectedMallUiSrc)).toBe(true)
+    expect(statSync(expectedMallUiSrc).isDirectory()).toBe(true)
+
+    for (const app of ['admin', 'merchant', 'storefront'] as const) {
+      const cssFile = resolve(frontendRoot, `apps/${app}/src/styles/main.css`)
+      const cssDir = resolve(cssFile, '..')
+      const content = readFileSync(cssFile, 'utf8')
+      const matches = Array.from(content.matchAll(/@source\s+"([^"]+)"\s*;/g))
+      expect(matches.length).toBeGreaterThanOrEqual(2)
+
+      const resolvedDirs = matches.map((m) => {
+        const target = resolve(cssDir, m[1])
+        expect(existsSync(target), `${app} @source "${m[1]}" -> ${target} does not exist`).toBe(true)
+        expect(statSync(target).isDirectory(), `${app} @source "${m[1]}" is not a directory`).toBe(true)
+        return target
+      })
+      expect(resolvedDirs).toContain(expectedMallUiSrc)
+    }
   })
 })

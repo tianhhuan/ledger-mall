@@ -181,6 +181,7 @@ final class MallHttpHandlers {
                 Map.entry("mallAdminMerchantReviewAfterSale", this::adminMerchantReviewAfterSale),
                 Map.entry("mallAdminConfirmReturnReceipt", this::adminConfirmReturnReceipt),
                 Map.entry("mallAdminArbitrateAfterSale", this::adminArbitrateAfterSale),
+                Map.entry("mallAdminRetryAfterSaleRefund", this::adminRetryAfterSaleRefund),
                 // Phase 2B ops reconciliation patrol
                 Map.entry("mallAdminListOpsReconcileLogs", this::adminListOpsReconcileLogs),
                 Map.entry("mallAdminTriggerOpsReconcile", this::adminTriggerOpsReconcile));
@@ -829,6 +830,13 @@ final class MallHttpHandlers {
                 AfterSaleDecision.class, "decision");
         return afterSaleService.arbitrate(adminScope(principal), afterSaleNo,
                 new ArbitrateAfterSaleCommand(decision, body.getString("remark"))).map(MallJson::afterSaleDetail);
+    }
+
+    private Future<JsonObject> adminRetryAfterSaleRefund(RoutingContext ctx) {
+        AuthPrincipal principal = requireAdminPrincipal(ctx);
+        String afterSaleNo = ctx.pathParam("afterSaleNo");
+        return afterSaleService.retryRefund(adminScope(principal), afterSaleNo)
+                .map(MallJson::afterSaleDetail);
     }
 
     private static List<ShippingTemplateRuleSpec> parseShippingRules(JsonArray array) {

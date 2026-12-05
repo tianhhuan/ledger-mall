@@ -642,6 +642,89 @@
         }
       }
     },
+    "/api/v1/mall/merchant/after-sales" : {
+      "get" : {
+        "operationId" : "mallMerchantListAfterSales",
+        "x-extension" : true,
+        "security" : [ {
+          "merchantBearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "$ref" : "#/components/parameters/Page"
+        }, {
+          "$ref" : "#/components/parameters/PageSize"
+        }, {
+          "name" : "status",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "$ref" : "#/components/schemas/MallAfterSaleStatus"
+          }
+        }, {
+          "name" : "orderNo",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 64
+          }
+        }, {
+          "name" : "afterSaleNo",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 64
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallAfterSalePage"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/merchant/after-sales/{afterSaleNo}" : {
+      "get" : {
+        "operationId" : "mallMerchantGetAfterSale",
+        "x-extension" : true,
+        "security" : [ {
+          "merchantBearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "afterSaleNo",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 64
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallAfterSaleDetailView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/api/v1/mall/merchant/after-sales/{afterSaleNo}/review" : {
       "post" : {
         "operationId" : "mallMerchantReviewAfterSale",
@@ -668,6 +751,38 @@
             }
           }
         },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallAfterSaleDetailView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/merchant/after-sales/{afterSaleNo}/retry-refund" : {
+      "post" : {
+        "operationId" : "mallMerchantRetryAfterSaleRefund",
+        "x-extension" : true,
+        "security" : [ {
+          "merchantBearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "afterSaleNo",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 64
+          }
+        } ],
         "responses" : {
           "200" : {
             "content" : {

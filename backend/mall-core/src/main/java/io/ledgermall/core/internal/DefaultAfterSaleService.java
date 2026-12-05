@@ -36,6 +36,8 @@ import io.ledgermall.core.spi.GovernancePolicy;
 import io.ledgermall.core.spi.GovernancePolicy.AfterSaleRouteContext;
 import io.ledgermall.core.spi.MallLedgerPort;
 import io.ledgermall.core.spi.MallLedgerPort.AccountSpec;
+import io.ledgermall.core.spi.MallLedgerPort.LedgerAccountBalance;
+import io.ledgermall.core.spi.MallLedgerPort.LedgerHoldRequest;
 import io.ledgermall.core.spi.MallOutboxPort;
 import io.ledgermall.core.spi.MerchantScopePolicy;
 import io.ledgermall.core.spi.OrderLifecycleHook;
@@ -68,6 +70,12 @@ import java.util.Set;
 import static io.ledgermall.core.internal.MallSql.*;
 
 public final class DefaultAfterSaleService implements AfterSaleService {
+    private static final String DEFAULT_CURRENCY = "CNY";
+    private static final String MERCHANT_SETTLEMENT_PAYABLE = "MERCHANT_SETTLEMENT_PAYABLE";
+    private static final String CLAWBACK_HOLD_BIZ_TYPE = "AFTER_SALE_CLAWBACK";
+    private static final String CLAWBACK_HOLD_IDEM_PREFIX = "AFTERSALE_CLAWBACK_HOLD:";
+    private static final String CLAWBACK_HOLD_RELEASE_IDEM_PREFIX = "AFTERSALE_CLAWBACK_RELEASE:";
+    private static final Instant CLAWBACK_HOLD_EXPIRES_AT = Instant.parse("2099-12-31T23:59:59Z");
     private static final Set<AfterSaleStatus> CANCELLABLE_STATUSES = EnumSet.of(
             AfterSaleStatus.MERCHANT_REVIEWING,
             AfterSaleStatus.PLATFORM_REVIEWING,
@@ -547,58 +555,66 @@ public final class DefaultAfterSaleService implements AfterSaleService {
             AfterSaleActorType actorType = scope.isAdminPlatform()
                     ? AfterSaleActorType.PLATFORM : AfterSaleActorType.MERCHANT;
 
-            // Stage 1 (TX 1): validate state & advance to next state (or REFUNDING for immediate REFUND_ONLY)
-            return pool.withTransaction(conn -> repository.lockByNo(conn, scope.tenantId(), normalizedNo).compose(as -> {
-                if (as == null) {
-                    return Future.failedFuture(new MallException(
-                            MallErrorCode.AFTER_SALE_NOT_FOUND, "afterSaleNo",
-                            "After-sale not found: " + normalizedNo));
-                }
-                return merchantGuard.assertWriteAllowed(scope, as.merchantId()).compose(ignored -> {
-                    if (as.status() != AfterSaleStatus.MERCHANT_REVIEWING) {
-                        return Future.failedFuture(new MallException(
-                                MallErrorCode.AFTER_SALE_STATE_CONFLICT, "status",
-                                "Merchant review requires MERCHANT_REVIEWING status; current=" + as.status()));
-                    }
-                    if (command.decision() == AfterSaleDecision.REJECT) {
-                        return repository.updateMerchantReview(
-                                        conn, scope.tenantId(), as.id(),
-                                        AfterSaleStatus.MERCHANT_REJECTED, null, scope.operatorId(), remark)
-                                .compose(v -> repository.insertLog(
-                                        conn, scope.tenantId(), as.id(), as.afterSaleNo(),
-                                        as.status(), AfterSaleStatus.MERCHANT_REJECTED, "MERCHANT_REJECT",
-                                        actorType, scope.operatorId(), remark))
-                                .compose(v -> repository.findById(conn, scope.tenantId(), as.id()))
-                                .compose(updated -> loadDetail(conn, scope.tenantId(), updated, false))
-                                .map(detail -> new Stage1Result(detail, false));
-                    }
-                    if (as.afterSaleType() == AfterSaleType.RETURN_REFUND) {
-                        return repository.updateMerchantReview(
-                                        conn, scope.tenantId(), as.id(),
-                                        AfterSaleStatus.WAIT_BUYER_RETURN, null, scope.operatorId(), remark)
-                                .compose(v -> repository.insertLog(
-                                        conn, scope.tenantId(), as.id(), as.afterSaleNo(),
-                                        as.status(), AfterSaleStatus.WAIT_BUYER_RETURN, "MERCHANT_APPROVE",
-                                        actorType, scope.operatorId(), remark))
-                                .compose(v -> repository.findById(conn, scope.tenantId(), as.id()))
-                                .compose(updated -> loadDetail(conn, scope.tenantId(), updated, false))
-                                .map(detail -> new Stage1Result(detail, false));
-                    }
-                    String refundNo = as.refundNo() != null ? as.refundNo() : "RF" + as.afterSaleNo();
-                    return repository.updateMerchantReview(
-                                    conn, scope.tenantId(), as.id(),
-                                    AfterSaleStatus.REFUNDING, refundNo, scope.operatorId(), remark)
-                            .compose(v -> repository.insertLog(
-                                    conn, scope.tenantId(), as.id(), as.afterSaleNo(),
-                                    as.status(), AfterSaleStatus.REFUNDING, "MERCHANT_APPROVE_REFUND",
-                                    actorType, scope.operatorId(), remark))
-                            .compose(v -> repository.findById(conn, scope.tenantId(), as.id()))
-                            .compose(updated -> loadDetail(conn, scope.tenantId(), updated, false))
-                            .map(detail -> new Stage1Result(detail, true));
-                });
-            })).compose(stage1 -> stage1.triggerRefund()
-                    ? executeRefundStages2And3(scope, stage1.detail().afterSale().afterSaleNo())
-                    : Future.succeededFuture(stage1.detail()));
+            Future<ClawbackHoldContext> holdCtxFuture = command.decision() == AfterSaleDecision.APPROVE
+                    ? prepareClawbackHoldContext(scope, normalizedNo)
+                    : Future.succeededFuture(new ClawbackHoldContext(DEFAULT_CURRENCY, Map.of()));
+
+            // Stage 1 (TX 1): validate state, pre-hold clawback if needed, advance to REFUNDING
+            return holdCtxFuture.compose(holdCtx -> pool.withTransaction(conn ->
+                    repository.lockByNo(conn, scope.tenantId(), normalizedNo).compose(as -> {
+                        if (as == null) {
+                            return Future.failedFuture(new MallException(
+                                    MallErrorCode.AFTER_SALE_NOT_FOUND, "afterSaleNo",
+                                    "After-sale not found: " + normalizedNo));
+                        }
+                        return merchantGuard.assertWriteAllowed(scope, as.merchantId()).compose(ignored -> {
+                            if (as.status() != AfterSaleStatus.MERCHANT_REVIEWING) {
+                                return Future.failedFuture(new MallException(
+                                        MallErrorCode.AFTER_SALE_STATE_CONFLICT, "status",
+                                        "Merchant review requires MERCHANT_REVIEWING status; current=" + as.status()));
+                            }
+                            if (command.decision() == AfterSaleDecision.REJECT) {
+                                return repository.updateMerchantReview(
+                                                conn, scope.tenantId(), as.id(),
+                                                AfterSaleStatus.MERCHANT_REJECTED, null, scope.operatorId(), remark)
+                                        .compose(v -> repository.insertLog(
+                                                conn, scope.tenantId(), as.id(), as.afterSaleNo(),
+                                                as.status(), AfterSaleStatus.MERCHANT_REJECTED, "MERCHANT_REJECT",
+                                                actorType, scope.operatorId(), remark))
+                                        .compose(v -> repository.findById(conn, scope.tenantId(), as.id()))
+                                        .compose(updated -> loadDetail(conn, scope.tenantId(), updated, false))
+                                        .map(detail -> new Stage1Result(detail, false));
+                            }
+                            if (as.afterSaleType() == AfterSaleType.RETURN_REFUND) {
+                                return repository.updateMerchantReview(
+                                                conn, scope.tenantId(), as.id(),
+                                                AfterSaleStatus.WAIT_BUYER_RETURN, null, scope.operatorId(), remark)
+                                        .compose(v -> repository.insertLog(
+                                                conn, scope.tenantId(), as.id(), as.afterSaleNo(),
+                                                as.status(), AfterSaleStatus.WAIT_BUYER_RETURN, "MERCHANT_APPROVE",
+                                                actorType, scope.operatorId(), remark))
+                                        .compose(v -> repository.findById(conn, scope.tenantId(), as.id()))
+                                        .compose(updated -> loadDetail(conn, scope.tenantId(), updated, false))
+                                        .map(detail -> new Stage1Result(detail, false));
+                            }
+                            String refundNo = as.refundNo() != null ? as.refundNo() : "RF" + as.afterSaleNo();
+                            return reserveMerchantClawbackHoldIfNeeded(conn, scope, as, holdCtx)
+                                    .compose(clawback -> repository.updateMerchantReview(
+                                            conn, scope.tenantId(), as.id(),
+                                            AfterSaleStatus.REFUNDING, refundNo, scope.operatorId(), remark))
+                                    .compose(v -> repository.insertLog(
+                                            conn, scope.tenantId(), as.id(), as.afterSaleNo(),
+                                            as.status(), AfterSaleStatus.REFUNDING, "MERCHANT_APPROVE_REFUND",
+                                            actorType, scope.operatorId(), remark))
+                                    .compose(v -> repository.findById(conn, scope.tenantId(), as.id()))
+                                    .compose(updated -> loadDetail(conn, scope.tenantId(), updated, false))
+                                    .map(detail -> new Stage1Result(detail, true));
+                        });
+                    }))
+                    .recover(cause -> enrichInsufficientBalanceAfterRollback(scope, cause)))
+                    .compose(stage1 -> stage1.triggerRefund()
+                            ? executeRefundStages2And3(scope, stage1.detail().afterSale().afterSaleNo())
+                            : Future.succeededFuture(stage1.detail()));
         });
     }
 
@@ -613,38 +629,42 @@ public final class DefaultAfterSaleService implements AfterSaleService {
             AfterSaleActorType actorType = scope.isAdminPlatform()
                     ? AfterSaleActorType.PLATFORM : AfterSaleActorType.MERCHANT;
 
-            // Stage 1 (TX 1): lock after_sale -> transition BUYER_RETURNED -> REFUNDING
-            return pool.withTransaction(conn -> repository.lockByNo(conn, scope.tenantId(), normalizedNo).compose(as -> {
-                if (as == null) {
-                    return Future.failedFuture(new MallException(
-                            MallErrorCode.AFTER_SALE_NOT_FOUND, "afterSaleNo",
-                            "After-sale not found: " + normalizedNo));
-                }
-                return merchantGuard.assertWriteAllowed(scope, as.merchantId()).compose(ignored -> {
-                    if (as.status() == AfterSaleStatus.REFUNDED) {
-                        return loadDetail(conn, scope.tenantId(), as, false)
-                                .map(detail -> new Stage1Result(detail, false));
-                    }
-                    if (as.status() != AfterSaleStatus.BUYER_RETURNED) {
-                        return Future.failedFuture(new MallException(
-                                MallErrorCode.AFTER_SALE_STATE_CONFLICT, "status",
-                                "Confirm return receipt requires BUYER_RETURNED status; current=" + as.status()));
-                    }
-                    boolean effectiveRestock = restockOverride != null ? restockOverride : as.restockOnRefund();
-                    String refundNo = as.refundNo() != null ? as.refundNo() : "RF" + as.afterSaleNo();
-                    return repository.markRefundingOnReceipt(
-                                    conn, scope.tenantId(), as.id(), refundNo, effectiveRestock)
-                            .compose(v -> repository.insertLog(
-                                    conn, scope.tenantId(), as.id(), as.afterSaleNo(),
-                                    as.status(), AfterSaleStatus.REFUNDING, "CONFIRM_RETURN_RECEIPT",
-                                    actorType, scope.operatorId(), remark))
-                            .compose(v -> repository.findById(conn, scope.tenantId(), as.id()))
-                            .compose(updated -> loadDetail(conn, scope.tenantId(), updated, false))
-                            .map(detail -> new Stage1Result(detail, true));
-                });
-            })).compose(stage1 -> stage1.triggerRefund()
-                    ? executeRefundStages2And3(scope, stage1.detail().afterSale().afterSaleNo())
-                    : Future.succeededFuture(stage1.detail()));
+            // Stage 1 (TX 1): ensureAccounts outside TX, then lock after_sale -> hold clawback -> REFUNDING
+            return prepareClawbackHoldContext(scope, normalizedNo).compose(holdCtx ->
+                    pool.withTransaction(conn -> repository.lockByNo(conn, scope.tenantId(), normalizedNo).compose(as -> {
+                        if (as == null) {
+                            return Future.failedFuture(new MallException(
+                                    MallErrorCode.AFTER_SALE_NOT_FOUND, "afterSaleNo",
+                                    "After-sale not found: " + normalizedNo));
+                        }
+                        return merchantGuard.assertWriteAllowed(scope, as.merchantId()).compose(ignored -> {
+                            if (as.status() == AfterSaleStatus.REFUNDED) {
+                                return loadDetail(conn, scope.tenantId(), as, false)
+                                        .map(detail -> new Stage1Result(detail, false));
+                            }
+                            if (as.status() != AfterSaleStatus.BUYER_RETURNED) {
+                                return Future.failedFuture(new MallException(
+                                        MallErrorCode.AFTER_SALE_STATE_CONFLICT, "status",
+                                        "Confirm return receipt requires BUYER_RETURNED status; current=" + as.status()));
+                            }
+                            boolean effectiveRestock = restockOverride != null ? restockOverride : as.restockOnRefund();
+                            String refundNo = as.refundNo() != null ? as.refundNo() : "RF" + as.afterSaleNo();
+                            return reserveMerchantClawbackHoldIfNeeded(conn, scope, as, holdCtx)
+                                    .compose(clawback -> repository.markRefundingOnReceipt(
+                                            conn, scope.tenantId(), as.id(), refundNo, effectiveRestock))
+                                    .compose(v -> repository.insertLog(
+                                            conn, scope.tenantId(), as.id(), as.afterSaleNo(),
+                                            as.status(), AfterSaleStatus.REFUNDING, "CONFIRM_RETURN_RECEIPT",
+                                            actorType, scope.operatorId(), remark))
+                                    .compose(v -> repository.findById(conn, scope.tenantId(), as.id()))
+                                    .compose(updated -> loadDetail(conn, scope.tenantId(), updated, false))
+                                    .map(detail -> new Stage1Result(detail, true));
+                        });
+                    }))
+                    .recover(cause -> enrichInsufficientBalanceAfterRollback(scope, cause)))
+                    .compose(stage1 -> stage1.triggerRefund()
+                            ? executeRefundStages2And3(scope, stage1.detail().afterSale().afterSaleNo())
+                            : Future.succeededFuture(stage1.detail()));
         });
     }
 
@@ -661,65 +681,152 @@ public final class DefaultAfterSaleService implements AfterSaleService {
                         "Only platform admin can arbitrate after-sales"));
             }
 
+            Future<ClawbackHoldContext> holdCtxFuture = command.decision() == AfterSaleDecision.APPROVE
+                    ? prepareClawbackHoldContext(scope, normalizedNo)
+                    : Future.succeededFuture(new ClawbackHoldContext(DEFAULT_CURRENCY, Map.of()));
+
             return scopePolicy.resolveScope(scope).compose(resolved ->
-                    pool.withTransaction(conn -> repository.lockByNo(conn, scope.tenantId(), normalizedNo).compose(as -> {
-                        if (as == null) {
-                            return Future.failedFuture(new MallException(
-                                    MallErrorCode.AFTER_SALE_NOT_FOUND, "afterSaleNo",
-                                    "After-sale not found: " + normalizedNo));
-                        }
-                        if (!resolved.platformGlobalRead()
-                                && !Objects.equals(resolved.scopedMerchantId(), as.merchantId())) {
-                            return Future.failedFuture(new MallException(
-                                    MallErrorCode.MERCHANT_SCOPE_DENIED, "afterSaleNo",
-                                    "Platform scope cannot arbitrate merchant " + as.merchantId()));
-                        }
-                        if (as.status() != AfterSaleStatus.PLATFORM_REVIEWING
-                                && as.status() != AfterSaleStatus.PLATFORM_ARBITRATING) {
-                            return Future.failedFuture(new MallException(
-                                    MallErrorCode.AFTER_SALE_STATE_CONFLICT, "status",
-                                    "Arbitration requires PLATFORM_REVIEWING or PLATFORM_ARBITRATING; current="
-                                            + as.status()));
-                        }
-                        if (command.decision() == AfterSaleDecision.REJECT) {
-                            return repository.updateArbitration(
-                                            conn, scope.tenantId(), as.id(),
-                                            AfterSaleStatus.CLOSED_REJECTED, null, scope.operatorId(), remark)
-                                    .compose(v -> repository.insertLog(
-                                            conn, scope.tenantId(), as.id(), as.afterSaleNo(),
-                                            as.status(), AfterSaleStatus.CLOSED_REJECTED, "PLATFORM_REJECT",
-                                            AfterSaleActorType.PLATFORM, scope.operatorId(), remark))
-                                    .compose(v -> renewAutoConfirmIfNeeded(conn, scope, as))
-                                    .compose(v -> repository.findById(conn, scope.tenantId(), as.id()))
-                                    .compose(updated -> loadDetail(conn, scope.tenantId(), updated, false))
-                                    .map(detail -> new Stage1Result(detail, false));
-                        }
-                        if (as.afterSaleType() == AfterSaleType.RETURN_REFUND) {
-                            return repository.updateArbitration(
-                                            conn, scope.tenantId(), as.id(),
-                                            AfterSaleStatus.WAIT_BUYER_RETURN, null, scope.operatorId(), remark)
-                                    .compose(v -> repository.insertLog(
-                                            conn, scope.tenantId(), as.id(), as.afterSaleNo(),
-                                            as.status(), AfterSaleStatus.WAIT_BUYER_RETURN, "PLATFORM_APPROVE",
-                                            AfterSaleActorType.PLATFORM, scope.operatorId(), remark))
-                                    .compose(v -> repository.findById(conn, scope.tenantId(), as.id()))
-                                    .compose(updated -> loadDetail(conn, scope.tenantId(), updated, false))
-                                    .map(detail -> new Stage1Result(detail, false));
-                        }
-                        String refundNo = as.refundNo() != null ? as.refundNo() : "RF" + as.afterSaleNo();
-                        return repository.updateArbitration(
-                                        conn, scope.tenantId(), as.id(),
-                                        AfterSaleStatus.REFUNDING, refundNo, scope.operatorId(), remark)
-                                .compose(v -> repository.insertLog(
-                                        conn, scope.tenantId(), as.id(), as.afterSaleNo(),
-                                        as.status(), AfterSaleStatus.REFUNDING, "PLATFORM_APPROVE_REFUND",
-                                        AfterSaleActorType.PLATFORM, scope.operatorId(), remark))
-                                .compose(v -> repository.findById(conn, scope.tenantId(), as.id()))
-                                .compose(updated -> loadDetail(conn, scope.tenantId(), updated, false))
-                                .map(detail -> new Stage1Result(detail, true));
-                    })).compose(stage1 -> stage1.triggerRefund()
-                            ? executeRefundStages2And3(scope, stage1.detail().afterSale().afterSaleNo())
-                            : Future.succeededFuture(stage1.detail())));
+                    holdCtxFuture.compose(holdCtx ->
+                            pool.withTransaction(conn -> repository.lockByNo(conn, scope.tenantId(), normalizedNo)
+                                    .compose(as -> {
+                                        if (as == null) {
+                                            return Future.failedFuture(new MallException(
+                                                    MallErrorCode.AFTER_SALE_NOT_FOUND, "afterSaleNo",
+                                                    "After-sale not found: " + normalizedNo));
+                                        }
+                                        if (!resolved.platformGlobalRead()
+                                                && !Objects.equals(resolved.scopedMerchantId(), as.merchantId())) {
+                                            return Future.failedFuture(new MallException(
+                                                    MallErrorCode.MERCHANT_SCOPE_DENIED, "afterSaleNo",
+                                                    "Platform scope cannot arbitrate merchant " + as.merchantId()));
+                                        }
+                                        if (as.status() != AfterSaleStatus.PLATFORM_REVIEWING
+                                                && as.status() != AfterSaleStatus.PLATFORM_ARBITRATING) {
+                                            return Future.failedFuture(new MallException(
+                                                    MallErrorCode.AFTER_SALE_STATE_CONFLICT, "status",
+                                                    "Arbitration requires PLATFORM_REVIEWING or PLATFORM_ARBITRATING; "
+                                                            + "current=" + as.status()));
+                                        }
+                                        if (command.decision() == AfterSaleDecision.REJECT) {
+                                            return repository.updateArbitration(
+                                                            conn, scope.tenantId(), as.id(),
+                                                            AfterSaleStatus.CLOSED_REJECTED, null,
+                                                            scope.operatorId(), remark)
+                                                    .compose(v -> repository.insertLog(
+                                                            conn, scope.tenantId(), as.id(), as.afterSaleNo(),
+                                                            as.status(), AfterSaleStatus.CLOSED_REJECTED,
+                                                            "PLATFORM_REJECT", AfterSaleActorType.PLATFORM,
+                                                            scope.operatorId(), remark))
+                                                    .compose(v -> renewAutoConfirmIfNeeded(conn, scope, as))
+                                                    .compose(v -> repository.findById(conn, scope.tenantId(), as.id()))
+                                                    .compose(updated -> loadDetail(
+                                                            conn, scope.tenantId(), updated, false))
+                                                    .map(detail -> new Stage1Result(detail, false));
+                                        }
+                                        if (as.afterSaleType() == AfterSaleType.RETURN_REFUND) {
+                                            return repository.updateArbitration(
+                                                            conn, scope.tenantId(), as.id(),
+                                                            AfterSaleStatus.WAIT_BUYER_RETURN, null,
+                                                            scope.operatorId(), remark)
+                                                    .compose(v -> repository.insertLog(
+                                                            conn, scope.tenantId(), as.id(), as.afterSaleNo(),
+                                                            as.status(), AfterSaleStatus.WAIT_BUYER_RETURN,
+                                                            "PLATFORM_APPROVE", AfterSaleActorType.PLATFORM,
+                                                            scope.operatorId(), remark))
+                                                    .compose(v -> repository.findById(conn, scope.tenantId(), as.id()))
+                                                    .compose(updated -> loadDetail(
+                                                            conn, scope.tenantId(), updated, false))
+                                                    .map(detail -> new Stage1Result(detail, false));
+                                        }
+                                        String refundNo = as.refundNo() != null
+                                                ? as.refundNo() : "RF" + as.afterSaleNo();
+                                        return reserveMerchantClawbackHoldIfNeeded(conn, scope, as, holdCtx)
+                                                .compose(clawback -> repository.updateArbitration(
+                                                        conn, scope.tenantId(), as.id(),
+                                                        AfterSaleStatus.REFUNDING, refundNo,
+                                                        scope.operatorId(), remark))
+                                                .compose(v -> repository.insertLog(
+                                                        conn, scope.tenantId(), as.id(), as.afterSaleNo(),
+                                                        as.status(), AfterSaleStatus.REFUNDING,
+                                                        "PLATFORM_APPROVE_REFUND", AfterSaleActorType.PLATFORM,
+                                                        scope.operatorId(), remark))
+                                                .compose(v -> repository.findById(conn, scope.tenantId(), as.id()))
+                                                .compose(updated -> loadDetail(
+                                                        conn, scope.tenantId(), updated, false))
+                                                .map(detail -> new Stage1Result(detail, true));
+                                    }))
+                                    .recover(cause -> enrichInsufficientBalanceAfterRollback(scope, cause))
+                                    .compose(stage1 -> stage1.triggerRefund()
+                                            ? executeRefundStages2And3(
+                                                    scope, stage1.detail().afterSale().afterSaleNo())
+                                            : Future.succeededFuture(stage1.detail()))));
+        });
+    }
+
+    @Override
+    public Future<AfterSaleDetail> retryRefund(MallScope scope, String afterSaleNo) {
+        return checked(() -> {
+            require(scope != null, "scope", "scope is required");
+            String normalizedNo = requireNonBlank(afterSaleNo, "afterSaleNo", 64);
+            String tenantId = scope.tenantId();
+            return repository.findByNo(pool, tenantId, normalizedNo).compose(initialAs -> {
+                if (initialAs == null) {
+                    return Future.failedFuture(new MallException(
+                            MallErrorCode.AFTER_SALE_NOT_FOUND, "afterSaleNo",
+                            "After-sale not found: " + normalizedNo));
+                }
+                return merchantGuard.assertWriteAllowed(scope, initialAs.merchantId()).compose(ignored -> {
+                    if (initialAs.status() == AfterSaleStatus.REFUNDED) {
+                        return loadDetail(pool, tenantId, initialAs, true);
+                    }
+                    if (initialAs.status() != AfterSaleStatus.REFUNDING) {
+                        return Future.failedFuture(new MallException(
+                                MallErrorCode.AFTER_SALE_STATE_CONFLICT, "status",
+                                "Retry refund requires REFUNDING status; current=" + initialAs.status()));
+                    }
+                    return prepareClawbackHoldContext(scope, normalizedNo).compose(holdCtx ->
+                            pool.withTransaction(conn -> repository.lockByNo(conn, tenantId, normalizedNo)
+                                    .compose(as -> {
+                                        if (as == null) {
+                                            return Future.failedFuture(new MallException(
+                                                    MallErrorCode.AFTER_SALE_NOT_FOUND, "afterSaleNo",
+                                                    "After-sale not found: " + normalizedNo));
+                                        }
+                                        return merchantGuard.assertWriteAllowed(scope, as.merchantId())
+                                                .compose(ignored2 -> {
+                                                    if (as.status() == AfterSaleStatus.REFUNDED) {
+                                                        return Future.succeededFuture(true);
+                                                    }
+                                                    if (as.status() != AfterSaleStatus.REFUNDING) {
+                                                        return Future.failedFuture(new MallException(
+                                                                MallErrorCode.AFTER_SALE_STATE_CONFLICT, "status",
+                                                                "Retry refund requires REFUNDING status; current="
+                                                                        + as.status()));
+                                                    }
+                                                    if (as.merchantId() == 1L) {
+                                                        return Future.succeededFuture(false);
+                                                    }
+                                                    AccountSpec merchantSpec = new AccountSpec(
+                                                            MERCHANT_SETTLEMENT_PAYABLE,
+                                                            as.merchantId(),
+                                                            holdCtx.currency());
+                                                    return ledgerPort.hasOpenHoldForBizRefWithConnection(
+                                                                    conn, scope, merchantSpec,
+                                                                    CLAWBACK_HOLD_BIZ_TYPE, as.afterSaleNo())
+                                                            .compose(hasHold -> hasHold
+                                                                    ? Future.succeededFuture(false)
+                                                                    : reserveMerchantClawbackHoldIfNeeded(
+                                                                            conn, scope, as, holdCtx)
+                                                                            .map(false));
+                                                });
+                                    }))
+                                    .recover(cause -> enrichInsufficientBalanceAfterRollback(scope, cause))
+                                    .compose(alreadyRefunded -> alreadyRefunded
+                                            ? repository.findByNo(pool, tenantId, normalizedNo)
+                                                    .compose(done -> loadDetail(pool, tenantId, done, true))
+                                            : executeRefundStages2And3(scope, normalizedNo)));
+                });
+            });
         });
     }
 
@@ -743,7 +850,87 @@ public final class DefaultAfterSaleService implements AfterSaleService {
         });
     }
 
-    // ---- Two-phase refund Stages 2 (outside TX) & 3 (atomic TX 2) ----
+    // ---- Clawback hold pre-reservation & two-phase refund Stages 2 (outside TX) & 3 (atomic TX 2) ----
+
+    private Future<ClawbackHoldContext> prepareClawbackHoldContext(MallScope scope, String afterSaleNo) {
+        String tenantId = scope.tenantId();
+        return repository.findByNo(pool, tenantId, afterSaleNo).compose(as -> {
+            if (as == null || as.merchantId() == 1L) {
+                return Future.succeededFuture(new ClawbackHoldContext(DEFAULT_CURRENCY, Map.of()));
+            }
+            return orderRepository.findPayOrderByNo(pool, tenantId, as.payOrderNo()).compose(payOrder -> {
+                String currency = payOrder != null ? payOrder.currency() : DEFAULT_CURRENCY;
+                return ledgerPort.ensureAccounts(scope, List.of(
+                                new AccountSpec(MERCHANT_SETTLEMENT_PAYABLE, as.merchantId(), currency)))
+                        .map(accounts -> new ClawbackHoldContext(currency, accounts));
+            });
+        });
+    }
+
+    private Future<Long> reserveMerchantClawbackHoldIfNeeded(SqlConnection conn, MallScope scope, AfterSale as,
+                                                             ClawbackHoldContext holdCtx) {
+        String tenantId = scope.tenantId();
+        return orderRepository.lockOrderByNo(conn, tenantId, as.orderNo()).compose(order -> {
+            if (order == null) {
+                return Future.failedFuture(new MallException(
+                        MallErrorCode.ORDER_NOT_FOUND, "orderNo", "Order not found: " + as.orderNo()));
+            }
+            boolean orderSettled = order.status() == OrderStatus.COMPLETED;
+            if (!orderSettled || as.merchantId() == 1L) {
+                return Future.succeededFuture(0L);
+            }
+            long platformPromoBear = as.refundPlatformPromoCents();
+            if (as.refundBuyerCents() == 0L && platformPromoBear == 0L) {
+                return Future.succeededFuture(0L);
+            }
+            return computeOverrideCommission(conn, tenantId, as, order, true).compose(overrideComm -> {
+                long refundGross = Math.addExact(as.refundBuyerCents(), platformPromoBear);
+                long commission = overrideComm == null ? 0L : overrideComm;
+                long clawbackCents = Math.max(0L, refundGross - commission);
+                if (clawbackCents <= 0L) {
+                    return Future.succeededFuture(0L);
+                }
+                AccountSpec merchantAccount = new AccountSpec(
+                        MERCHANT_SETTLEMENT_PAYABLE, as.merchantId(), holdCtx.currency());
+                var holdReq = new LedgerHoldRequest(
+                        CLAWBACK_HOLD_IDEM_PREFIX + as.afterSaleNo(),
+                        merchantAccount,
+                        clawbackCents,
+                        CLAWBACK_HOLD_EXPIRES_AT,
+                        CLAWBACK_HOLD_BIZ_TYPE,
+                        as.afterSaleNo(),
+                        "After-sale clawback hold " + as.afterSaleNo());
+                return ledgerPort.holdWithConnection(conn, scope, holdReq, holdCtx.resolvedAccounts())
+                        .recover(cause -> {
+                            if (cause instanceof MallException mall && mall.code() == MallErrorCode.INSUFFICIENT_BALANCE) {
+                                return Future.failedFuture(new InsufficientClawbackBalanceSignal(
+                                        as.merchantId(), holdCtx.currency(), clawbackCents, as.afterSaleNo()));
+                            }
+                            return Future.failedFuture(cause);
+                        })
+                        .map(clawbackCents);
+            });
+        });
+    }
+
+    private <T> Future<T> enrichInsufficientBalanceAfterRollback(MallScope scope, Throwable cause) {
+        if (cause instanceof InsufficientClawbackBalanceSignal sig) {
+            return ledgerPort.getAccountBalance(scope,
+                            new AccountSpec(MERCHANT_SETTLEMENT_PAYABLE, sig.merchantId(), sig.currency()))
+                    .recover(ignored -> Future.succeededFuture(new LedgerAccountBalance(0L, 0L, 0L)))
+                    .compose(bal -> Future.failedFuture(new MallException(
+                            MallErrorCode.INSUFFICIENT_BALANCE,
+                            "merchantBalance",
+                            String.format(
+                                    "Merchant %d has insufficient available settlement balance for refund clawback: "
+                                            + "available=%d cents, required=%d cents (afterSaleNo=%s)",
+                                    sig.merchantId(),
+                                    bal.availableBalanceCents(),
+                                    sig.requiredClawbackCents(),
+                                    sig.afterSaleNo()))));
+        }
+        return Future.failedFuture(cause);
+    }
 
     private Future<AfterSaleDetail> executeRefundStages2And3(MallScope scope, String afterSaleNo) {
         String tenantId = scope.tenantId();
@@ -773,7 +960,7 @@ public final class DefaultAfterSaleService implements AfterSaleService {
                         }
                         boolean orderSettled = order.status() == OrderStatus.COMPLETED;
                         Future<Long> overrideCommFuture = computeOverrideCommission(
-                                tenantId, as, order, orderSettled);
+                                pool, tenantId, as, order, orderSettled);
                         Future<String> gatewayRefundFuture = callGatewayRefundIfNeeded(scope, as, payOrder);
                         return Future.all(overrideCommFuture, gatewayRefundFuture).compose(stage2All -> {
                             Long overrideComm = stage2All.resultAt(0);
@@ -786,7 +973,7 @@ public final class DefaultAfterSaleService implements AfterSaleService {
         });
     }
 
-    private Future<Long> computeOverrideCommission(String tenantId, AfterSale as, MallOrder order,
+    private Future<Long> computeOverrideCommission(SqlClient client, String tenantId, AfterSale as, MallOrder order,
                                                    boolean orderSettled) {
         if (!orderSettled) {
             return Future.succeededFuture(null);
@@ -795,7 +982,7 @@ public final class DefaultAfterSaleService implements AfterSaleService {
         if (Math.addExact(order.refundedAmountCents(), as.refundBuyerCents()) == order.payableAmountCents()) {
             return Future.succeededFuture(remainingCommission);
         }
-        return repository.sumPreSettlementRefundBuyer(pool, tenantId, order.id()).map(preSettledBuyer -> {
+        return repository.sumPreSettlementRefundBuyer(client, tenantId, order.id()).map(preSettledBuyer -> {
             long settledGrossBase = (order.payableAmountCents() - preSettledBuyer)
                     + order.settledPlatformPromoCents();
             long refundGross = Math.addExact(as.refundBuyerCents(), as.refundPlatformPromoCents());
@@ -838,8 +1025,9 @@ public final class DefaultAfterSaleService implements AfterSaleService {
                                                                      Long overrideCommissionCents) {
         long platformPromoBear = orderSettled ? as.refundPlatformPromoCents() : 0L;
         long merchantPromoBear = orderSettled ? as.refundMerchantPromoCents() : 0L;
+        String currency = payOrder.currency();
         if (as.refundBuyerCents() == 0L && platformPromoBear == 0L) {
-            return Future.succeededFuture(new PreparedRefundSettlement(null, Map.of()));
+            return Future.succeededFuture(new PreparedRefundSettlement(null, Map.of(), currency));
         }
         boolean isBalancePay = DefaultOrderService.LEDGER_BALANCE_CHANNEL.equals(payOrder.payChannel());
         String targetRole = isBalancePay ? "BUYER_BALANCE" : "PLATFORM_REFUND_PAYABLE";
@@ -862,11 +1050,11 @@ public final class DefaultAfterSaleService implements AfterSaleService {
                 .compose(plan -> {
                     var unique = new LinkedHashMap<String, AccountSpec>();
                     for (SettlementLeg leg : plan.legs()) {
-                        var spec = new AccountSpec(leg.accountRole(), leg.ledgerOwnerId(), payOrder.currency());
+                        var spec = new AccountSpec(leg.accountRole(), leg.ledgerOwnerId(), currency);
                         unique.putIfAbsent(spec.key(), spec);
                     }
                     return ledgerPort.ensureAccounts(scope, List.copyOf(unique.values()))
-                            .map(accounts -> new PreparedRefundSettlement(plan, accounts));
+                            .map(accounts -> new PreparedRefundSettlement(plan, accounts, currency));
                 });
     }
 
@@ -933,11 +1121,30 @@ public final class DefaultAfterSaleService implements AfterSaleService {
                                                                         restockLines,
                                                                         "Refund restock for " + as.afterSaleNo())));
                                             }
-                                            // Lock order 5: MallLedgerPort.postSettlementWithConnection
-                                            Future<Long> ledgerFuture = updateChain.compose(v -> prep.plan() == null
-                                                    ? Future.succeededFuture(null)
-                                                    : ledgerPort.postSettlementWithConnection(
-                                                            conn, scope, prep.plan(), prep.resolvedAccounts(), null));
+                                            // Lock order 5: Release clawback hold if present, then post double-entry
+                                            Future<Void> releaseHoldFuture = updateChain.compose(v ->
+                                                    as.merchantId() == 1L
+                                                            ? Future.succeededFuture()
+                                                            : ledgerPort.releaseHoldByBizRefIfPresentWithConnection(
+                                                                    conn,
+                                                                    scope,
+                                                                    new AccountSpec(
+                                                                            MERCHANT_SETTLEMENT_PAYABLE,
+                                                                            as.merchantId(),
+                                                                            prep.currency()),
+                                                                    CLAWBACK_HOLD_BIZ_TYPE,
+                                                                    as.afterSaleNo(),
+                                                                    CLAWBACK_HOLD_RELEASE_IDEM_PREFIX
+                                                                            + as.afterSaleNo(),
+                                                                    "Release after-sale clawback hold "
+                                                                            + as.afterSaleNo()));
+
+                                            Future<Long> ledgerFuture = releaseHoldFuture.compose(v ->
+                                                    prep.plan() == null
+                                                            ? Future.succeededFuture(null)
+                                                            : ledgerPort.postSettlementWithConnection(
+                                                                    conn, scope, prep.plan(),
+                                                                    prep.resolvedAccounts(), null));
 
                                             return ledgerFuture.compose(ledgerTxId -> repository.markRefunded(
                                                             conn, tenantId, as.id(), expectedOrderSettled,
@@ -1065,7 +1272,42 @@ public final class DefaultAfterSaleService implements AfterSaleService {
 
     private record Stage1Result(AfterSaleDetail detail, boolean triggerRefund) {}
 
-    private record PreparedRefundSettlement(SettlementPlan plan, Map<String, String> resolvedAccounts) {}
+    private record ClawbackHoldContext(String currency, Map<String, String> resolvedAccounts) {}
+
+    private record PreparedRefundSettlement(SettlementPlan plan, Map<String, String> resolvedAccounts,
+                                            String currency) {}
+
+    private static final class InsufficientClawbackBalanceSignal extends RuntimeException {
+        private final long merchantId;
+        private final String currency;
+        private final long requiredClawbackCents;
+        private final String afterSaleNo;
+
+        InsufficientClawbackBalanceSignal(long merchantId, String currency, long requiredClawbackCents,
+                                          String afterSaleNo) {
+            super(null, null, false, false);
+            this.merchantId = merchantId;
+            this.currency = currency;
+            this.requiredClawbackCents = requiredClawbackCents;
+            this.afterSaleNo = afterSaleNo;
+        }
+
+        long merchantId() {
+            return merchantId;
+        }
+
+        String currency() {
+            return currency;
+        }
+
+        long requiredClawbackCents() {
+            return requiredClawbackCents;
+        }
+
+        String afterSaleNo() {
+            return afterSaleNo;
+        }
+    }
 
     private static final class DuplicateAfterSaleIdemSignal extends RuntimeException {
         DuplicateAfterSaleIdemSignal() {

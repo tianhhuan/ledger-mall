@@ -516,6 +516,71 @@ paths:
         default:
           $ref: '#/components/responses/Error'
 
+  /api/v1/mall/merchant/after-sales:
+    get:
+      tags:
+        - MallMerchantOperations
+      operationId: mallMerchantListAfterSales
+      summary: 商户端分页查询本店售后单（OWNER/OPERATOR）
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/MallAfterSaleStatus'
+        - name: orderNo
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 64
+        - name: afterSaleNo
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 64
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallAfterSalePage'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/merchant/after-sales/{afterSaleNo}:
+    get:
+      tags:
+        - MallMerchantOperations
+      operationId: mallMerchantGetAfterSale
+      summary: 商户端查询本店售后单详情（OWNER/OPERATOR）
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - name: afterSaleNo
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 64
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallAfterSaleDetailView'
+        default:
+          $ref: '#/components/responses/Error'
+
   /api/v1/mall/merchant/after-sales/{afterSaleNo}/review:
     post:
       tags:
@@ -541,6 +606,32 @@ paths:
       responses:
         '200':
           description: 初审完成。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallAfterSaleDetailView'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/merchant/after-sales/{afterSaleNo}/retry-refund:
+    post:
+      tags:
+        - MallMerchantOperations
+      operationId: mallMerchantRetryAfterSaleRefund
+      summary: 商户端重试处理中售后单退款入账（OWNER/OPERATOR）
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - name: afterSaleNo
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 64
+      responses:
+        '200':
+          description: 重试退款入账完成。
           content:
             application/json:
               schema:

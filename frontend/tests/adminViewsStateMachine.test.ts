@@ -8,6 +8,7 @@ import LoyaltyView from '@/views/b2c/LoyaltyView.vue'
 import WithdrawalsView from '@/views/b2b2c/WithdrawalsView.vue'
 import SettlementsView from '@/views/b2b2c/SettlementsView.vue'
 import MerchantsView from '@/views/b2b2c/MerchantsView.vue'
+import AdminAfterSalesView from '@/views/trade/AfterSalesView.vue'
 
 function createMemoryStorage(): StorageLike {
   const store = new Map<string, string>()
@@ -43,6 +44,9 @@ const superUser: CurrentUserResponse = {
     'mall:settlement:read',
     'mall:settlement:write',
     'mall:settlement:payout',
+    'mall:after-sale:read',
+    'mall:after-sale:write',
+    'mall:after-sale:arbitrate',
   ],
   profile: {
     id: '1',
@@ -441,5 +445,93 @@ describe('B2C & B2B2C workspace state machines & conflict error handling', () =>
 
     await wrapper.find('[data-testid="freeze-merchant-btn"]').trigger('click')
     expect(wrapper.text()).toContain('冻结商户将立即踢出该商户全部在线操作员')
+  })
+
+  it('renders REFUNDING warning banner and retry-refund button in Admin AfterSalesView', async () => {
+    const asRefunding = {
+      id: '301',
+      tenantId: 'default',
+      afterSaleNo: 'AS-ADM-301',
+      idempotencyKey: 'k-adm-301',
+      orderId: '901',
+      orderNo: 'ORD-901',
+      payOrderNo: 'PAY-901',
+      memberId: '11',
+      merchantId: '2001',
+      afterSaleType: 'REFUND_ONLY',
+      status: 'REFUNDING',
+      reasonCode: 'DEFECT',
+      orderSettledSnapshot: true,
+      refundGoodsCents: 15000,
+      refundShippingCents: 0,
+      refundBuyerCents: 15000,
+      refundPlatformPromoCents: 0,
+      refundMerchantPromoCents: 0,
+      refundCommissionCents: 0,
+      restockOnRefund: true,
+      version: 2,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    }
+    let retried = false
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const req = input as Request
+      const url = req.url
+      if (url.endsWith('/api/v1/mall/admin/after-sales/AS-ADM-301/retry-refund') && req.method === 'POST') {
+        retried = true
+        return new Response(
+          JSON.stringify({
+            afterSale: { ...asRefunding, status: 'REFUNDED', refundCommissionCents: 750 },
+            items: [],
+            logs: [],
+            idempotentReplay: false,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        )
+      }
+      if (url.endsWith('/api/v1/mall/admin/after-sales/AS-ADM-301') && req.method === 'GET') {
+        return new Response(
+          JSON.stringify({
+            afterSale: retried ? { ...asRefunding, status: 'REFUNDED' } : asRefunding,
+            items: [],
+            logs: [],
+            idempotentReplay: false,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        )
+      }
+      if (url.includes('/api/v1/mall/admin/after-sales') && req.method === 'GET') {
+        return new Response(
+          JSON.stringify({
+            items: [retried ? { ...asRefunding, status: 'REFUNDED' } : asRefunding],
+            total: 1,
+            page: 1,
+            pageSize: 20,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        )
+      }
+      throw new Error(`Unexpected URL: ${url}`)
+    })
+
+    const { pinia } = setupAuth(fetchMock)
+    const wrapper = mount(AdminAfterSalesView, {
+      global: { plugins: [pinia], stubs: { DialogPortal: { template: '<div><slot /></div>' } } },
+    })
+    await flushPromises()
+
+    const inspectBtn = wrapper.findAll('button').find((b) => b.text().includes('查看与处理'))
+    expect(inspectBtn).toBeDefined()
+    await inspectBtn!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="admin-after-sale-refunding-banner"]').exists()).toBe(true)
+    const retryBtn = wrapper.find('[data-testid="admin-after-sale-retry-btn"]')
+    expect(retryBtn.exists()).toBe(true)
+    await retryBtn.trigger('click')
+    await flushPromises()
+
+    expect(retried).toBe(true)
+    expect(wrapper.find('[data-testid="admin-after-sale-refunding-banner"]').exists()).toBe(false)
   })
 })

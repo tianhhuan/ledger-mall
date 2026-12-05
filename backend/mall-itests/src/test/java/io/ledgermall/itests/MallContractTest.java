@@ -77,6 +77,7 @@ final class MallContractTest {
             "mallAdminMerchantReviewAfterSale",
             "mallAdminConfirmReturnReceipt",
             "mallAdminArbitrateAfterSale",
+            "mallAdminRetryAfterSaleRefund",
             // Phase 2B ops reconciliation (2 endpoints)
             "mallAdminListOpsReconcileLogs",
             "mallAdminTriggerOpsReconcile");
@@ -108,7 +109,10 @@ final class MallContractTest {
             "mallMerchantPublishSpu",
             "mallMerchantListOrders",
             "mallMerchantCreateShipment",
+            "mallMerchantListAfterSales",
+            "mallMerchantGetAfterSale",
             "mallMerchantReviewAfterSale",
+            "mallMerchantRetryAfterSaleRefund",
             "mallAdminGenerateSettlement",
             "mallAdminListSettlements",
             "mallMerchantListSettlements",
@@ -161,7 +165,7 @@ final class MallContractTest {
         List<Contract.Operation> mallOps = merged.operations().stream()
                 .filter(op -> op.extension() && op.path().startsWith("/api/v1/mall/"))
                 .toList();
-        assertEquals(66, mallOps.size());
+        assertEquals(67, mallOps.size());
         Set<String> expectedPathA = new java.util.HashSet<>(EXPECTED_OPERATIONS);
         expectedPathA.addAll(EXPECTED_B2C_OPERATIONS);
         assertEquals(expectedPathA, mallOps.stream().map(Contract.Operation::id).collect(Collectors.toSet()));
@@ -232,6 +236,7 @@ final class MallContractTest {
         assertSecured(byId.get("mallAdminMerchantReviewAfterSale"), "bearerAuth", "mall:after-sale:write");
         assertSecured(byId.get("mallAdminConfirmReturnReceipt"), "bearerAuth", "mall:after-sale:write");
         assertSecured(byId.get("mallAdminArbitrateAfterSale"), "bearerAuth", "mall:after-sale:arbitrate");
+        assertSecured(byId.get("mallAdminRetryAfterSaleRefund"), "bearerAuth", "mall:after-sale:write");
         assertSecured(byId.get("mallAdminListOpsReconcileLogs"), "bearerAuth", "mall:ops:read");
         assertSecured(byId.get("mallAdminTriggerOpsReconcile"), "bearerAuth", "mall:ops:write");
 
@@ -322,7 +327,7 @@ final class MallContractTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void pathBMallB2b2cYamlMatchesBundledJsonMergesAll92EndpointsAndAligns28Permissions(@TempDir Path tempDir)
+    void pathBMallB2b2cYamlMatchesBundledJsonMergesAll96EndpointsAndAligns28Permissions(@TempDir Path tempDir)
             throws Exception {
         Path root = repoRoot();
         Path coreYamlPath = root.resolve("contracts/mall-core.yaml");
@@ -346,7 +351,7 @@ final class MallContractTest {
         List<Contract.Operation> mallOps = mergedB2b2c.operations().stream()
                 .filter(op -> op.extension() && op.path().startsWith("/api/v1/mall/"))
                 .toList();
-        assertEquals(92, mallOps.size());
+        assertEquals(96, mallOps.size());
 
         Set<String> expectedAll = new java.util.HashSet<>(EXPECTED_OPERATIONS);
         expectedAll.addAll(EXPECTED_B2B2C_OPERATIONS);
@@ -372,7 +377,10 @@ final class MallContractTest {
         assertSecured(byId.get("mallMerchantPublishSpu"), "merchantBearerAuth", null);
         assertSecured(byId.get("mallMerchantListOrders"), "merchantBearerAuth", null);
         assertSecured(byId.get("mallMerchantCreateShipment"), "merchantBearerAuth", null);
+        assertSecured(byId.get("mallMerchantListAfterSales"), "merchantBearerAuth", null);
+        assertSecured(byId.get("mallMerchantGetAfterSale"), "merchantBearerAuth", null);
         assertSecured(byId.get("mallMerchantReviewAfterSale"), "merchantBearerAuth", null);
+        assertSecured(byId.get("mallMerchantRetryAfterSaleRefund"), "merchantBearerAuth", null);
 
         assertSecured(byId.get("mallAdminGenerateSettlement"), "bearerAuth", "mall:settlement:write");
         assertSecured(byId.get("mallAdminListSettlements"), "bearerAuth", "mall:settlement:read");

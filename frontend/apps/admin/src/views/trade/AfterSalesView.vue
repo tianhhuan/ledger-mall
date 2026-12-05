@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, shallowRef } from 'vue'
-import { CheckCircle2, PackageCheck, RefreshCw, ShieldCheck, XCircle } from '@lucide/vue'
+import { AlertTriangle, CheckCircle2, PackageCheck, RefreshCw, RotateCcw, ShieldCheck, XCircle } from '@lucide/vue'
 import { ApiError } from '@ledgermall/api'
 import {
   Badge,
@@ -19,6 +19,7 @@ import {
   DrawerTitle,
   EmptyState,
   ErrorState,
+  IdempotentButton,
   Input,
   MoneyText,
   Pagination,
@@ -64,6 +65,7 @@ const canArbitrate = computed(() => auth.hasPermission('mall:after-sale:arbitrat
 const detailOpen = ref(false)
 const detailLoading = ref(false)
 const detail = shallowRef<AfterSaleDetailView | null>(null)
+const detailActionError = ref('')
 
 type ActionKind =
   | 'merchant-approve'
@@ -158,6 +160,7 @@ function resetFilters() {
 async function openDetail(row: AfterSaleView) {
   detailOpen.value = true
   detailLoading.value = true
+  detailActionError.value = ''
   try {
     detail.value = await api.getAfterSale(row.afterSaleNo)
   } catch (error) {
@@ -168,13 +171,22 @@ async function openDetail(row: AfterSaleView) {
 }
 
 function triggerConfirm(kind: ActionKind) {
+  detailActionError.value = ''
   confirmKind.value = kind
   confirmOpen.value = true
+}
+
+function formatApiError(error: unknown, fallback: string): string {
+  if (error instanceof ApiError) {
+    return `${error.errorCode ? `[${error.errorCode}] ` : ''}${error.message}`
+  }
+  return error instanceof Error ? error.message : fallback
 }
 
 async function executeConfirmedAction(reason: string) {
   if (!detail.value) return
   const no = detail.value.afterSale.afterSaleNo
+  detailActionError.value = ''
   try {
     let updated: AfterSaleDetailView
     if (confirmKind.value === 'merchant-approve') {
@@ -192,10 +204,25 @@ async function executeConfirmedAction(reason: string) {
     toast.success('售后处理完成')
     await fetchAfterSales()
   } catch (error) {
-    if (error instanceof ApiError) {
-      throw new Error(`${error.errorCode ? `[${error.errorCode}] ` : ''}${error.message}`)
-    }
-    throw error
+    const msg = formatApiError(error, '售后处理失败')
+    detailActionError.value = msg
+    await fetchAfterSales()
+    throw new Error(msg)
+  }
+}
+
+async function handleRetryRefund() {
+  if (!detail.value) return
+  const no = detail.value.afterSale.afterSaleNo
+  detailActionError.value = ''
+  try {
+    const updated = await api.retryAfterSaleRefund(no)
+    detail.value = updated
+    toast.success(`售后单 ${no} 退款重试入账完成（${updated.afterSale.status}）`)
+    await fetchAfterSales()
+  } catch (error) {
+    detailActionError.value = formatApiError(error, '重试退款入账失败')
+    await fetchAfterSales()
   }
 }
 
@@ -230,6 +257,7 @@ onMounted(() => {
             { label: '平台审核中 (PLATFORM_REVIEWING)', value: 'PLATFORM_REVIEWING' },
             { label: '平台仲裁中 (PLATFORM_ARBITRATING)', value: 'PLATFORM_ARBITRATING' },
             { label: '买家已寄回 (BUYER_RETURNED)', value: 'BUYER_RETURNED' },
+            { label: '退款处理中 (REFUNDING)', value: 'REFUNDING' },
             { label: '已退款 (REFUNDED)', value: 'REFUNDED' },
             { label: '商户已驳回 (MERCHANT_REJECTED)', value: 'MERCHANT_REJECTED' },
             { label: '驳回关闭 (CLOSED_REJECTED)', value: 'CLOSED_REJECTED' },
@@ -345,6 +373,20 @@ onMounted(() => {
           </div>
 
           <template v-else-if="detail">
+            <div
+              v-if="detail.afterSale.status === 'REFUNDING'"
+              data-testid="admin-after-sale-refunding-banner"
+              class="flex items-start gap-2.5 rounded-xl border border-warning/45 bg-warning/12 px-4 py-3 text-xs text-foreground"
+            >
+              <AlertTriangle class="mt-0.5 size-4 shrink-0 text-warning" />
+              <div class="space-y-1">
+                <p class="font-semibold">退款入账处理中断（REFUNDING）</p>
+                <p class="text-muted-foreground">
+                  外部退款或账本冲正尚未完成，可点击「重试退款入账」幂等恢复推进至 REFUNDED。
+                </p>
+              </div>
+            </div>
+
             <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-muted/40 p-4">
               <div class="flex flex-wrap items-center gap-2">
                 <StatusBadge :status="detail.afterSale.status" />
@@ -390,8 +432,27 @@ onMounted(() => {
                     驳回并填原因
                   </Button>
                 </template>
+                <template v-else-if="detail.afterSale.status === 'REFUNDING' && canWrite">
+                  <IdempotentButton
+                    size="sm"
+                    data-testid="admin-after-sale-retry-btn"
+                    :action="handleRetryRefund"
+                  >
+                    <RotateCcw class="size-3.5" />
+                    重试退款入账
+                  </IdempotentButton>
+                </template>
               </div>
             </div>
+
+            <p
+              v-if="detailActionError"
+              role="alert"
+              data-testid="admin-after-sale-action-error"
+              class="rounded-lg border border-danger/30 bg-danger/10 px-3.5 py-2.5 text-xs text-danger"
+            >
+              {{ detailActionError }}
+            </p>
 
             <div class="grid gap-3 sm:grid-cols-3">
               <div class="rounded-xl border border-border p-3.5">

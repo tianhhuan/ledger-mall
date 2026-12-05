@@ -51,6 +51,7 @@ export type ShipmentDetailView = MerchantSchemas['MallShipmentDetailView']
 export type AfterSaleDecision = MerchantSchemas['MallAfterSaleDecision']
 export type AfterSaleStatus = MerchantSchemas['MallAfterSaleStatus']
 export type AfterSaleView = MerchantSchemas['MallAfterSaleView']
+export type AfterSalePage = MerchantSchemas['MallAfterSalePage']
 export type AfterSaleDetailView = MerchantSchemas['MallAfterSaleDetailView']
 export type ReviewAfterSaleRequest = MerchantSchemas['MallReviewAfterSaleRequest']
 
@@ -257,6 +258,26 @@ export function createMerchantApi(options: CreateMerchantApiOptions = {}) {
     },
 
     // After-sales
+    async listAfterSales(query?: {
+      page?: number
+      pageSize?: number
+      status?: AfterSaleStatus
+      orderNo?: string
+      afterSaleNo?: string
+    }): Promise<AfterSalePage> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/merchant/after-sales', {
+          params: { query },
+        }),
+      )
+    },
+    async getAfterSale(afterSaleNo: string): Promise<AfterSaleDetailView> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/merchant/after-sales/{afterSaleNo}', {
+          params: { path: { afterSaleNo } },
+        }),
+      )
+    },
     async reviewAfterSale(
       afterSaleNo: string,
       body: ReviewAfterSaleRequest,
@@ -265,6 +286,13 @@ export function createMerchantApi(options: CreateMerchantApiOptions = {}) {
         await client.POST('/api/v1/mall/merchant/after-sales/{afterSaleNo}/review', {
           params: { path: { afterSaleNo } },
           body,
+        }),
+      )
+    },
+    async retryAfterSaleRefund(afterSaleNo: string): Promise<AfterSaleDetailView> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/merchant/after-sales/{afterSaleNo}/retry-refund', {
+          params: { path: { afterSaleNo } },
         }),
       )
     },

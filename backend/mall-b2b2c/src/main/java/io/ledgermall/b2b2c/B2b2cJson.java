@@ -471,8 +471,7 @@ final class B2b2cJson {
         return new JsonObject().put("shipment", sJson).put("items", items);
     }
 
-    static JsonObject afterSaleDetail(AfterSaleDetail detail) {
-        AfterSale as = detail.afterSale();
+    static JsonObject afterSale(AfterSale as) {
         var asJson = new JsonObject()
                 .put("id", Long.toUnsignedString(as.id()))
                 .put("tenantId", as.tenantId())
@@ -512,6 +511,15 @@ final class B2b2cJson {
         if (as.gatewayRefundNo() != null) asJson.put("gatewayRefundNo", as.gatewayRefundNo());
         if (as.refundLedgerTxId() != null) asJson.put("refundLedgerTxId", Long.toUnsignedString(as.refundLedgerTxId()));
         if (as.refundedAt() != null) asJson.put("refundedAt", utc(as.refundedAt()));
+        return asJson;
+    }
+
+    static JsonObject afterSalePage(PageResult<AfterSale> page) {
+        return page(page, B2b2cJson::afterSale);
+    }
+
+    static JsonObject afterSaleDetail(AfterSaleDetail detail) {
+        JsonObject asJson = afterSale(detail.afterSale());
 
         var items = new JsonArray();
         for (AfterSaleItem item : detail.items()) {

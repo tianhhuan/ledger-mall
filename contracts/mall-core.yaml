@@ -1459,6 +1459,29 @@ paths:
                 $ref: '#/components/schemas/MallAfterSaleDetailView'
         default:
           $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/after-sales/{afterSaleNo}/retry-refund:
+    post:
+      operationId: mallAdminRetryAfterSaleRefund
+      x-extension: true
+      x-permission: mall:after-sale:write
+      security:
+      - bearerAuth: [
+          ]
+      parameters:
+      - name: afterSaleNo
+        in: path
+        required: true
+        schema:
+          type: string
+          maxLength: 64
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallAfterSaleDetailView'
+        default:
+          $ref: '#/components/responses/Error'
   /api/v1/mall/admin/ops/reconcile-logs:
     get:
       tags:

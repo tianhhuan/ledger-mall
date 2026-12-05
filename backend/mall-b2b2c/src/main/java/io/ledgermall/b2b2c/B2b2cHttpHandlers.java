@@ -8,10 +8,12 @@ import io.ledgermall.core.command.CreateShipmentItemInput;
 import io.ledgermall.core.command.CreateSkuSpec;
 import io.ledgermall.core.command.CreateSpuCommand;
 import io.ledgermall.core.command.ListAdminSpusQuery;
+import io.ledgermall.core.command.ListAfterSalesQuery;
 import io.ledgermall.core.command.ListOrdersQuery;
 import io.ledgermall.core.command.ReviewAfterSaleCommand;
 import io.ledgermall.core.error.MallException;
 import io.ledgermall.core.model.AfterSaleDecision;
+import io.ledgermall.core.model.AfterSaleStatus;
 import io.ledgermall.core.model.AuditStatus;
 import io.ledgermall.core.model.ItemType;
 import io.ledgermall.core.model.MallChannel;
@@ -101,7 +103,10 @@ final class B2b2cHttpHandlers {
                 Map.entry("mallMerchantPublishSpu", this::merchantPublishSpu),
                 Map.entry("mallMerchantListOrders", this::merchantListOrders),
                 Map.entry("mallMerchantCreateShipment", this::merchantCreateShipment),
+                Map.entry("mallMerchantListAfterSales", this::merchantListAfterSales),
+                Map.entry("mallMerchantGetAfterSale", this::merchantGetAfterSale),
                 Map.entry("mallMerchantReviewAfterSale", this::merchantReviewAfterSale),
+                Map.entry("mallMerchantRetryAfterSaleRefund", this::merchantRetryAfterSaleRefund),
                 // Settlements (4)
                 Map.entry("mallAdminGenerateSettlement", this::adminGenerateSettlement),
                 Map.entry("mallAdminListSettlements", this::adminListSettlements),
@@ -349,6 +354,27 @@ final class B2b2cHttpHandlers {
                 .map(B2b2cJson::shipmentDetail);
     }
 
+    private Future<JsonObject> merchantListAfterSales(RoutingContext ctx) {
+        MerchantPrincipal principal = requireMerchantPrincipal(ctx, OPS_ROLES);
+        Map<String, Object> params = parameters(ctx);
+        int page = ((Number) params.getOrDefault("page", 1)).intValue();
+        int pageSize = ((Number) params.getOrDefault("pageSize", 20)).intValue();
+        AfterSaleStatus status = parseEnum((String) params.get("status"), AfterSaleStatus.class, "status", null);
+        return afterSaleService.listAdminAfterSales(merchantScope(principal),
+                        new ListAfterSalesQuery(status, principal.merchantId(),
+                                (String) params.get("orderNo"),
+                                (String) params.get("afterSaleNo"),
+                                page, pageSize))
+                .map(B2b2cJson::afterSalePage);
+    }
+
+    private Future<JsonObject> merchantGetAfterSale(RoutingContext ctx) {
+        MerchantPrincipal principal = requireMerchantPrincipal(ctx, OPS_ROLES);
+        String afterSaleNo = ctx.pathParam("afterSaleNo");
+        return afterSaleService.getAdminAfterSale(merchantScope(principal), afterSaleNo)
+                .map(B2b2cJson::afterSaleDetail);
+    }
+
     private Future<JsonObject> merchantReviewAfterSale(RoutingContext ctx) {
         MerchantPrincipal principal = requireMerchantPrincipal(ctx, OPS_ROLES);
         String afterSaleNo = ctx.pathParam("afterSaleNo");
@@ -357,6 +383,13 @@ final class B2b2cHttpHandlers {
                 AfterSaleDecision.class, "decision");
         return afterSaleService.merchantReview(merchantScope(principal), afterSaleNo,
                         new ReviewAfterSaleCommand(decision, body.getString("remark")))
+                .map(B2b2cJson::afterSaleDetail);
+    }
+
+    private Future<JsonObject> merchantRetryAfterSaleRefund(RoutingContext ctx) {
+        MerchantPrincipal principal = requireMerchantPrincipal(ctx, OPS_ROLES);
+        String afterSaleNo = ctx.pathParam("afterSaleNo");
+        return afterSaleService.retryRefund(merchantScope(principal), afterSaleNo)
                 .map(B2b2cJson::afterSaleDetail);
     }
 

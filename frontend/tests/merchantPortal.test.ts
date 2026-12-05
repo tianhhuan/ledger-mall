@@ -14,6 +14,7 @@ import { configureMerchantApi, useMerchantAuthStore } from '@merchant/stores/aut
 import OnboardingView from '@merchant/views/onboarding/OnboardingView.vue'
 import OverviewView from '@merchant/views/overview/OverviewView.vue'
 import WithdrawalsView from '@merchant/views/withdrawals/WithdrawalsView.vue'
+import MerchantAfterSalesView from '@merchant/views/after-sales/AfterSalesView.vue'
 
 function createMemoryStorage(): StorageLike {
   const store = new Map<string, string>()
@@ -491,5 +492,150 @@ describe('Merchant Portal role guards, B2C isolation, 401 eviction, onboarding &
     await wrapper.find('[data-testid="ob-submit-btn"]').trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-testid="onboarding-replay-badge"]').exists()).toBe(true)
+  })
+
+  it('lists merchant after-sales, handles 409 insufficient balance on approve, and retries REFUNDING', async () => {
+    const meOp = makeMe('OPERATOR')
+    const baseAsReviewing = {
+      id: '101',
+      tenantId: 'default',
+      afterSaleNo: 'AS-MCH-101',
+      idempotencyKey: 'idem-101',
+      orderId: '501',
+      orderNo: 'ORD-501',
+      payOrderNo: 'PAY-501',
+      memberId: '88',
+      merchantId: '2001',
+      afterSaleType: 'REFUND_ONLY',
+      status: 'MERCHANT_REVIEWING',
+      reasonCode: 'DONT_WANT',
+      orderSettledSnapshot: true,
+      refundGoodsCents: 15000,
+      refundShippingCents: 0,
+      refundBuyerCents: 15000,
+      refundPlatformPromoCents: 0,
+      refundMerchantPromoCents: 0,
+      refundCommissionCents: 0,
+      restockOnRefund: true,
+      version: 1,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    }
+    const baseAsRefunding = {
+      ...baseAsReviewing,
+      id: '102',
+      afterSaleNo: 'AS-MCH-102',
+      orderNo: 'ORD-502',
+      status: 'REFUNDING',
+    }
+
+    let retried = false
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const req = input as Request
+      const url = req.url
+      if (url.includes('/api/v1/mall/merchant/after-sales/AS-MCH-101/review') && req.method === 'POST') {
+        return new Response(
+          JSON.stringify({
+            status: 409,
+            errorCode: 'MALL_INSUFFICIENT_BALANCE',
+            message: 'Merchant 2001 has insufficient available settlement balance for refund clawback: available=4250 cents, required=14250 cents',
+          }),
+          { status: 409, headers: { 'Content-Type': 'application/json' } },
+        )
+      }
+      if (url.includes('/api/v1/mall/merchant/after-sales/AS-MCH-102/retry-refund') && req.method === 'POST') {
+        retried = true
+        return new Response(
+          JSON.stringify({
+            afterSale: { ...baseAsRefunding, status: 'REFUNDED', refundCommissionCents: 750 },
+            items: [],
+            logs: [],
+            idempotentReplay: false,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        )
+      }
+      if (url.endsWith('/api/v1/mall/merchant/after-sales/AS-MCH-101') && req.method === 'GET') {
+        return new Response(
+          JSON.stringify({ afterSale: baseAsReviewing, items: [], logs: [], idempotentReplay: false }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        )
+      }
+      if (url.endsWith('/api/v1/mall/merchant/after-sales/AS-MCH-102') && req.method === 'GET') {
+        return new Response(
+          JSON.stringify({
+            afterSale: retried ? { ...baseAsRefunding, status: 'REFUNDED' } : baseAsRefunding,
+            items: [],
+            logs: [],
+            idempotentReplay: false,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        )
+      }
+      if (url.includes('/api/v1/mall/merchant/after-sales') && req.method === 'GET') {
+        const parsed = new URL(url)
+        const statusParam = parsed.searchParams.get('status')
+        const currentItems = [
+          baseAsReviewing,
+          retried ? { ...baseAsRefunding, status: 'REFUNDED' } : baseAsRefunding,
+        ].filter((item) => !statusParam || item.status === statusParam)
+        return new Response(
+          JSON.stringify({ items: currentItems, total: currentItems.length, page: 1, pageSize: 20 }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        )
+      }
+      throw new Error(`Unexpected URL: ${url}`)
+    })
+
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const api = createMerchantApi({
+      baseUrl: 'http://localhost',
+      storage: createMemoryStorage(),
+      fetch: fetchMock,
+    })
+    api.tokenStore.setSession({ accessToken: 'op-jwt' })
+    configureMerchantApi(api)
+    const auth = useMerchantAuthStore(pinia)
+    auth.operator = meOp.operator
+    auth.merchant = meOp.merchant
+    auth.bootstrapped = true
+
+    const wrapper = mount(MerchantAfterSalesView, {
+      global: {
+        plugins: [pinia],
+        stubs: { DialogPortal: { template: '<div><slot /></div>' } },
+      },
+    })
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="merchant-as-row-AS-MCH-101"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="merchant-as-row-AS-MCH-102"]').exists()).toBe(true)
+
+    // Inspect MERCHANT_REVIEWING -> click Approve -> 409 insufficient balance
+    await wrapper.find('[data-testid="merchant-as-inspect-AS-MCH-101"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-testid="after-sale-approve-btn"]').trigger('click')
+    await wrapper.find('[data-testid="confirm-dialog-submit"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="merchant-after-sale-action-error"]').text()).toContain('MALL_INSUFFICIENT_BALANCE')
+    expect(wrapper.find('[data-testid="merchant-after-sale-action-error"]').text()).toContain('4250')
+    expect(wrapper.find('[data-testid="merchant-as-row-AS-MCH-101"]').text()).toContain('待商户审核')
+
+    // Switch to REFUNDING tab -> inspect AS-MCH-102 -> retry refund -> REFUNDED
+    await wrapper.find('[data-testid="merchant-as-tab-REFUNDING"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="merchant-as-row-AS-MCH-101"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="merchant-as-row-AS-MCH-102"]').exists()).toBe(true)
+
+    await wrapper.find('[data-testid="merchant-as-inspect-AS-MCH-102"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="merchant-after-sale-refunding-banner"]').exists()).toBe(true)
+    await wrapper.find('[data-testid="merchant-after-sale-retry-btn"]').trigger('click')
+    await flushPromises()
+
+    expect(retried).toBe(true)
+    expect(wrapper.text()).toContain('已退款')
   })
 })

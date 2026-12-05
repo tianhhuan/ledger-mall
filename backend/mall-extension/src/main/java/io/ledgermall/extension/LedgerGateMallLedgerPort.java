@@ -5,6 +5,7 @@ import io.ledger.core.command.AccountQuery;
 import io.ledger.core.command.CreateAccountCommand;
 import io.ledger.core.command.CreateHoldCommand;
 import io.ledger.core.command.EntryCommand;
+import io.ledger.core.command.HoldQuery;
 import io.ledger.core.command.PostTxCommand;
 import io.ledger.core.command.RegisterAssetCommand;
 import io.ledger.core.command.SettleHoldCommand;
@@ -14,6 +15,7 @@ import io.ledger.core.error.LedgerException;
 import io.ledger.core.model.Account;
 import io.ledger.core.model.AccountType;
 import io.ledger.core.model.Direction;
+import io.ledger.core.model.Hold;
 import io.ledger.core.model.HoldStatus;
 import io.ledger.core.model.OverdraftPolicy;
 import io.ledger.core.model.ReconcileReport;
@@ -180,6 +182,63 @@ public final class LedgerGateMallLedgerPort implements MallLedgerPort {
                         });
                     }
                     return LedgerGateMallLedgerPort.<Void>mapLedgerFailure(failure);
+                });
+    }
+
+    @Override
+    public Future<Boolean> hasOpenHoldForBizRefWithConnection(SqlConnection conn, MallScope scope, AccountSpec account,
+                                                              String bizType, String bizRefId) {
+        if (conn == null || scope == null || account == null || bizType == null || bizType.isBlank()
+                || bizRefId == null || bizRefId.isBlank()) {
+            return Future.failedFuture(new MallException(
+                    MallErrorCode.INVALID_ARGUMENT, "Invalid hold lookup arguments"));
+        }
+        return findHoldByBizRefWithConnection(conn, scope, account, bizType, bizRefId)
+                .map(hold -> hold != null && hold.status() == HoldStatus.OPEN)
+                .recover(LedgerGateMallLedgerPort::mapLedgerFailure);
+    }
+
+    @Override
+    public Future<Void> releaseHoldByBizRefIfPresentWithConnection(SqlConnection conn, MallScope scope,
+                                                                   AccountSpec account, String bizType,
+                                                                   String bizRefId, String idempotencyKey,
+                                                                   String reason) {
+        if (conn == null || scope == null || account == null || bizType == null || bizType.isBlank()
+                || bizRefId == null || bizRefId.isBlank()) {
+            return Future.failedFuture(new MallException(
+                    MallErrorCode.INVALID_ARGUMENT, "Invalid hold lookup arguments"));
+        }
+        return findHoldByBizRefWithConnection(conn, scope, account, bizType, bizRefId)
+                .compose(hold -> {
+                    if (hold == null || hold.status() == HoldStatus.VOIDED || hold.status() == HoldStatus.EXPIRED) {
+                        return Future.succeededFuture();
+                    }
+                    return releaseHoldWithConnection(conn, scope, Long.toString(hold.id()), idempotencyKey, reason);
+                });
+    }
+
+    private Future<Hold> findHoldByBizRefWithConnection(SqlConnection conn, MallScope scope, AccountSpec account,
+                                                        String bizType, String bizRefId) {
+        String ledgerCode = ledgerCode(scope);
+        AccountDefinition def = resolveAccountDefinition(account.accountRole(), account.ownerId());
+        LedgerFacade bound = ledgerFacade.withConnection(conn);
+        return bound.accounts().listAccounts(new AccountQuery(
+                        ledgerCode, account.currency(), def.accountType(), def.ownerType(), def.ownerId(),
+                        null, def.accountCode(), 1, 20))
+                .compose(page -> {
+                    Account matched = page.items().stream()
+                            .filter(a -> a.accountCode().equals(def.accountCode()))
+                            .findFirst()
+                            .orElse(null);
+                    if (matched == null) {
+                        return Future.succeededFuture(null);
+                    }
+                    return bound.holds().listHolds(new HoldQuery(
+                                    ledgerCode, matched.id(), null, bizType, bizRefId, 1, 10))
+                            .map(holds -> holds.items().stream()
+                                    .filter(h -> h.status() == HoldStatus.OPEN)
+                                    .findFirst()
+                                    .orElse(holds.items().isEmpty() ? null : holds.items().getFirst()));
                 });
     }
 

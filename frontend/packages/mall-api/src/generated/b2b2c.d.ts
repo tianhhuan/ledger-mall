@@ -3022,6 +3022,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mall/admin/after-sales/{afterSaleNo}/retry-refund": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["mallAdminRetryAfterSaleRefund"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mall/admin/ops/reconcile-logs": {
         parameters: {
             query?: never;
@@ -3344,6 +3360,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mall/merchant/after-sales": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 商户端分页查询本店售后单（OWNER/OPERATOR） */
+        get: operations["mallMerchantListAfterSales"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/merchant/after-sales/{afterSaleNo}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 商户端查询本店售后单详情（OWNER/OPERATOR） */
+        get: operations["mallMerchantGetAfterSale"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mall/merchant/after-sales/{afterSaleNo}/review": {
         parameters: {
             query?: never;
@@ -3355,6 +3405,23 @@ export interface paths {
         put?: never;
         /** 商户端售后初审（OWNER/OPERATOR） */
         post: operations["mallMerchantReviewAfterSale"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/merchant/after-sales/{afterSaleNo}/retry-refund": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 商户端重试处理中售后单退款入账（OWNER/OPERATOR） */
+        post: operations["mallMerchantRetryAfterSaleRefund"];
         delete?: never;
         options?: never;
         head?: never;
@@ -13349,6 +13416,28 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    mallAdminRetryAfterSaleRefund: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                afterSaleNo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallAfterSaleDetailView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     mallAdminListOpsReconcileLogs: {
         parameters: {
             query?: {
@@ -13834,6 +13923,58 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    mallMerchantListAfterSales: {
+        parameters: {
+            query?: {
+                /** @description 页码，从 1 开始。 */
+                page?: components["parameters"]["Page"];
+                /** @description 每页条目数，默认 20。 */
+                pageSize?: components["parameters"]["PageSize"];
+                status?: components["schemas"]["MallAfterSaleStatus"];
+                orderNo?: string;
+                afterSaleNo?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallAfterSalePage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallMerchantGetAfterSale: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                afterSaleNo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallAfterSaleDetailView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     mallMerchantReviewAfterSale: {
         parameters: {
             query?: never;
@@ -13850,6 +13991,29 @@ export interface operations {
         };
         responses: {
             /** @description 初审完成。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallAfterSaleDetailView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallMerchantRetryAfterSaleRefund: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                afterSaleNo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 重试退款入账完成。 */
             200: {
                 headers: {
                     [name: string]: unknown;

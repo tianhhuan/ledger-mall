@@ -1,4 +1,4 @@
 @import "tailwindcss";
 @source "../";
-@source "../../../packages/mall-ui/src";
+@source "../../../../packages/mall-ui/src";
 @import "@ledgermall/ui/styles/tokens.css";

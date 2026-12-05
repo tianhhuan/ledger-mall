@@ -3022,6 +3022,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mall/admin/after-sales/{afterSaleNo}/retry-refund": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["mallAdminRetryAfterSaleRefund"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mall/admin/ops/reconcile-logs": {
         parameters: {
             query?: never;
@@ -12703,6 +12719,28 @@ export interface operations {
                 "application/json": components["schemas"]["MallArbitrateAfterSaleRequest"];
             };
         };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallAfterSaleDetailView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminRetryAfterSaleRefund: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                afterSaleNo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             200: {
                 headers: {

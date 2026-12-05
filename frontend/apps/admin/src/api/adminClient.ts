@@ -330,6 +330,13 @@ export function createAdminApi(options: CreateAdminApiOptions = {}) {
         }),
       )
     },
+    async retryAfterSaleRefund(afterSaleNo: string): Promise<AfterSaleDetailView> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/admin/after-sales/{afterSaleNo}/retry-refund', {
+          params: { path: { afterSaleNo } },
+        }),
+      )
+    },
 
     // Coupon Templates
     async listCouponTemplates(query?: {

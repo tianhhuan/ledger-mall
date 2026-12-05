@@ -27,6 +27,13 @@ public interface MallLedgerPort {
     Future<Void> releaseHoldWithConnection(SqlConnection conn, MallScope scope, String holdId,
                                            String idempotencyKey, String reason);
 
+    Future<Boolean> hasOpenHoldForBizRefWithConnection(SqlConnection conn, MallScope scope, AccountSpec account,
+                                                       String bizType, String bizRefId);
+
+    Future<Void> releaseHoldByBizRefIfPresentWithConnection(SqlConnection conn, MallScope scope, AccountSpec account,
+                                                            String bizType, String bizRefId,
+                                                            String idempotencyKey, String reason);
+
     Future<String> settleHoldDirectWithConnection(SqlConnection conn, MallScope scope, String holdId,
                                                   AccountSpec targetAccount, long amountCents,
                                                   String idempotencyKey, String memo);
