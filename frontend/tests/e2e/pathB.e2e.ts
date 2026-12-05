@@ -103,7 +103,7 @@ describe('Path B (mall-app-b2b2c) Full-Stack Zero-Balance Tri-Portal E2E', () =>
     vi.unstubAllEnvs()
   })
 
-  it('executes full B2B2C journey: onboarding, 3-tier commission, split checkout, 27200 settlement, payout to zero, reconcile & freeze eviction', async () => {
+  it('executes full B2B2C journey: onboarding, 3-tier commission, split checkout, 27200 settlement, payout to zero, v0.4.0 clawback advance/auto-offset, reconcile & freeze eviction', async () => {
     vi.stubEnv('VITE_ENABLE_MOCK_PAY', 'true')
     harness = new E2eHarness()
     const { auditor, env } = harness
@@ -717,7 +717,603 @@ describe('Path B (mall-app-b2b2c) Full-Stack Zero-Balance Tri-Portal E2E', () =>
     await harness.waitUntil(() => adminReconcile.wrapper.text().includes('账目平衡'), 'reconcile table balanced')
 
     // =========================================================================
-    // Step 8: Same-origin merchant freeze -> instant 401 eviction preserving admin & member tokens
+    // Step 8 (v0.4.0 #1): Merchant B ships subOrderB (15000 -> 14250 net) -> Withdraw 10000 -> Available 4250
+    // =========================================================================
+    const merchantBeta = await harness.mountMerchant('/')
+    await logoutMerchantUi(merchantBeta)
+    await loginMerchantUi(merchantBeta, 'beta_owner', 'BetaPass123!')
+    await merchantBeta.navigate('/orders')
+    await harness.waitUntil(
+      () => merchantBeta.wrapper.find(`[data-testid="ship-order-${subOrderB.order.orderNo}"]`).exists(),
+      'ship btn for subOrderB',
+    )
+    await merchantBeta.wrapper.get(`[data-testid="ship-order-${subOrderB.order.orderNo}"]`).trigger('click')
+    await harness.waitUntil(() => merchantBeta.wrapper.find('[data-testid="ship-tracking-no"]').exists(), 'ship modal for subOrderB')
+    await merchantBeta.wrapper.get('[data-testid="ship-tracking-no"]').setValue('SF-B2B-B001')
+    await merchantBeta.wrapper.get('[data-testid="ship-item-id-0"]').setValue(subOrderB.items[0]!.id)
+    await merchantBeta.wrapper.get('[data-testid="ship-item-qty-0"]').setValue('1')
+    await merchantBeta.wrapper.get('[data-testid="ship-submit-btn"]').trigger('click')
+    await harness.waitUntil(
+      () =>
+        merchantBeta.wrapper
+          .find(`[data-testid="order-status-${subOrderB.order.orderNo}"]`)
+          .text()
+          .includes('已发货'),
+      'subOrderB SHIPPED',
+    )
+
+    const sfOrderB1 = await harness.mountStorefront(`/orders/${subOrderB.order.orderNo}`)
+    await harness.waitUntil(
+      () => sfOrderB1.wrapper.find('[data-testid="confirm-receipt-btn"]').exists(),
+      'confirm receipt btn on subOrderB',
+    )
+    expect(sfOrderB1.wrapper.get('[data-testid="shipment-tracking-no"]').text()).toContain('SF-B2B-B001')
+    await sfOrderB1.wrapper.get('[data-testid="confirm-receipt-btn"]').trigger('click')
+    await harness.waitUntil(
+      () => sfOrderB1.wrapper.find('[data-testid="confirm-dialog-submit"]').exists(),
+      'confirm receipt dialog for subOrderB',
+    )
+    await sfOrderB1.wrapper.get('[data-testid="confirm-dialog-submit"]').trigger('click')
+    await harness.waitUntil(
+      () => sfOrderB1.wrapper.find('[data-testid="detail-order-status"]').text().includes('已完成'),
+      'subOrderB COMPLETED',
+    )
+
+    const merchantBetaWd1 = await harness.mountMerchant('/withdrawals')
+    await harness.waitUntil(
+      () => merchantBetaWd1.wrapper.find('[data-testid="wd-available-balance"]').text() === '¥142.50',
+      'merchant B available ¥142.50 after settlement',
+    )
+    expect(merchantBetaWd1.wrapper.get('[data-testid="wd-frozen-balance"]').text()).toBe('¥0.00')
+    expect(merchantBetaWd1.wrapper.get('[data-testid="wd-debt-balance"]').text()).toBe('¥0.00')
+
+    const wdApplyCallsBeforeB1 = auditor.countCalls('merchant', '/api/v1/mall/merchant/withdrawals')
+    await merchantBetaWd1.wrapper.get('[data-testid="open-apply-withdrawal-btn"]').trigger('click')
+    await harness.waitUntil(
+      () => merchantBetaWd1.wrapper.find('[data-testid="wd-amount-input"] input').exists(),
+      'withdrawal amount input for merchant B',
+    )
+    await setMoneyInput(merchantBetaWd1.wrapper, 'wd-amount-input', '100.00')
+    await merchantBetaWd1.wrapper.get('[data-testid="wd-submit-btn"]').trigger('click')
+    await harness.waitUntil(
+      () =>
+        auditor.countCalls('merchant', '/api/v1/mall/merchant/withdrawals') > wdApplyCallsBeforeB1 &&
+        merchantBetaWd1.wrapper.find('[data-testid="wd-available-balance"]').text() === '¥42.50' &&
+        merchantBetaWd1.wrapper.find('[data-testid="wd-frozen-balance"]').text() === '¥100.00',
+      'merchant B ¥100.00 withdrawal applied (avail ¥42.50, frozen ¥100.00)',
+    )
+    const wdAppliedB1 = auditor.findLastResponse<{
+      withdrawal: { withdrawalNo: string; amountCents: number; status: string }
+    }>('merchant', 'POST', '/api/v1/mall/merchant/withdrawals')!
+    expect(wdAppliedB1.withdrawal.amountCents).toBe(10_000)
+    const withdrawalNoB1 = wdAppliedB1.withdrawal.withdrawalNo
+
+    const adminWdB1 = await harness.mountAdmin('/b2b2c/withdrawals')
+    await harness.waitUntil(
+      () => adminWdB1.wrapper.find(`[data-testid="inspect-withdrawal-${withdrawalNoB1}"]`).exists(),
+      'withdrawal B1 row in admin',
+    )
+    await adminWdB1.wrapper.get(`[data-testid="inspect-withdrawal-${withdrawalNoB1}"]`).trigger('click')
+    await harness.waitUntil(
+      () => adminWdB1.wrapper.find('[data-testid="withdrawal-approve-btn"]').exists(),
+      'withdrawal B1 approve btn',
+    )
+    await adminWdB1.wrapper.get('[data-testid="withdrawal-approve-btn"]').trigger('click')
+    await harness.waitUntil(
+      () => adminWdB1.wrapper.find('[data-testid="confirm-dialog-submit"]').exists(),
+      'payout B1 confirm dialog',
+    )
+    await adminWdB1.wrapper.get('[data-testid="confirm-dialog-submit"]').trigger('click')
+    await harness.waitUntil(
+      () =>
+        auditor.findLastResponse<{ withdrawal: { status: string } }>(
+          'admin',
+          'POST',
+          `/api/v1/mall/admin/withdrawals/${withdrawalNoB1}/approve-payout`,
+        )?.withdrawal.status === 'PAID',
+      'withdrawal B1 PAID',
+    )
+
+    const merchantBetaWdRefresh1 = await harness.mountMerchant('/withdrawals')
+    await harness.waitUntil(
+      () =>
+        merchantBetaWdRefresh1.wrapper.find(`[data-testid="withdrawal-status-${withdrawalNoB1}"]`).exists() &&
+        merchantBetaWdRefresh1.wrapper
+          .get(`[data-testid="withdrawal-status-${withdrawalNoB1}"]`)
+          .text()
+          .includes('已打款'),
+      'withdrawal B1 PAID in merchant B UI',
+    )
+    expect(merchantBetaWdRefresh1.wrapper.get('[data-testid="wd-available-balance"]').text()).toBe('¥42.50')
+    expect(merchantBetaWdRefresh1.wrapper.get('[data-testid="wd-frozen-balance"]').text()).toBe('¥0.00')
+    expect(merchantBetaWdRefresh1.wrapper.get('[data-testid="wd-debt-balance"]').text()).toBe('¥0.00')
+
+    // =========================================================================
+    // Step 9 (v0.4.0 #2): Buyer full refund apply (15000) -> Merchant B approve blocked 409 MALL_INSUFFICIENT_BALANCE
+    // =========================================================================
+    const sfOrderBAs1 = await harness.mountStorefront(`/orders/${subOrderB.order.orderNo}`)
+    await harness.waitUntil(
+      () => sfOrderBAs1.wrapper.find('[data-testid="open-after-sale-btn"]').exists(),
+      'open after-sale btn on subOrderB',
+    )
+    await sfOrderBAs1.wrapper.get('[data-testid="open-after-sale-btn"]').trigger('click')
+    await harness.waitUntil(
+      () => sfOrderBAs1.wrapper.find('[data-testid="after-sale-submit-btn"]').exists(),
+      'after-sale modal for subOrderB',
+    )
+    const asApplyCallsBefore = auditor.countCalls('storefront', '/api/v1/mall/after-sales')
+    await sfOrderBAs1.wrapper.get('[data-testid="after-sale-submit-btn"]').trigger('click')
+    await harness.waitUntil(
+      () =>
+        auditor.countCalls('storefront', '/api/v1/mall/after-sales') > asApplyCallsBefore &&
+        sfOrderBAs1.wrapper.find('[data-testid^="after-sale-status-"]').exists(),
+      'after-sale card created for subOrderB',
+    )
+    const asAppliedB = auditor.findLastResponse<{
+      afterSale: { afterSaleNo: string; status: string; refundBuyerCents: number }
+    }>('storefront', 'POST', '/api/v1/mall/after-sales')!
+    expect(asAppliedB.afterSale.status).toBe('MERCHANT_REVIEWING')
+    expect(asAppliedB.afterSale.refundBuyerCents).toBe(15_000)
+    const asNoB = asAppliedB.afterSale.afterSaleNo
+
+    const merchantBetaAs1 = await harness.mountMerchant('/after-sales')
+    await harness.waitUntil(
+      () => merchantBetaAs1.wrapper.find(`[data-testid="merchant-as-row-${asNoB}"]`).exists(),
+      'merchant B after-sale row visible in paginated console',
+    )
+    expect(merchantBetaAs1.wrapper.get(`[data-testid="merchant-as-row-${asNoB}"]`).text()).toContain('待商户审核')
+    await merchantBetaAs1.wrapper.get(`[data-testid="merchant-as-inspect-${asNoB}"]`).trigger('click')
+    await harness.waitUntil(
+      () => merchantBetaAs1.wrapper.find('[data-testid="after-sale-approve-btn"]').exists(),
+      'merchant B after-sale approve btn',
+    )
+    await merchantBetaAs1.wrapper.get('[data-testid="after-sale-approve-btn"]').trigger('click')
+    await harness.waitUntil(
+      () => merchantBetaAs1.wrapper.find('[data-testid="confirm-dialog-submit"]').exists(),
+      'merchant B after-sale approve confirm dialog',
+    )
+    const reviewApproveCallsBefore = auditor.countCalls(
+      'merchant',
+      `/api/v1/mall/merchant/after-sales/${asNoB}/review`,
+    )
+    await merchantBetaAs1.wrapper.get('[data-testid="confirm-dialog-submit"]').trigger('click')
+    await harness.waitUntil(
+      () =>
+        auditor.countCalls('merchant', `/api/v1/mall/merchant/after-sales/${asNoB}/review`) >
+          reviewApproveCallsBefore &&
+        merchantBetaAs1.wrapper.find('[data-testid="merchant-after-sale-action-error"]').exists(),
+      'merchant B inline 409 MALL_INSUFFICIENT_BALANCE error',
+    )
+    expect(
+      auditor.findLastStatus('merchant', 'POST', `/api/v1/mall/merchant/after-sales/${asNoB}/review`),
+    ).toBe(409)
+    const insufficientErrText = merchantBetaAs1.wrapper
+      .get('[data-testid="merchant-after-sale-action-error"]')
+      .text()
+    expect(insufficientErrText).toContain('MALL_INSUFFICIENT_BALANCE')
+    expect(insufficientErrText).toContain('4250')
+    expect(insufficientErrText).toContain('14250')
+
+    // Refresh /after-sales and verify status safely stays MERCHANT_REVIEWING (never stuck in REFUNDING)
+    const merchantBetaAsRefreshed = await harness.mountMerchant('/after-sales')
+    await harness.waitUntil(
+      () => merchantBetaAsRefreshed.wrapper.find(`[data-testid="merchant-as-row-${asNoB}"]`).exists(),
+      'merchant B after-sale row after refresh',
+    )
+    expect(merchantBetaAsRefreshed.wrapper.get(`[data-testid="merchant-as-row-${asNoB}"]`).text()).toContain(
+      '待商户审核',
+    )
+    const asListAfterFail = auditor.findLastResponse<{
+      items: Array<{ afterSaleNo: string; status: string }>
+    }>('merchant', 'GET', '/api/v1/mall/merchant/after-sales')!
+    expect(asListAfterFail.items.find((item) => item.afterSaleNo === asNoB)?.status).toBe('MERCHANT_REVIEWING')
+
+    await merchantBetaAsRefreshed.navigate('/withdrawals')
+    await harness.waitUntil(
+      () => merchantBetaAsRefreshed.wrapper.find('[data-testid="wd-available-balance"]').text() === '¥42.50',
+      'merchant B available balance preserved at ¥42.50',
+    )
+    expect(merchantBetaAsRefreshed.wrapper.get('[data-testid="wd-frozen-balance"]').text()).toBe('¥0.00')
+
+    // =========================================================================
+    // Step 10 (v0.4.0 #3): Merchant B rejects -> Buyer escalates -> Admin arbitrates APPROVE (ARBITRATION_ADVANCE ¥100.00)
+    // =========================================================================
+    await merchantBetaAsRefreshed.navigate('/after-sales')
+    await harness.waitUntil(
+      () => merchantBetaAsRefreshed.wrapper.find(`[data-testid="merchant-as-inspect-${asNoB}"]`).exists(),
+      'inspect asNoB for reject',
+    )
+    await merchantBetaAsRefreshed.wrapper.get(`[data-testid="merchant-as-inspect-${asNoB}"]`).trigger('click')
+    await harness.waitUntil(
+      () => merchantBetaAsRefreshed.wrapper.find('[data-testid="after-sale-reject-btn"]').exists(),
+      'merchant B after-sale reject btn',
+    )
+    await merchantBetaAsRefreshed.wrapper.get('[data-testid="after-sale-reject-btn"]').trigger('click')
+    await harness.waitUntil(
+      () =>
+        merchantBetaAsRefreshed.wrapper.find('[data-testid="confirm-dialog-reason"]').exists() &&
+        merchantBetaAsRefreshed.wrapper.find('[data-testid="confirm-dialog-submit"]').exists(),
+      'reject reason confirm dialog',
+    )
+    await merchantBetaAsRefreshed.wrapper
+      .get('[data-testid="confirm-dialog-reason"]')
+      .setValue('余额不足以全额扣回，驳回交由平台仲裁')
+    const rejectCallsBefore = auditor.countCalls(
+      'merchant',
+      `/api/v1/mall/merchant/after-sales/${asNoB}/review`,
+    )
+    await merchantBetaAsRefreshed.wrapper.get('[data-testid="confirm-dialog-submit"]').trigger('click')
+    await harness.waitUntil(
+      () =>
+        auditor.countCalls('merchant', `/api/v1/mall/merchant/after-sales/${asNoB}/review`) >
+          rejectCallsBefore &&
+        auditor.findLastResponse<{ afterSale: { status: string } }>(
+          'merchant',
+          'POST',
+          `/api/v1/mall/merchant/after-sales/${asNoB}/review`,
+        )?.afterSale.status === 'MERCHANT_REJECTED',
+      'asNoB MERCHANT_REJECTED',
+    )
+
+    const sfOrderBAs2 = await harness.mountStorefront(`/orders/${subOrderB.order.orderNo}`)
+    await harness.waitUntil(
+      () => sfOrderBAs2.wrapper.findAll('button').some((b) => b.text().includes('申请平台仲裁')),
+      'escalate arbitration button visible',
+    )
+    const escalateOpenBtn = sfOrderBAs2.wrapper.findAll('button').find((b) => b.text().includes('申请平台仲裁'))!
+    await escalateOpenBtn.trigger('click')
+    await harness.waitUntil(
+      () => sfOrderBAs2.wrapper.find('textarea[placeholder="请说明申诉理由"]').exists(),
+      'escalate arbitration modal',
+    )
+    await sfOrderBAs2.wrapper
+      .get('textarea[placeholder="请说明申诉理由"]')
+      .setValue('商户已提现导致余额不足，申请平台仲裁先行垫付退款')
+    const escalateSubmitBtn = sfOrderBAs2.wrapper.findAll('button').find((b) => b.text().includes('提交仲裁申请'))!
+    await escalateSubmitBtn.trigger('click')
+    await harness.waitUntil(
+      () =>
+        sfOrderBAs2.wrapper
+          .find(`[data-testid="after-sale-status-${asNoB}"]`)
+          .text()
+          .includes('平台仲裁中') &&
+        auditor.findLastResponse<{ afterSale: { status: string } }>(
+          'storefront',
+          'POST',
+          `/api/v1/mall/after-sales/${asNoB}/escalate`,
+        )?.afterSale.status === 'PLATFORM_ARBITRATING',
+      'asNoB PLATFORM_ARBITRATING',
+    )
+
+    const adminAsB = await harness.mountAdmin('/trade/after-sales')
+    await harness.waitUntil(() => adminAsB.wrapper.text().includes(asNoB), 'asNoB in admin after-sales')
+    const asRowB = adminAsB.wrapper.findAll('tr').find((r) => r.text().includes(asNoB))
+    expect(asRowB).toBeDefined()
+    const inspectAsBtnB = asRowB!.findAll('button').find((b) => b.text().includes('查看与处理'))!
+    await inspectAsBtnB.trigger('click')
+    await harness.waitUntil(
+      () => adminAsB.wrapper.findAll('button').some((b) => b.text().includes('同意退款（仲裁）')),
+      'admin arbitrate approve btn for asNoB',
+    )
+    const arbitrateApproveBtnB = adminAsB.wrapper
+      .findAll('button')
+      .find((b) => b.text().includes('同意退款（仲裁）'))!
+    await arbitrateApproveBtnB.trigger('click')
+    await harness.waitUntil(
+      () => adminAsB.wrapper.find('[data-testid="confirm-dialog-submit"]').exists(),
+      'admin arbitrate confirm dialog for asNoB',
+    )
+    const arbitrateCallsBefore = auditor.countCalls(
+      'admin',
+      `/api/v1/mall/admin/after-sales/${asNoB}/arbitrate`,
+    )
+    await adminAsB.wrapper.get('[data-testid="confirm-dialog-submit"]').trigger('click')
+    await harness.waitUntil(
+      () =>
+        auditor.countCalls('admin', `/api/v1/mall/admin/after-sales/${asNoB}/arbitrate`) >
+          arbitrateCallsBefore &&
+        auditor.findLastResponse<{ afterSale: { status: string } }>(
+          'admin',
+          'POST',
+          `/api/v1/mall/admin/after-sales/${asNoB}/arbitrate`,
+        )?.afterSale.status === 'REFUNDED',
+      'asNoB arbitrated REFUNDED',
+    )
+    const arbitrateRespB = auditor.findLastResponse<{
+      afterSale: {
+        status: string
+        payableDeductCents?: number
+        receivableAdvanceCents?: number
+        receivableAdvanceFlag?: boolean
+      }
+    }>('admin', 'POST', `/api/v1/mall/admin/after-sales/${asNoB}/arbitrate`)!
+    expect(arbitrateRespB.afterSale.payableDeductCents).toBe(4250)
+    expect(arbitrateRespB.afterSale.receivableAdvanceCents).toBe(10_000)
+    expect(arbitrateRespB.afterSale.receivableAdvanceFlag).toBe(true)
+
+    const merchantBetaDebt1 = await harness.mountMerchant('/withdrawals')
+    await harness.waitUntil(
+      () => merchantBetaDebt1.wrapper.find('[data-testid="wd-debt-balance"]').text() === '¥100.00',
+      'merchant B debt ¥100.00 visible',
+    )
+    expect(merchantBetaDebt1.wrapper.get('[data-testid="wd-available-balance"]').text()).toBe('¥0.00')
+    expect(merchantBetaDebt1.wrapper.get('[data-testid="wd-frozen-balance"]').text()).toBe('¥0.00')
+    expect(merchantBetaDebt1.wrapper.get('[data-testid="wd-total-balance"]').text()).toBe('¥0.00')
+    expect(merchantBetaDebt1.wrapper.find('[data-testid="merchant-debt-warning-banner"]').exists()).toBe(true)
+    expect(merchantBetaDebt1.wrapper.get('[data-testid="merchant-debt-warning-banner"]').text()).toContain('¥100.00')
+    expect(merchantBetaDebt1.wrapper.find('[data-testid="merchant-debt-logs-card"]').exists()).toBe(true)
+    expect(merchantBetaDebt1.wrapper.get('[data-testid="merchant-debt-logs-card"]').text()).toContain('仲裁垫付欠款')
+    expect(merchantBetaDebt1.wrapper.get('[data-testid="merchant-debt-logs-card"]').text()).toContain('+¥100.00')
+    const debtSummary1 = auditor.findLastResponse<{
+      debtBalanceCents: number
+      logs: { items: Array<{ changeType: string; deltaCents: number }> }
+    }>('merchant', 'GET', '/api/v1/mall/merchant/debt')!
+    expect(debtSummary1.debtBalanceCents).toBe(10_000)
+    expect(
+      debtSummary1.logs.items.some((l) => l.changeType === 'ARBITRATION_ADVANCE' && l.deltaCents === 10_000),
+    ).toBe(true)
+
+    const adminMerchantsDebt = await harness.mountAdmin('/b2b2c/merchants')
+    await harness.waitUntil(
+      () => adminMerchantsDebt.wrapper.find('[data-testid="tab-merchants"]').exists(),
+      'merchants tab for debt check',
+    )
+    await adminMerchantsDebt.wrapper.get('[data-testid="tab-merchants"]').trigger('click')
+    await harness.waitUntil(
+      () => adminMerchantsDebt.wrapper.find(`[data-testid="manage-merchant-${merchantIdB}"]`).exists(),
+      'manage merchantB btn',
+    )
+    await adminMerchantsDebt.wrapper.get(`[data-testid="manage-merchant-${merchantIdB}"]`).trigger('click')
+    await harness.waitUntil(
+      () => adminMerchantsDebt.wrapper.find('[data-testid="admin-merchant-debt-balance"]').exists(),
+      'admin merchantB debt section',
+    )
+    expect(adminMerchantsDebt.wrapper.get('[data-testid="admin-merchant-debt-balance"]').text()).toBe('¥100.00')
+    expect(adminMerchantsDebt.wrapper.get('[data-testid="admin-merchant-debt-logs"]').text()).toContain('仲裁垫付欠款')
+    expect(adminMerchantsDebt.wrapper.get('[data-testid="admin-merchant-debt-logs"]').text()).toContain('+¥100.00')
+
+    // =========================================================================
+    // Step 11 (v0.4.0 #4): Merchant B withdrawal blocked with 409 MALL_MERCHANT_DEBT_OUTSTANDING
+    // =========================================================================
+    const merchantBetaDebtBlock = await harness.mountMerchant('/withdrawals')
+    await harness.waitUntil(
+      () => merchantBetaDebtBlock.wrapper.find('[data-testid="open-apply-withdrawal-btn"]').exists(),
+      'open withdrawal btn while in debt',
+    )
+    await merchantBetaDebtBlock.wrapper.get('[data-testid="open-apply-withdrawal-btn"]').trigger('click')
+    await harness.waitUntil(
+      () => merchantBetaDebtBlock.wrapper.find('[data-testid="wd-amount-input"] input').exists(),
+      'wd amount input while in debt',
+    )
+    await setMoneyInput(merchantBetaDebtBlock.wrapper, 'wd-amount-input', '10.00')
+    const wdBlockCallsBefore = auditor.countCalls('merchant', '/api/v1/mall/merchant/withdrawals')
+    await merchantBetaDebtBlock.wrapper.get('[data-testid="wd-submit-btn"]').trigger('click')
+    await harness.waitUntil(
+      () =>
+        auditor.countCalls('merchant', '/api/v1/mall/merchant/withdrawals') > wdBlockCallsBefore &&
+        merchantBetaDebtBlock.wrapper.find('[data-testid="wd-error-alert"]').exists(),
+      '409 MALL_MERCHANT_DEBT_OUTSTANDING inline error',
+    )
+    expect(auditor.findLastStatus('merchant', 'POST', '/api/v1/mall/merchant/withdrawals')).toBe(409)
+    expect(merchantBetaDebtBlock.wrapper.get('[data-testid="wd-error-alert"]').text()).toContain(
+      '409 MALL_MERCHANT_DEBT_OUTSTANDING',
+    )
+
+    // =========================================================================
+    // Step 12 (v0.4.0 #5): Repeat Merchant B order (15000 -> 14250 net) -> auto-offset 10000 -> withdraw 4250 -> PAID -> Reconcile
+    // =========================================================================
+    const sfRepeatHome = await harness.mountStorefront('/')
+    await harness.waitUntil(
+      () =>
+        sfRepeatHome.wrapper
+          .findAll('[data-testid^="product-card-"]')
+          .some((el) => el.text().includes('贝塔香薰加湿器')),
+      'Merchant B SPU card on storefront home',
+    )
+    const spuBCard = sfRepeatHome.wrapper
+      .findAll('[data-testid^="product-card-"]')
+      .find((el) => el.text().includes('贝塔香薰加湿器'))!
+    const spuBId = spuBCard.attributes('data-testid')!.replace('product-card-', '')
+    await sfRepeatHome.navigate(`/products/${spuBId}`)
+    await harness.waitUntil(
+      () => sfRepeatHome.wrapper.find('[data-testid="add-to-cart-btn"]').exists(),
+      'Merchant B SPU detail',
+    )
+    await sfRepeatHome.wrapper.get('[data-testid="add-to-cart-btn"]').trigger('click')
+    await harness.waitUntil(
+      () => sfRepeatHome.wrapper.find('[data-testid="cart-badge"]').text() === '1',
+      'cart badge 1 for repeat order',
+    )
+    await sfRepeatHome.navigate('/checkout')
+    await harness.waitUntil(
+      () => sfRepeatHome.wrapper.find('[data-testid="checkout-pay-amount"]').text() === '¥150.00',
+      'repeat checkout amount ¥150.00',
+    )
+    const repeatOrderCallsBefore = auditor.countCalls('storefront', '/api/v1/mall/orders')
+    await sfRepeatHome.wrapper.get('[data-testid="place-order-btn"]').trigger('click')
+    await harness.waitUntil(
+      () =>
+        auditor.countCalls('storefront', '/api/v1/mall/orders') > repeatOrderCallsBefore &&
+        sfRepeatHome.router.currentRoute.value.name === 'pay',
+      'repeat order pay route',
+    )
+    const placedB2 = auditor.findLastResponse<{
+      payOrder: { payOrderNo: string; payAmountCents: number }
+      orders: Array<{
+        order: { orderNo: string; merchantId: string; payableAmountCents: number }
+        items: Array<{ id: string; skuId: string; quantity: number }>
+      }>
+    }>('storefront', 'POST', '/api/v1/mall/orders')!
+    expect(placedB2.payOrder.payAmountCents).toBe(15_000)
+    expect(placedB2.orders).toHaveLength(1)
+    const subOrderB2 = placedB2.orders[0]!
+    expect(subOrderB2.order.merchantId).toBe(merchantIdB)
+
+    await harness.waitUntil(
+      () => sfRepeatHome.wrapper.find('[data-testid="pay-total-amount"]').exists(),
+      'repeat order pay total',
+    )
+    expect(sfRepeatHome.wrapper.get('[data-testid="pay-total-amount"]').text()).toBe('¥150.00')
+    await sfRepeatHome.wrapper.get('[data-testid="mock-pay-secret-input"]').setValue(env.mockPaySecret)
+    await sfRepeatHome.wrapper.get('[data-testid="mock-pay-callback-btn"]').trigger('click')
+    await harness.waitUntil(
+      () => sfRepeatHome.wrapper.find('[data-testid="pay-success-banner"]').exists(),
+      'repeat order pay success',
+    )
+
+    const merchantBetaShip2 = await harness.mountMerchant('/orders')
+    await harness.waitUntil(
+      () => merchantBetaShip2.wrapper.find(`[data-testid="ship-order-${subOrderB2.order.orderNo}"]`).exists(),
+      'ship btn for subOrderB2',
+    )
+    await merchantBetaShip2.wrapper.get(`[data-testid="ship-order-${subOrderB2.order.orderNo}"]`).trigger('click')
+    await harness.waitUntil(
+      () => merchantBetaShip2.wrapper.find('[data-testid="ship-tracking-no"]').exists(),
+      'ship modal for subOrderB2',
+    )
+    await merchantBetaShip2.wrapper.get('[data-testid="ship-tracking-no"]').setValue('SF-B2B-B002')
+    await merchantBetaShip2.wrapper.get('[data-testid="ship-item-id-0"]').setValue(subOrderB2.items[0]!.id)
+    await merchantBetaShip2.wrapper.get('[data-testid="ship-item-qty-0"]').setValue('1')
+    await merchantBetaShip2.wrapper.get('[data-testid="ship-submit-btn"]').trigger('click')
+    await harness.waitUntil(
+      () =>
+        merchantBetaShip2.wrapper
+          .find(`[data-testid="order-status-${subOrderB2.order.orderNo}"]`)
+          .text()
+          .includes('已发货'),
+      'subOrderB2 SHIPPED',
+    )
+
+    const sfOrderB2 = await harness.mountStorefront(`/orders/${subOrderB2.order.orderNo}`)
+    await harness.waitUntil(
+      () => sfOrderB2.wrapper.find('[data-testid="confirm-receipt-btn"]').exists(),
+      'confirm receipt btn on subOrderB2',
+    )
+    expect(sfOrderB2.wrapper.get('[data-testid="shipment-tracking-no"]').text()).toContain('SF-B2B-B002')
+    await sfOrderB2.wrapper.get('[data-testid="confirm-receipt-btn"]').trigger('click')
+    await harness.waitUntil(
+      () => sfOrderB2.wrapper.find('[data-testid="confirm-dialog-submit"]').exists(),
+      'confirm receipt dialog for subOrderB2',
+    )
+    await sfOrderB2.wrapper.get('[data-testid="confirm-dialog-submit"]').trigger('click')
+    await harness.waitUntil(
+      () => sfOrderB2.wrapper.find('[data-testid="detail-order-status"]').text().includes('已完成'),
+      'subOrderB2 COMPLETED',
+    )
+
+    const merchantBetaOffset = await harness.mountMerchant('/withdrawals')
+    await harness.waitUntil(
+      () =>
+        merchantBetaOffset.wrapper.find('[data-testid="wd-debt-balance"]').text() === '¥0.00' &&
+        merchantBetaOffset.wrapper.find('[data-testid="wd-available-balance"]').text() === '¥42.50' &&
+        merchantBetaOffset.wrapper.find('[data-testid="merchant-debt-logs-card"]').exists() &&
+        merchantBetaOffset.wrapper.get('[data-testid="merchant-debt-logs-card"]').text().includes('结算自动抵扣'),
+      'debt zeroed & available ¥42.50 after auto-offset',
+    )
+    expect(merchantBetaOffset.wrapper.get('[data-testid="wd-frozen-balance"]').text()).toBe('¥0.00')
+    expect(merchantBetaOffset.wrapper.find('[data-testid="merchant-debt-warning-banner"]').exists()).toBe(false)
+    expect(merchantBetaOffset.wrapper.get('[data-testid="merchant-debt-logs-card"]').text()).toContain('结算自动抵扣')
+    expect(merchantBetaOffset.wrapper.get('[data-testid="merchant-debt-logs-card"]').text()).toContain('-¥100.00')
+    const debtSummary2 = auditor.findLastResponse<{
+      debtBalanceCents: number
+      logs: { items: Array<{ changeType: string; deltaCents: number }> }
+    }>('merchant', 'GET', '/api/v1/mall/merchant/debt')!
+    expect(debtSummary2.debtBalanceCents).toBe(0)
+    expect(
+      debtSummary2.logs.items.some((l) => l.changeType === 'SETTLEMENT_AUTO_OFFSET' && l.deltaCents === -10_000),
+    ).toBe(true)
+
+    const wdApplyCallsBeforeB2 = auditor.countCalls('merchant', '/api/v1/mall/merchant/withdrawals')
+    await merchantBetaOffset.wrapper.get('[data-testid="open-apply-withdrawal-btn"]').trigger('click')
+    await harness.waitUntil(
+      () => merchantBetaOffset.wrapper.find('[data-testid="wd-amount-input"] input').exists(),
+      'wd amount input unlocked after offset',
+    )
+    await setMoneyInput(merchantBetaOffset.wrapper, 'wd-amount-input', '42.50')
+    await merchantBetaOffset.wrapper.get('[data-testid="wd-submit-btn"]').trigger('click')
+    await harness.waitUntil(
+      () =>
+        auditor.countCalls('merchant', '/api/v1/mall/merchant/withdrawals') > wdApplyCallsBeforeB2 &&
+        merchantBetaOffset.wrapper.find('[data-testid="wd-available-balance"]').text() === '¥0.00' &&
+        merchantBetaOffset.wrapper.find('[data-testid="wd-frozen-balance"]').text() === '¥42.50',
+      'merchant B unlocked ¥42.50 withdrawal PENDING_APPROVAL',
+    )
+    const wdAppliedB2 = auditor.findLastResponse<{
+      withdrawal: { withdrawalNo: string; amountCents: number; status: string }
+    }>('merchant', 'POST', '/api/v1/mall/merchant/withdrawals')!
+    expect(wdAppliedB2.withdrawal.status).toBe('PENDING_APPROVAL')
+    expect(wdAppliedB2.withdrawal.amountCents).toBe(4250)
+    const withdrawalNoB2 = wdAppliedB2.withdrawal.withdrawalNo
+
+    const adminWdB2 = await harness.mountAdmin('/b2b2c/withdrawals')
+    await harness.waitUntil(
+      () => adminWdB2.wrapper.find(`[data-testid="inspect-withdrawal-${withdrawalNoB2}"]`).exists(),
+      'withdrawal B2 row in admin',
+    )
+    await adminWdB2.wrapper.get(`[data-testid="inspect-withdrawal-${withdrawalNoB2}"]`).trigger('click')
+    await harness.waitUntil(
+      () => adminWdB2.wrapper.find('[data-testid="withdrawal-approve-btn"]').exists(),
+      'withdrawal B2 approve btn',
+    )
+    await adminWdB2.wrapper.get('[data-testid="withdrawal-approve-btn"]').trigger('click')
+    await harness.waitUntil(
+      () => adminWdB2.wrapper.find('[data-testid="confirm-dialog-submit"]').exists(),
+      'payout B2 confirm dialog',
+    )
+    await adminWdB2.wrapper.get('[data-testid="confirm-dialog-submit"]').trigger('click')
+    await harness.waitUntil(
+      () =>
+        auditor.findLastResponse<{ withdrawal: { status: string } }>(
+          'admin',
+          'POST',
+          `/api/v1/mall/admin/withdrawals/${withdrawalNoB2}/approve-payout`,
+        )?.withdrawal.status === 'PAID',
+      'withdrawal B2 PAID',
+    )
+
+    const merchantBetaFinal = await harness.mountMerchant('/withdrawals')
+    await harness.waitUntil(
+      () =>
+        merchantBetaFinal.wrapper.find(`[data-testid="withdrawal-status-${withdrawalNoB2}"]`).exists() &&
+        merchantBetaFinal.wrapper
+          .get(`[data-testid="withdrawal-status-${withdrawalNoB2}"]`)
+          .text()
+          .includes('已打款') &&
+        !merchantBetaFinal.wrapper.find('.animate-pulse').exists(),
+      'withdrawal B2 PAID in merchant B UI',
+    )
+    expect(merchantBetaFinal.wrapper.get('[data-testid="wd-available-balance"]').text()).toBe('¥0.00')
+    expect(merchantBetaFinal.wrapper.get('[data-testid="wd-frozen-balance"]').text()).toBe('¥0.00')
+    expect(merchantBetaFinal.wrapper.get('[data-testid="wd-total-balance"]').text()).toBe('¥0.00')
+    expect(merchantBetaFinal.wrapper.get('[data-testid="wd-debt-balance"]').text()).toBe('¥0.00')
+
+    const adminReconcile2 = await harness.mountAdmin('/ops/reconcile')
+    await harness.waitUntil(
+      () => adminReconcile2.wrapper.find('[data-testid="trigger-reconcile-btn"]').exists(),
+      'reconcile btn after clawback flow',
+    )
+    const reconcileCallsBefore2 = auditor.countCalls('admin', '/api/v1/mall/admin/ops/reconcile-now')
+    await adminReconcile2.wrapper.get('[data-testid="trigger-reconcile-btn"]').trigger('click')
+    await harness.waitUntil(
+      () => auditor.countCalls('admin', '/api/v1/mall/admin/ops/reconcile-now') > reconcileCallsBefore2,
+      'reconcile response after clawback flow',
+    )
+    const recResult2 = auditor.findLastResponse<{ balanced: boolean; discrepancyCount: number }>(
+      'admin',
+      'POST',
+      '/api/v1/mall/admin/ops/reconcile-now',
+    )!
+    expect(recResult2.balanced).toBe(true)
+    expect(recResult2.discrepancyCount).toBe(0)
+    await harness.waitUntil(() => adminReconcile2.wrapper.text().includes('账目平衡'), 'reconcile table balanced #2')
+
+    // Restore Merchant A FINANCE session before Merchant A freeze eviction assertion
+    const merchantFinBeforeFreeze = await harness.mountMerchant('/')
+    await logoutMerchantUi(merchantFinBeforeFreeze)
+    await loginMerchantUi(merchantFinBeforeFreeze, 'alpha_fin', 'FinPass123!')
+
+    // =========================================================================
+    // Step 13 (Original Step 8): Same-origin merchant freeze -> instant 401 eviction preserving admin & member tokens
     // =========================================================================
     expect(harness.listStorageKeys('lm_admin_').length).toBeGreaterThan(0)
     expect(harness.listStorageKeys('lm_merchant_').length).toBeGreaterThan(0)
@@ -725,24 +1321,24 @@ describe('Path B (mall-app-b2b2c) Full-Stack Zero-Balance Tri-Portal E2E', () =>
     const adminTokenBefore = harness.storage.getItem('lm_admin_access_token')
     const memberTokenBefore = harness.storage.getItem('lm_member_access_token')
 
-    await adminReconcile.navigate('/b2b2c/merchants')
-    await harness.waitUntil(() => adminReconcile.wrapper.find('[data-testid="tab-merchants"]').exists(), 'merchants tab')
-    await adminReconcile.wrapper.get('[data-testid="tab-merchants"]').trigger('click')
+    const adminFreeze = await harness.mountAdmin('/b2b2c/merchants')
+    await harness.waitUntil(() => adminFreeze.wrapper.find('[data-testid="tab-merchants"]').exists(), 'merchants tab')
+    await adminFreeze.wrapper.get('[data-testid="tab-merchants"]').trigger('click')
     await harness.waitUntil(
-      () => adminReconcile.wrapper.find(`[data-testid="manage-merchant-${merchantIdA}"]`).exists(),
+      () => adminFreeze.wrapper.find(`[data-testid="manage-merchant-${merchantIdA}"]`).exists(),
       'manage merchantA btn',
     )
-    await adminReconcile.wrapper.get(`[data-testid="manage-merchant-${merchantIdA}"]`).trigger('click')
+    await adminFreeze.wrapper.get(`[data-testid="manage-merchant-${merchantIdA}"]`).trigger('click')
     await harness.waitUntil(
-      () => adminReconcile.wrapper.find('[data-testid="freeze-merchant-btn"]').exists(),
+      () => adminFreeze.wrapper.find('[data-testid="freeze-merchant-btn"]').exists(),
       'freeze merchant btn',
     )
-    await adminReconcile.wrapper.get('[data-testid="freeze-merchant-btn"]').trigger('click')
+    await adminFreeze.wrapper.get('[data-testid="freeze-merchant-btn"]').trigger('click')
     await harness.waitUntil(
-      () => adminReconcile.wrapper.find('[data-testid="confirm-dialog-submit"]').exists(),
+      () => adminFreeze.wrapper.find('[data-testid="confirm-dialog-submit"]').exists(),
       'freeze confirm dialog',
     )
-    await adminReconcile.wrapper.get('[data-testid="confirm-dialog-submit"]').trigger('click')
+    await adminFreeze.wrapper.get('[data-testid="confirm-dialog-submit"]').trigger('click')
     await harness.waitUntil(
       () =>
         auditor.findLastResponse<{ status: string }>(
@@ -767,5 +1363,5 @@ describe('Path B (mall-app-b2b2c) Full-Stack Zero-Balance Tri-Portal E2E', () =>
     // Final hard assertions for Path B isolation
     expect(auditor.countCalls('admin', /^\/api\/v1\/mall\/admin\/b2c\//)).toBe(0)
     expect(auditor.countCalls('storefront', /^\/api\/v1\/mall\/b2c\//)).toBe(0)
-  })
+  }, 180_000)
 })
