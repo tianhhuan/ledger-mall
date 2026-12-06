@@ -16,6 +16,7 @@ import io.ledgermall.core.model.CouponDiscountType;
 import io.ledgermall.core.model.ItemType;
 import io.ledgermall.core.model.MallOrder;
 import io.ledgermall.core.model.MallScope;
+import io.ledgermall.core.model.MemberAddress;
 import io.ledgermall.core.model.OrderDetail;
 import io.ledgermall.core.model.OrderItem;
 import io.ledgermall.core.model.OrderPreviewGroup;
@@ -127,6 +128,7 @@ public final class DefaultOrderService implements OrderService {
     private final CouponRepository couponRepository = new CouponRepository();
     private final ShippingTemplateRepository shippingTemplateRepository = new ShippingTemplateRepository();
     private final AfterSaleRepository afterSaleRepository = new AfterSaleRepository();
+    private final MemberAddressRepository addressRepository = new MemberAddressRepository();
 
     public DefaultOrderService(Pool pool,
                                InventoryService inventoryService,
@@ -195,9 +197,11 @@ public final class DefaultOrderService implements OrderService {
             require(scope != null, "scope", "scope is required");
             require(memberId > 0, "memberId", "memberId must be positive");
             require(command != null, "command", "command is required");
-            String regionCode = normalizeRegionCode(command.receiverRegionCode());
-            return buildCheckoutPlan(scope, memberId, command.items(), command.fromCart(),
-                    command.couponNo(), regionCode).map(CheckoutPlan::preview);
+            String explicitRegionCode = normalizeRegionCode(command.receiverRegionCode());
+            return resolveAddressSnapshot(scope.tenantId(), memberId, command.addressId(),
+                    null, null, null, null, null, null, explicitRegionCode, false)
+                    .compose(snap -> buildCheckoutPlan(scope, memberId, command.items(), command.fromCart(),
+                            command.couponNo(), snap.candidateRegionCodes()).map(CheckoutPlan::preview));
         });
     }
 
@@ -208,11 +212,8 @@ public final class DefaultOrderService implements OrderService {
             require(memberId > 0, "memberId", "memberId must be positive");
             require(command != null, "command", "command is required");
             String idempotencyKey = requireNonBlank(command.idempotencyKey(), "idempotencyKey", 128);
-            String receiverName = requireNonBlank(command.receiverName(), "receiverName", 64);
-            String receiverMobile = requireNonBlank(command.receiverMobile(), "receiverMobile", 32);
-            String receiverAddress = requireNonBlank(command.receiverAddress(), "receiverAddress", 512);
             String buyerRemark = normalizeOptional(command.buyerRemark(), "buyerRemark", 255);
-            String regionCode = normalizeRegionCode(command.receiverRegionCode());
+            String explicitRegionCode = normalizeRegionCode(command.receiverRegionCode());
             String payChannel = normalizePayChannel(command.payChannel());
             String tradeType = normalizeOptional(command.tradeType(), "tradeType", 24);
             String openId = normalizeOptional(command.openId(), "openId", 128);
@@ -237,7 +238,7 @@ public final class DefaultOrderService implements OrderService {
                                         "Payment channel is disabled: " + payChannel)));
             }
 
-            // Phase A (outside transaction): fast-path idempotency check, then pricing/split/promo and account setup.
+            // Phase A (outside transaction): fast-path idempotency check, then address/pricing/split/promo and account setup.
             return channelCheckFuture.compose(ignored ->
                     repository.findPayOrderByIdempotencyKey(pool, scope.tenantId(), memberId, idempotencyKey))
                     .compose(existing -> {
@@ -246,29 +247,35 @@ public final class DefaultOrderService implements OrderService {
                                     .map(details -> new PlaceOrderResult(existing, details, null, true))
                                     .compose(res -> completePlaceOrderPhaseC(scope, res, openId, returnUrl));
                         }
-                        return buildCheckoutPlan(scope, memberId, command.items(), command.fromCart(),
-                                        command.couponNo(), regionCode)
-                                .recover(cause -> repository.findPayOrderByIdempotencyKey(
-                                                pool, scope.tenantId(), memberId, idempotencyKey)
-                                        .compose(replayed -> {
-                                            if (replayed != null) {
-                                                return Future.failedFuture(new EarlyIdemReplaySignal(replayed));
-                                            }
-                                            return Future.failedFuture(cause);
+                        return resolveAddressSnapshot(scope.tenantId(), memberId, command.addressId(),
+                                        command.receiverName(), command.receiverMobile(), command.receiverAddress(),
+                                        command.receiverProvince(), command.receiverCity(), command.receiverDistrict(),
+                                        explicitRegionCode, true)
+                                .compose(addressSnap -> buildCheckoutPlan(scope, memberId, command.items(),
+                                                command.fromCart(), command.couponNo(),
+                                                addressSnap.candidateRegionCodes())
+                                        .recover(cause -> repository.findPayOrderByIdempotencyKey(
+                                                        pool, scope.tenantId(), memberId, idempotencyKey)
+                                                .compose(replayed -> {
+                                                    if (replayed != null) {
+                                                        return Future.failedFuture(new EarlyIdemReplaySignal(replayed));
+                                                    }
+                                                    return Future.failedFuture(cause);
+                                                }))
+                                        .compose(plan -> {
+                                            boolean needsHold = LEDGER_BALANCE_CHANNEL.equals(payChannel)
+                                                    && plan.preview().payAmountCents() > 0L;
+                                            Future<Map<String, String>> accountsFuture = needsHold
+                                                    ? ledgerPort.ensureAccounts(scope, List.of(
+                                                            new AccountSpec("BUYER_BALANCE", memberId,
+                                                                    plan.preview().currency())))
+                                                    : Future.succeededFuture(Map.of());
+                                            return accountsFuture.compose(resolvedAccounts -> executePlaceOrderTx(
+                                                    scope, memberId, idempotencyKey, payChannel, tradeType,
+                                                    openId, returnUrl, ttlSeconds,
+                                                    addressSnap, buyerRemark,
+                                                    command.fromCart(), plan, resolvedAccounts));
                                         }))
-                                .compose(plan -> {
-                                    boolean needsHold = LEDGER_BALANCE_CHANNEL.equals(payChannel)
-                                            && plan.preview().payAmountCents() > 0L;
-                                    Future<Map<String, String>> accountsFuture = needsHold
-                                            ? ledgerPort.ensureAccounts(scope, List.of(
-                                                    new AccountSpec("BUYER_BALANCE", memberId, plan.preview().currency())))
-                                            : Future.succeededFuture(Map.of());
-                                    return accountsFuture.compose(resolvedAccounts -> executePlaceOrderTx(
-                                            scope, memberId, idempotencyKey, payChannel, tradeType,
-                                            openId, returnUrl, ttlSeconds,
-                                            receiverName, receiverMobile, receiverAddress, buyerRemark,
-                                            command.fromCart(), plan, resolvedAccounts));
-                                })
                                 .recover(cause -> {
                                     if (cause instanceof EarlyIdemReplaySignal sig) {
                                         return loadPayOrderDetails(scope.tenantId(), sig.payOrder())
@@ -639,7 +646,7 @@ public final class DefaultOrderService implements OrderService {
     // ---- Checkout planning (Phase A pure read) ----
 
     private Future<CheckoutPlan> buildCheckoutPlan(MallScope scope, long memberId, List<OrderLineInput> rawItems,
-                                                   boolean fromCart, String rawCouponNo, String regionCode) {
+                                                   boolean fromCart, String rawCouponNo, List<String> regionCodes) {
         return repository.findMemberStatus(pool, scope.tenantId(), memberId).compose(memberStatus -> {
             if (memberStatus == null) {
                 return Future.failedFuture(new MallException(
@@ -662,14 +669,14 @@ public final class DefaultOrderService implements OrderService {
                 List<Long> skuIds = sortedInputs.stream().map(OrderLineInput::skuId).toList();
                 return repository.findSkuSnapshots(pool, scope.tenantId(), skuIds)
                         .compose(snapshots -> evaluateAndPrice(
-                                scope, memberId, sortedInputs, snapshots, rawCouponNo, regionCode));
+                                scope, memberId, sortedInputs, snapshots, rawCouponNo, regionCodes));
             });
         });
     }
 
     private Future<CheckoutPlan> evaluateAndPrice(MallScope scope, long memberId, List<OrderLineInput> sortedInputs,
                                                   Map<Long, SkuSnapshot> snapshots, String rawCouponNo,
-                                                  String regionCode) {
+                                                  List<String> regionCodes) {
         var lineSpecs = new ArrayList<OrderLineSpec>(sortedInputs.size());
         var merchantIds = new TreeSet<Long>();
         var shippingTemplateIds = new TreeSet<Long>();
@@ -717,7 +724,7 @@ public final class DefaultOrderService implements OrderService {
                     String couponNo = normalizeOptional(rawCouponNo, "couponNo", 64);
                     if (couponNo == null) {
                         return Future.succeededFuture(assembleCheckoutPlan(
-                                splitPlan, snapshots, null, null, templatesById, regionCode));
+                                splitPlan, snapshots, null, null, templatesById, regionCodes));
                     }
                     return couponRepository.findUserCouponByNo(pool, scope.tenantId(), couponNo).compose(coupon -> {
                         if (coupon == null || coupon.memberId() != memberId) {
@@ -734,7 +741,7 @@ public final class DefaultOrderService implements OrderService {
                         }
                         return allocateCouponDiscount(scope, splitPlan, coupon)
                                 .map(alloc -> assembleCheckoutPlan(
-                                        splitPlan, snapshots, coupon, alloc, templatesById, regionCode));
+                                        splitPlan, snapshots, coupon, alloc, templatesById, regionCodes));
                     });
                 }));
     }
@@ -787,7 +794,7 @@ public final class DefaultOrderService implements OrderService {
     private static CheckoutPlan assembleCheckoutPlan(OrderSplitPlan splitPlan, Map<Long, SkuSnapshot> snapshots,
                                                      UserCoupon coupon, PromoAllocationResult promoResult,
                                                      Map<Long, ShippingTemplateDetail> templatesById,
-                                                     String regionCode) {
+                                                     List<String> regionCodes) {
         var allocBySku = new LinkedHashMap<Long, AllocatedLineDiscount>();
         if (promoResult != null) {
             for (AllocatedLineDiscount alloc : promoResult.lineAllocations()) {
@@ -833,7 +840,8 @@ public final class DefaultOrderService implements OrderService {
                         line.quantity(), line.subtotalCents(), lineDiscount, linePlatform, lineMerchant,
                         linePayable));
             }
-            long groupShipping = ShippingFeeCalculator.calculate(shippingLines, templatesById, regionCode);
+            long groupShipping = ShippingFeeCalculator.calculateWithCandidates(
+                    shippingLines, templatesById, regionCodes);
             long groupPayable = Math.addExact(groupGoods - groupDiscount, groupShipping);
             totalGoods = Math.addExact(totalGoods, groupGoods);
             totalShipping = Math.addExact(totalShipping, groupShipping);
@@ -858,8 +866,7 @@ public final class DefaultOrderService implements OrderService {
     private Future<PlaceOrderResult> executePlaceOrderTx(MallScope scope, long memberId, String idempotencyKey,
                                                          String payChannel, String tradeType,
                                                          String openId, String returnUrl, int ttlSeconds,
-                                                         String receiverName, String receiverMobile,
-                                                         String receiverAddress, String buyerRemark,
+                                                         AddressSnapshot addressSnap, String buyerRemark,
                                                          boolean fromCart, CheckoutPlan checkoutPlan,
                                                          Map<String, String> resolvedAccounts) {
         OrderPreviewResult preview = checkoutPlan.preview();
@@ -906,7 +913,7 @@ public final class DefaultOrderService implements OrderService {
                             // Step 4: Insert L2 mall_order -> L3 mall_order_item -> mall_order_promo_allocation
                             Future<List<OrderDetail>> ordersFuture = reserveFuture.compose(ignored ->
                                     insertOrdersAndItems(conn, scope.tenantId(), memberId, payOrder, preview,
-                                            coupon, receiverName, receiverMobile, receiverAddress, buyerRemark));
+                                            coupon, addressSnap, buyerRemark));
 
                             return ordersFuture.compose(orderDetails -> {
                                 // Step 5: Ledger hold if LEDGER_BALANCE and payAmount > 0
@@ -967,8 +974,7 @@ public final class DefaultOrderService implements OrderService {
 
     private Future<List<OrderDetail>> insertOrdersAndItems(SqlConnection conn, String tenantId, long memberId,
                                                            PayOrder payOrder, OrderPreviewResult preview,
-                                                           UserCoupon coupon, String receiverName,
-                                                           String receiverMobile, String receiverAddress,
+                                                           UserCoupon coupon, AddressSnapshot addressSnap,
                                                            String buyerRemark) {
         Future<List<OrderDetail>> chain = Future.succeededFuture(new ArrayList<>(preview.groups().size()));
         for (OrderPreviewGroup group : preview.groups()) {
@@ -978,7 +984,9 @@ public final class DefaultOrderService implements OrderService {
                             group.merchantId(), group.goodsAmountCents(), group.shippingAmountCents(),
                             group.totalDiscountCents(), group.platformDiscountCents(),
                             group.merchantDiscountCents(), group.payableAmountCents(),
-                            receiverName, receiverMobile, receiverAddress, buyerRemark)
+                            addressSnap.receiverName(), addressSnap.receiverMobile(), addressSnap.receiverAddress(),
+                            addressSnap.addressId(), addressSnap.province(), addressSnap.city(),
+                            addressSnap.district(), addressSnap.regionCode(), buyerRemark)
                     .compose(order -> insertGroupItems(conn, tenantId, order, group, coupon)
                             .map(detail -> {
                                 details.add(detail);
@@ -987,6 +995,69 @@ public final class DefaultOrderService implements OrderService {
         }
         return chain;
     }
+
+    private Future<AddressSnapshot> resolveAddressSnapshot(String tenantId, long memberId, Long addressId,
+                                                           String rawName, String rawMobile, String rawAddress,
+                                                           String rawProvince, String rawCity, String rawDistrict,
+                                                           String explicitRegionCode, boolean requireAddressFields) {
+        if (addressId != null) {
+            if (addressId <= 0L) {
+                return Future.failedFuture(new MallException(
+                        MallErrorCode.INVALID_ARGUMENT, "addressId", "addressId must be positive"));
+            }
+            return addressRepository.findActiveById(pool, tenantId, memberId, addressId).map(addr -> {
+                if (addr == null) {
+                    throw new MallException(MallErrorCode.ADDRESS_NOT_FOUND, "addressId",
+                            "Shipping address not found: " + addressId);
+                }
+                var candidates = new ArrayList<String>();
+                if (explicitRegionCode != null) {
+                    candidates.add(explicitRegionCode);
+                }
+                if (!addr.districtCode().isBlank()) candidates.add(addr.districtCode());
+                if (!addr.cityCode().isBlank()) candidates.add(addr.cityCode());
+                if (!addr.provinceCode().isBlank()) candidates.add(addr.provinceCode());
+                String effectiveRegion = explicitRegionCode != null
+                        ? explicitRegionCode
+                        : addr.preferredRegionCode();
+                return new AddressSnapshot(
+                        addr.id(),
+                        addr.receiverName(),
+                        addr.receiverMobile(),
+                        addr.fullAddress(),
+                        addr.provinceName(),
+                        addr.cityName(),
+                        addr.districtName(),
+                        effectiveRegion,
+                        List.copyOf(candidates));
+            });
+        }
+        List<String> candidates = explicitRegionCode == null ? List.of() : List.of(explicitRegionCode);
+        if (!requireAddressFields) {
+            return Future.succeededFuture(new AddressSnapshot(
+                    null, null, null, null, null, null, null, explicitRegionCode, candidates));
+        }
+        String receiverName = requireNonBlank(rawName, "receiverName", 64);
+        String receiverMobile = requireNonBlank(rawMobile, "receiverMobile", 32);
+        String receiverAddress = requireNonBlank(rawAddress, "receiverAddress", 512);
+        String province = normalizeOptional(rawProvince, "receiverProvince", 100);
+        String city = normalizeOptional(rawCity, "receiverCity", 100);
+        String district = normalizeOptional(rawDistrict, "receiverDistrict", 100);
+        return Future.succeededFuture(new AddressSnapshot(
+                null, receiverName, receiverMobile, receiverAddress,
+                province, city, district, explicitRegionCode, candidates));
+    }
+
+    private record AddressSnapshot(
+            Long addressId,
+            String receiverName,
+            String receiverMobile,
+            String receiverAddress,
+            String province,
+            String city,
+            String district,
+            String regionCode,
+            List<String> candidateRegionCodes) {}
 
     private Future<OrderDetail> insertGroupItems(SqlConnection conn, String tenantId, MallOrder order,
                                                  OrderPreviewGroup group, UserCoupon coupon) {

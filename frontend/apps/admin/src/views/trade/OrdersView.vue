@@ -41,6 +41,8 @@ import {
   toast,
 } from '@ledgermall/ui'
 import type {
+  ExpressCarrierView,
+  LogisticsTrackResponse,
   OrderDetailView,
   OrderStatus,
   OrderView,
@@ -71,6 +73,46 @@ const detailOpen = ref(false)
 const detailLoading = ref(false)
 const orderDetail = shallowRef<OrderDetailView | null>(null)
 const shipments = shallowRef<ShipmentDetailView[]>([])
+const carriers = shallowRef<ExpressCarrierView[]>([])
+const trackByShipment = reactive<Record<string, LogisticsTrackResponse>>({})
+const trackLoading = reactive<Record<string, boolean>>({})
+
+async function loadCarriers() {
+  if (carriers.value.length > 0) return
+  try {
+    carriers.value = await api.listExpressCarriers({ showOnly: true })
+  } catch {
+    carriers.value = []
+  }
+}
+
+function applyCarrierPreset(code: string | number) {
+  const next = String(code)
+  shipForm.carrierCode = next
+  const match = carriers.value.find((c) => c.code === next)
+  if (match) {
+    shipForm.carrierName = match.name
+  }
+}
+
+async function queryTracks(orderNo: string, shipmentNo: string, refresh = false) {
+  trackLoading[shipmentNo] = true
+  try {
+    const res = await api.getShipmentTracks(orderNo, shipmentNo, refresh)
+    trackByShipment[shipmentNo] = res
+    if (res.delivered) {
+      shipments.value = shipments.value.map((sp) =>
+        sp.shipment.shipmentNo === shipmentNo
+          ? { ...sp, shipment: { ...sp.shipment, status: res.shipmentStatus } }
+          : sp,
+      )
+    }
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : '查询物流轨迹失败')
+  } finally {
+    trackLoading[shipmentNo] = false
+  }
+}
 
 const shipOpen = ref(false)
 const shipError = ref('')
@@ -167,6 +209,7 @@ function openShipModal() {
   }
   shipForm.quantities = nextQty
   shipOpen.value = true
+  void loadCarriers()
 }
 
 async function handleCreateShipment() {
@@ -519,12 +562,44 @@ onMounted(() => {
                       <span class="font-mono text-muted-foreground">{{ sp.shipment.trackingNo }}</span>
                       <StatusBadge :status="sp.shipment.status" />
                     </div>
-                    <UtcDateTime :value="sp.shipment.shippedAt" />
+                    <div class="flex items-center gap-2">
+                      <UtcDateTime :value="sp.shipment.shippedAt" />
+                      <Button
+                        v-if="orderDetail"
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        :disabled="trackLoading[sp.shipment.shipmentNo]"
+                        :data-testid="`admin-query-tracks-${sp.shipment.shipmentNo}`"
+                        @click="queryTracks(orderDetail.order.orderNo, sp.shipment.shipmentNo, !!trackByShipment[sp.shipment.shipmentNo])"
+                      >
+                        {{ trackByShipment[sp.shipment.shipmentNo] ? '刷新轨迹' : '查询轨迹' }}
+                      </Button>
+                    </div>
                   </div>
                   <p class="mt-1.5 text-muted-foreground">
                     包裹号 {{ sp.shipment.shipmentNo }} · 包含 {{ sp.items.length }} 个明细行
                     <span v-if="sp.shipment.remark">· {{ sp.shipment.remark }}</span>
                   </p>
+                  <div
+                    v-if="trackByShipment[sp.shipment.shipmentNo]"
+                    :data-testid="`admin-tracks-${sp.shipment.shipmentNo}`"
+                    class="mt-2 space-y-1 rounded-lg border border-border bg-muted/40 p-2.5"
+                  >
+                    <div class="flex items-center justify-between text-[11px] text-muted-foreground">
+                      <span>物流节点（{{ trackByShipment[sp.shipment.shipmentNo]!.tracks.length }}）</span>
+                      <span v-if="trackByShipment[sp.shipment.shipmentNo]!.phoneTail4">
+                        手机尾号：{{ trackByShipment[sp.shipment.shipmentNo]!.phoneTail4 }}
+                      </span>
+                    </div>
+                    <p
+                      v-for="(node, idx) in trackByShipment[sp.shipment.shipmentNo]!.tracks.slice(0, 3)"
+                      :key="idx"
+                      class="text-[11px] text-foreground"
+                    >
+                      {{ node.ftime }} · {{ node.context }}
+                    </p>
+                  </div>
                 </div>
               </div>
             </div>
@@ -544,6 +619,15 @@ onMounted(() => {
         </DialogHeader>
 
         <div class="space-y-4">
+          <div v-if="carriers.length > 0" class="space-y-1">
+            <label class="text-xs font-medium text-foreground">常用快递预设</label>
+            <Select
+              :model-value="shipForm.carrierCode"
+              :options="carriers.slice(0, 50).map((c) => ({ label: `${c.name} (${c.code})`, value: c.code }))"
+              data-testid="admin-carrier-preset"
+              @update:model-value="applyCarrierPreset"
+            />
+          </div>
           <div class="grid gap-3 sm:grid-cols-3">
             <div class="space-y-1">
               <label class="text-xs font-medium text-foreground">承运商编码 *</label>

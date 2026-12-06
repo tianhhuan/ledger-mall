@@ -31,6 +31,7 @@ import io.ledgermall.core.command.PlaceOrderCommand;
 import io.ledgermall.core.command.PreviewOrderCommand;
 import io.ledgermall.core.command.RegisterMemberCommand;
 import io.ledgermall.core.command.ReviewAfterSaleCommand;
+import io.ledgermall.core.command.SaveMemberAddressCommand;
 import io.ledgermall.core.command.ShippingTemplateRuleSpec;
 import io.ledgermall.core.command.SubmitReturnShipmentCommand;
 import io.ledgermall.core.command.UpdateCategoryCommand;
@@ -49,20 +50,28 @@ import io.ledgermall.core.model.CouponTemplateStatus;
 import io.ledgermall.core.model.ItemType;
 import io.ledgermall.core.model.MallChannel;
 import io.ledgermall.core.model.MallScope;
+import io.ledgermall.core.model.MediaOwnerType;
 import io.ledgermall.core.model.MemberStatus;
 import io.ledgermall.core.model.OrderStatus;
 import io.ledgermall.core.model.SaleStatus;
 import io.ledgermall.core.model.ShippingChargeType;
 import io.ledgermall.core.model.ShippingTemplateStatus;
+import io.ledgermall.core.model.SpuSortOrder;
 import io.ledgermall.core.model.UserCouponStatus;
 import io.ledgermall.core.service.AfterSaleService;
 import io.ledgermall.core.service.CartService;
 import io.ledgermall.core.service.CategoryService;
 import io.ledgermall.core.service.CouponService;
+import io.ledgermall.core.service.ExpressCarrierService;
+import io.ledgermall.core.service.FavoriteService;
 import io.ledgermall.core.service.InventoryService;
+import io.ledgermall.core.service.LogisticsService;
+import io.ledgermall.core.service.MediaService;
+import io.ledgermall.core.service.MemberAddressService;
 import io.ledgermall.core.service.MemberService;
 import io.ledgermall.core.service.OrderService;
 import io.ledgermall.core.service.ProductService;
+import io.ledgermall.core.service.RegionService;
 import io.ledgermall.core.service.ShipmentService;
 import io.ledgermall.core.service.ShippingTemplateService;
 import io.ledgermall.core.spi.PaymentGateway.RawPaymentCallback;
@@ -94,6 +103,12 @@ final class MallHttpHandlers {
     private final MallOpsReconcileService opsReconcileService;
     private final MallChannelOpsService channelOpsService;
     private final MallPaymentCompensatorService compensatorService;
+    private final RegionService regionService;
+    private final MemberAddressService memberAddressService;
+    private final ExpressCarrierService expressCarrierService;
+    private final LogisticsService logisticsService;
+    private final FavoriteService favoriteService;
+    private final MediaService mediaService;
     private final MallRealmAuthenticator authenticator;
 
     MallHttpHandlers(MemberService memberService,
@@ -109,6 +124,12 @@ final class MallHttpHandlers {
                      MallOpsReconcileService opsReconcileService,
                      MallChannelOpsService channelOpsService,
                      MallPaymentCompensatorService compensatorService,
+                     RegionService regionService,
+                     MemberAddressService memberAddressService,
+                     ExpressCarrierService expressCarrierService,
+                     LogisticsService logisticsService,
+                     FavoriteService favoriteService,
+                     MediaService mediaService,
                      MallRealmAuthenticator authenticator) {
         this.memberService = Objects.requireNonNull(memberService, "memberService");
         this.categoryService = Objects.requireNonNull(categoryService, "categoryService");
@@ -123,6 +144,12 @@ final class MallHttpHandlers {
         this.opsReconcileService = Objects.requireNonNull(opsReconcileService, "opsReconcileService");
         this.channelOpsService = Objects.requireNonNull(channelOpsService, "channelOpsService");
         this.compensatorService = Objects.requireNonNull(compensatorService, "compensatorService");
+        this.regionService = Objects.requireNonNull(regionService, "regionService");
+        this.memberAddressService = Objects.requireNonNull(memberAddressService, "memberAddressService");
+        this.expressCarrierService = Objects.requireNonNull(expressCarrierService, "expressCarrierService");
+        this.logisticsService = Objects.requireNonNull(logisticsService, "logisticsService");
+        this.favoriteService = Objects.requireNonNull(favoriteService, "favoriteService");
+        this.mediaService = Objects.requireNonNull(mediaService, "mediaService");
         this.authenticator = Objects.requireNonNull(authenticator, "authenticator");
     }
 
@@ -201,7 +228,27 @@ final class MallHttpHandlers {
                 Map.entry("mallAdminTriggerPaymentCompensate", this::adminTriggerPaymentCompensate),
                 Map.entry("mallAdminReconcileChannelBill", this::adminReconcileChannelBill),
                 Map.entry("mallAdminListChannelBills", this::adminListChannelBills),
-                Map.entry("mallAdminListChannelBillItems", this::adminListChannelBillItems));
+                Map.entry("mallAdminListChannelBillItems", this::adminListChannelBillItems),
+                // Slice S1-B media, regions, addresses, express carriers, logistics tracks, shops & favorites
+                Map.entry("mallGetStoreShop", this::getStoreShop),
+                Map.entry("mallListStoreShopSpus", this::listStoreShopSpus),
+                Map.entry("mallGetRegionTree", this::getRegionTree),
+                Map.entry("mallListExpressCarriers", this::listExpressCarriers),
+                Map.entry("mallListMyAddresses", this::listMyAddresses),
+                Map.entry("mallCreateMyAddress", this::createMyAddress),
+                Map.entry("mallUpdateMyAddress", this::updateMyAddress),
+                Map.entry("mallDeleteMyAddress", this::deleteMyAddress),
+                Map.entry("mallSetDefaultMyAddress", this::setDefaultMyAddress),
+                Map.entry("mallListMyFavorites", this::listMyFavorites),
+                Map.entry("mallGetFavoriteStatus", this::getFavoriteStatus),
+                Map.entry("mallAddFavorite", this::addFavorite),
+                Map.entry("mallRemoveFavorite", this::removeFavorite),
+                Map.entry("mallPresignMedia", this::presignMemberMedia),
+                Map.entry("mallConfirmMedia", this::confirmMemberMedia),
+                Map.entry("mallAdminPresignMedia", this::adminPresignMedia),
+                Map.entry("mallAdminConfirmMedia", this::adminConfirmMedia),
+                Map.entry("mallGetMyShipmentTracks", this::getMyShipmentTracks),
+                Map.entry("mallAdminGetShipmentTracks", this::adminGetShipmentTracks));
         return operations.entrySet().stream().collect(Collectors.toUnmodifiableMap(
                 Map.Entry::getKey,
                 entry -> ctx -> Future.succeededFuture(ctx)
@@ -280,8 +327,29 @@ final class MallHttpHandlers {
         int page = ((Number) params.getOrDefault("page", 1)).intValue();
         int pageSize = ((Number) params.getOrDefault("pageSize", 20)).intValue();
         Long categoryId = parseOptionalId((String) params.get("categoryId"), "categoryId");
+        Long merchantId = parseOptionalId((String) params.get("merchantId"), "merchantId");
         String keyword = (String) params.get("keyword");
-        return productService.listStoreSpus(storefrontScope(ctx), new ListStoreSpusQuery(categoryId, keyword, page, pageSize))
+        SpuSortOrder sortOrder = parseEnum((String) params.get("sort"), SpuSortOrder.class, "sort", SpuSortOrder.NEWEST);
+        return productService.listStoreSpus(storefrontScope(ctx),
+                        new ListStoreSpusQuery(categoryId, merchantId, keyword, sortOrder, page, pageSize))
+                .map(MallJson::spuPage);
+    }
+
+    private Future<JsonObject> getStoreShop(RoutingContext ctx) {
+        long merchantId = parsePositiveId(ctx.pathParam("merchantId"));
+        return productService.getStoreShop(storefrontScope(ctx), merchantId).map(MallJson::storeShop);
+    }
+
+    private Future<JsonObject> listStoreShopSpus(RoutingContext ctx) {
+        long merchantId = parsePositiveId(ctx.pathParam("merchantId"));
+        Map<String, Object> params = parameters(ctx);
+        int page = ((Number) params.getOrDefault("page", 1)).intValue();
+        int pageSize = ((Number) params.getOrDefault("pageSize", 20)).intValue();
+        Long categoryId = parseOptionalId((String) params.get("categoryId"), "categoryId");
+        String keyword = (String) params.get("keyword");
+        SpuSortOrder sortOrder = parseEnum((String) params.get("sort"), SpuSortOrder.class, "sort", SpuSortOrder.NEWEST);
+        return productService.listStoreSpus(storefrontScope(ctx),
+                        new ListStoreSpusQuery(categoryId, merchantId, keyword, sortOrder, page, pageSize))
                 .map(MallJson::spuPage);
     }
 
@@ -555,9 +623,10 @@ final class MallHttpHandlers {
         List<OrderLineInput> items = parseOrderLines(body.getJsonArray("items"));
         boolean fromCart = body.getBoolean("fromCart", false);
         String couponNo = body.getString("couponNo");
+        Long addressId = parseOptionalId(body.getString("addressId"), "addressId");
         String receiverRegionCode = body.getString("receiverRegionCode");
         return orderService.previewOrder(memberScope(principal), principal.id(),
-                new PreviewOrderCommand(items, fromCart, couponNo, receiverRegionCode))
+                new PreviewOrderCommand(items, fromCart, couponNo, addressId, receiverRegionCode))
                 .map(MallJson::orderPreview);
     }
 
@@ -567,6 +636,7 @@ final class MallHttpHandlers {
         List<OrderLineInput> items = parseOrderLines(body.getJsonArray("items"));
         boolean fromCart = body.getBoolean("fromCart", false);
         Integer ttlSeconds = body.getInteger("ttlSeconds");
+        Long addressId = parseOptionalId(body.getString("addressId"), "addressId");
         return orderService.placeOrder(memberScope(principal), principal.id(), new PlaceOrderCommand(
                 body.getString("idempotencyKey"),
                 items,
@@ -576,9 +646,13 @@ final class MallHttpHandlers {
                 body.getString("tradeType"),
                 body.getString("openId"),
                 body.getString("returnUrl"),
+                addressId,
                 body.getString("receiverName"),
                 body.getString("receiverMobile"),
                 body.getString("receiverAddress"),
+                body.getString("receiverProvince"),
+                body.getString("receiverCity"),
+                body.getString("receiverDistrict"),
                 body.getString("buyerRemark"),
                 ttlSeconds,
                 body.getString("receiverRegionCode"))).map(MallJson::placeOrderResult);
@@ -1159,13 +1233,21 @@ final class MallHttpHandlers {
     }
 
     private static <T> Future<T> mapFailure(Throwable failure) {
+        return Future.failedFuture(mapThrowable(failure));
+    }
+
+    public static Throwable mapThrowable(Throwable failure) {
         if (failure instanceof ApiException api) {
-            return Future.failedFuture(api);
+            return api;
         }
         if (failure instanceof MallException mall) {
-            ApiException mapped = switch (mall.code()) {
-                case INVALID_ARGUMENT, UNBALANCED_SETTLEMENT, PROMO_ALLOCATION_MISMATCH ->
+            return switch (mall.code()) {
+                case INVALID_ARGUMENT, REGION_INVALID, UNBALANCED_SETTLEMENT, PROMO_ALLOCATION_MISMATCH ->
                         ApiException.invalid(mall.field(), mall.getMessage());
+                case MEDIA_SIZE_EXCEEDED ->
+                        new ApiException(413, "MALL_" + mall.code().name(), mall.getMessage());
+                case MEDIA_TYPE_UNSUPPORTED ->
+                        new ApiException(415, "MALL_" + mall.code().name(), mall.getMessage());
                 case INVALID_CREDENTIALS -> new ApiException(401, "MALL_INVALID_CREDENTIALS", mall.getMessage());
                 case PAYMENT_SIGNATURE_INVALID ->
                         new ApiException(401, "MALL_PAYMENT_SIGNATURE_INVALID", mall.getMessage());
@@ -1177,7 +1259,8 @@ final class MallHttpHandlers {
                         SKU_NOT_FOUND, RESERVATION_NOT_FOUND, CART_ITEM_NOT_FOUND,
                         COUPON_TEMPLATE_NOT_FOUND, COUPON_NOT_FOUND, PAY_ORDER_NOT_FOUND,
                         ORDER_NOT_FOUND, PAYMENT_CHANNEL_NOT_FOUND,
-                        SHIPPING_TEMPLATE_NOT_FOUND, SHIPMENT_NOT_FOUND, AFTER_SALE_NOT_FOUND ->
+                        SHIPPING_TEMPLATE_NOT_FOUND, SHIPMENT_NOT_FOUND, AFTER_SALE_NOT_FOUND,
+                        ADDRESS_NOT_FOUND, MEDIA_NOT_FOUND ->
                         new ApiException(404, "MALL_" + mall.code().name(), mall.getMessage());
                 case MEMBER_MOBILE_EXISTS, CATEGORY_CODE_EXISTS, SPU_CODE_EXISTS, SKU_CODE_EXISTS,
                         SKU_SPEC_DUPLICATE, SPU_EDIT_NOT_ALLOWED, PRODUCT_NOT_APPROVED, PRODUCT_NOT_AVAILABLE,
@@ -1189,13 +1272,175 @@ final class MallHttpHandlers {
                         ORDER_STATE_CONFLICT, INSUFFICIENT_BALANCE,
                         SHIPPING_TEMPLATE_CODE_EXISTS, SHIPMENT_EXCEEDS_ORDER_QTY,
                         AFTER_SALE_EXCEEDS_REFUNDABLE, AFTER_SALE_STATE_CONFLICT,
-                        AFTER_SALE_ARBITRATION_NOT_ALLOWED, CONFLICT ->
+                        AFTER_SALE_ARBITRATION_NOT_ALLOWED, ADDRESS_LIMIT_EXCEEDED, CONFLICT ->
                         new ApiException(409, "MALL_" + mall.code().name(), mall.getMessage());
-                case PAYMENT_REFUND_FAILED ->
-                        new ApiException(502, "MALL_PAYMENT_REFUND_FAILED", mall.getMessage());
+                case PAYMENT_REFUND_FAILED, MEDIA_STORAGE_ERROR, LOGISTICS_QUERY_FAILED ->
+                        new ApiException(502, "MALL_" + mall.code().name(), mall.getMessage());
             };
-            return Future.failedFuture(mapped);
         }
-        return Future.failedFuture(failure);
+        return failure;
+    }
+
+    // ---- Slice S1-B Handlers ----
+
+    private Future<JsonObject> getRegionTree(RoutingContext ctx) {
+        return regionService.getRegionTree().map(MallJson::regionTree);
+    }
+
+    private Future<JsonObject> listExpressCarriers(RoutingContext ctx) {
+        Map<String, Object> params = parameters(ctx);
+        String keyword = (String) params.get("keyword");
+        boolean showOnly = !Boolean.FALSE.equals(params.get("showOnly"));
+        return expressCarrierService.listCarriers(keyword, showOnly).map(MallJson::expressCarriers);
+    }
+
+    private Future<JsonObject> listMyAddresses(RoutingContext ctx) {
+        MallPrincipal principal = requireMallPrincipal(ctx);
+        return memberAddressService.listAddresses(memberScope(principal), principal.id())
+                .map(MallJson::memberAddressList);
+    }
+
+    private Future<JsonObject> createMyAddress(RoutingContext ctx) {
+        MallPrincipal principal = requireMallPrincipal(ctx);
+        JsonObject body = body(ctx);
+        return memberAddressService.createAddress(memberScope(principal), principal.id(), parseAddressCommand(body))
+                .map(MallJson::memberAddress);
+    }
+
+    private Future<JsonObject> updateMyAddress(RoutingContext ctx) {
+        MallPrincipal principal = requireMallPrincipal(ctx);
+        long addressId = parsePositiveId(ctx.pathParam("id"));
+        JsonObject body = body(ctx);
+        return memberAddressService.updateAddress(memberScope(principal), principal.id(), addressId,
+                parseAddressCommand(body)).map(MallJson::memberAddress);
+    }
+
+    private Future<JsonObject> deleteMyAddress(RoutingContext ctx) {
+        MallPrincipal principal = requireMallPrincipal(ctx);
+        long addressId = parsePositiveId(ctx.pathParam("id"));
+        return memberAddressService.deleteAddress(memberScope(principal), principal.id(), addressId)
+                .map(MallJson::memberAddressList);
+    }
+
+    private Future<JsonObject> setDefaultMyAddress(RoutingContext ctx) {
+        MallPrincipal principal = requireMallPrincipal(ctx);
+        long addressId = parsePositiveId(ctx.pathParam("id"));
+        return memberAddressService.setDefaultAddress(memberScope(principal), principal.id(), addressId)
+                .map(MallJson::memberAddress);
+    }
+
+    private static SaveMemberAddressCommand parseAddressCommand(JsonObject body) {
+        return new SaveMemberAddressCommand(
+                body.getString("receiverName"),
+                body.getString("receiverMobile"),
+                parsePositiveIdFromField(body.getString("provinceId"), "provinceId"),
+                parsePositiveIdFromField(body.getString("cityId"), "cityId"),
+                parsePositiveIdFromField(body.getString("districtId"), "districtId"),
+                body.getString("detailAddress"),
+                body.getString("postalCode"),
+                Boolean.TRUE.equals(body.getBoolean("isDefault", false)));
+    }
+
+    private Future<JsonObject> listMyFavorites(RoutingContext ctx) {
+        MallPrincipal principal = requireMallPrincipal(ctx);
+        Map<String, Object> params = parameters(ctx);
+        int page = ((Number) params.getOrDefault("page", 1)).intValue();
+        int pageSize = ((Number) params.getOrDefault("pageSize", 20)).intValue();
+        return favoriteService.listMyFavorites(memberScope(principal), principal.id(), page, pageSize)
+                .map(MallJson::spuPage);
+    }
+
+    private Future<JsonObject> getFavoriteStatus(RoutingContext ctx) {
+        MallPrincipal principal = requireMallPrincipal(ctx);
+        long spuId = parsePositiveId(ctx.pathParam("spuId"));
+        return favoriteService.isFavorited(memberScope(principal), principal.id(), spuId)
+                .map(fav -> MallJson.favoriteStatus(spuId, fav));
+    }
+
+    private Future<JsonObject> addFavorite(RoutingContext ctx) {
+        MallPrincipal principal = requireMallPrincipal(ctx);
+        long spuId = parsePositiveId(ctx.pathParam("spuId"));
+        return favoriteService.addFavorite(memberScope(principal), principal.id(), spuId)
+                .map(fav -> MallJson.favoriteStatus(spuId, fav));
+    }
+
+    private Future<JsonObject> removeFavorite(RoutingContext ctx) {
+        MallPrincipal principal = requireMallPrincipal(ctx);
+        long spuId = parsePositiveId(ctx.pathParam("spuId"));
+        return favoriteService.removeFavorite(memberScope(principal), principal.id(), spuId)
+                .map(fav -> MallJson.favoriteStatus(spuId, fav));
+    }
+
+    private Future<JsonObject> presignMemberMedia(RoutingContext ctx) {
+        MallPrincipal principal = requireMallPrincipal(ctx);
+        JsonObject body = body(ctx);
+        return mediaService.presignUpload(
+                        memberScope(principal),
+                        MediaOwnerType.MEMBER,
+                        principal.id(),
+                        body.getString("fileName"),
+                        body.getString("contentType"),
+                        body.getLong("sizeBytes"),
+                        body.getString("bizFolder"))
+                .map(MallJson::presignedUpload);
+    }
+
+    private Future<JsonObject> confirmMemberMedia(RoutingContext ctx) {
+        MallPrincipal principal = requireMallPrincipal(ctx);
+        JsonObject body = body(ctx);
+        return mediaService.confirmPresignedUpload(
+                        memberScope(principal),
+                        MediaOwnerType.MEMBER,
+                        principal.id(),
+                        body.getString("objectKey"),
+                        body.getString("fileName"))
+                .map(MallJson::mediaAsset);
+    }
+
+    private Future<JsonObject> adminPresignMedia(RoutingContext ctx) {
+        AuthPrincipal principal = requireAdminPrincipal(ctx);
+        JsonObject body = body(ctx);
+        return mediaService.presignUpload(
+                        adminScope(principal),
+                        MediaOwnerType.ADMIN,
+                        principal.id(),
+                        body.getString("fileName"),
+                        body.getString("contentType"),
+                        body.getLong("sizeBytes"),
+                        body.getString("bizFolder"))
+                .map(MallJson::presignedUpload);
+    }
+
+    private Future<JsonObject> adminConfirmMedia(RoutingContext ctx) {
+        AuthPrincipal principal = requireAdminPrincipal(ctx);
+        JsonObject body = body(ctx);
+        return mediaService.confirmPresignedUpload(
+                        adminScope(principal),
+                        MediaOwnerType.ADMIN,
+                        principal.id(),
+                        body.getString("objectKey"),
+                        body.getString("fileName"))
+                .map(MallJson::mediaAsset);
+    }
+
+    private Future<JsonObject> getMyShipmentTracks(RoutingContext ctx) {
+        MallPrincipal principal = requireMallPrincipal(ctx);
+        String orderNo = ctx.pathParam("orderNo");
+        String shipmentNo = ctx.pathParam("shipmentNo");
+        Map<String, Object> params = parameters(ctx);
+        boolean refresh = Boolean.TRUE.equals(params.get("refresh"));
+        return logisticsService.getMemberShipmentTracks(
+                        memberScope(principal), principal.id(), orderNo, shipmentNo, refresh)
+                .map(MallJson::logisticsTracks);
+    }
+
+    private Future<JsonObject> adminGetShipmentTracks(RoutingContext ctx) {
+        AuthPrincipal principal = requireAdminPrincipal(ctx);
+        String orderNo = ctx.pathParam("orderNo");
+        String shipmentNo = ctx.pathParam("shipmentNo");
+        Map<String, Object> params = parameters(ctx);
+        boolean refresh = Boolean.TRUE.equals(params.get("refresh"));
+        return logisticsService.getAdminShipmentTracks(adminScope(principal), orderNo, shipmentNo, refresh)
+                .map(MallJson::logisticsTracks);
     }
 }

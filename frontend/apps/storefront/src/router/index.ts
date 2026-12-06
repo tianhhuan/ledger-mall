@@ -59,6 +59,24 @@ export const storefrontRoutes: RouteRecordRaw[] = [
         meta: { title: '商品详情' },
       },
       {
+        path: 'shops/:merchantId',
+        name: 'shop-detail',
+        component: () => import('@/views/shop/ShopView.vue'),
+        meta: { title: '店铺主页' },
+      },
+      {
+        path: 'favorites',
+        name: 'favorites',
+        component: () => import('@/views/favorites/FavoritesView.vue'),
+        meta: { title: '我的收藏', requiresAuth: true },
+      },
+      {
+        path: 'addresses',
+        name: 'addresses',
+        component: () => import('@/views/addresses/AddressesView.vue'),
+        meta: { title: '收货地址簿', requiresAuth: true },
+      },
+      {
         path: 'coupons',
         name: 'coupons',
         component: () => import('@/views/coupons/CouponsView.vue'),

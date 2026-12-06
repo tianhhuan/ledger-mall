@@ -9,6 +9,7 @@ import io.vertx.sqlclient.Row;
 import io.vertx.sqlclient.SqlClient;
 import io.vertx.sqlclient.SqlConnection;
 import io.vertx.sqlclient.Tuple;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -21,7 +22,7 @@ final class ShipmentRepository {
     private static final String SHIPMENT_COLUMNS = """
             id, tenant_id, shipment_no, order_id, order_no, merchant_id,
             carrier_code, carrier_name, tracking_no, status, remark,
-            shipped_by, shipped_at, created_at
+            shipped_by, shipped_at, delivered_at, last_tracked_at, created_at
             """;
 
     private static final String SHIPMENT_ITEM_COLUMNS = """
@@ -60,6 +61,31 @@ final class ShipmentRepository {
     Future<Shipment> findById(SqlClient client, String tenantId, long id) {
         return first(client, "SELECT " + SHIPMENT_COLUMNS + " FROM mall_shipment WHERE tenant_id = ? AND id = ?",
                 tenantId, id).map(row -> row == null ? null : mapShipment(row));
+    }
+
+    Future<Shipment> findByShipmentNo(SqlClient client, String tenantId, String shipmentNo) {
+        return first(client, "SELECT " + SHIPMENT_COLUMNS + " FROM mall_shipment WHERE tenant_id = ? AND shipment_no = ?",
+                tenantId, shipmentNo).map(row -> row == null ? null : mapShipment(row));
+    }
+
+    Future<Shipment> markDeliveredIdempotent(SqlClient client, String tenantId, long shipmentId, Instant trackedAt) {
+        var utcTime = utc(trackedAt);
+        return query(client, """
+                UPDATE mall_shipment
+                SET status = 'DELIVERED',
+                    delivered_at = COALESCE(delivered_at, ?),
+                    last_tracked_at = ?
+                WHERE tenant_id = ? AND id = ?
+                """, utcTime, utcTime, tenantId, shipmentId)
+                .compose(ignored -> findById(client, tenantId, shipmentId));
+    }
+
+    Future<Void> touchLastTracked(SqlClient client, String tenantId, long shipmentId, Instant trackedAt) {
+        return query(client, """
+                UPDATE mall_shipment
+                SET last_tracked_at = ?
+                WHERE tenant_id = ? AND id = ?
+                """, utc(trackedAt), tenantId, shipmentId).mapEmpty();
     }
 
     Future<List<ShipmentDetail>> listByOrderNo(SqlClient client, String tenantId, String orderNo) {
@@ -118,6 +144,8 @@ final class ShipmentRepository {
                 row.getString("remark"),
                 row.getLong("shipped_by"),
                 instant(row, "shipped_at"),
+                instant(row, "delivered_at"),
+                instant(row, "last_tracked_at"),
                 instant(row, "created_at"));
     }
 

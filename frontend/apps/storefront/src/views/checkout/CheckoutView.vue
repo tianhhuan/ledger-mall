@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, shallowRef } from 'vue'
-import { useRouter } from 'vue-router'
-import { AlertCircle, MapPin, Split, Store, Ticket } from '@lucide/vue'
+import { RouterLink, useRouter } from 'vue-router'
+import { AlertCircle, CheckCircle2, MapPin, Split, Store, Ticket } from '@lucide/vue'
 import { ApiError, createIdempotencyKey } from '@ledgermall/api'
 import {
   Badge,
@@ -21,6 +21,7 @@ import {
   toast,
 } from '@ledgermall/ui'
 import type {
+  MemberAddressView,
   OrderPreviewResponse,
   PaymentChannelView,
   PaymentTradeType,
@@ -46,6 +47,8 @@ const submitError = ref('')
 
 const availableCoupons = shallowRef<UserCouponView[]>([])
 const availableChannels = shallowRef<PaymentChannelView[]>([])
+const savedAddressBook = shallowRef<MemberAddressView[]>([])
+const selectedAddressId = ref<string>('')
 const selectedCouponNo = ref<string>('')
 const payChannel = ref<string>('MOCK_GATEWAY')
 const tradeType = ref<PaymentTradeType>('NATIVE')
@@ -103,7 +106,22 @@ function saveAddress() {
   }
 }
 
+function selectAddressBookItem(addr: MemberAddressView) {
+  selectedAddressId.value = addr.id
+  addressForm.province = addr.provinceName
+  addressForm.city = addr.cityName
+  addressForm.district = addr.districtName
+  addressForm.detail = addr.detailAddress
+  addressForm.receiverName = addr.receiverName
+  addressForm.receiverMobile = addr.receiverMobile
+}
+
+function switchManualAddress() {
+  selectedAddressId.value = ''
+}
+
 function fillQuickAddress() {
+  selectedAddressId.value = ''
   addressForm.province = '浙江省'
   addressForm.city = '杭州市'
   addressForm.district = '滨江区'
@@ -147,13 +165,19 @@ async function initCheckout() {
   errorMessage.value = ''
   loadSavedAddress()
   try {
-    const [coupons, channels] = await Promise.all([
+    const [coupons, channels, addrBook] = await Promise.all([
       api.listMyCoupons('AVAILABLE').catch(() => [] as UserCouponView[]),
       api.listPaymentChannels().catch(() => [] as PaymentChannelView[]),
+      api.listAddresses().catch(() => null),
       cart.fetchCart().catch(() => null),
     ])
     availableCoupons.value = coupons
     availableChannels.value = channels.filter((ch) => ch.enabled)
+    savedAddressBook.value = addrBook?.items ?? []
+    const defaultAddr = savedAddressBook.value.find((a) => a.isDefault) ?? savedAddressBook.value[0]
+    if (defaultAddr) {
+      selectAddressBookItem(defaultAddr)
+    }
     await runPreview()
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '加载结算信息失败'
@@ -179,16 +203,18 @@ function handleCouponChange() {
 
 async function handlePlaceOrder() {
   submitError.value = ''
-  if (
-    !addressForm.province.trim() ||
-    !addressForm.city.trim() ||
-    !addressForm.district.trim() ||
-    !addressForm.detail.trim() ||
-    !addressForm.receiverName.trim() ||
-    !addressForm.receiverMobile.trim()
-  ) {
-    submitError.value = '请完整填写省、市、区、详细地址、收件人与手机号'
-    return
+  if (!selectedAddressId.value) {
+    if (
+      !addressForm.province.trim() ||
+      !addressForm.city.trim() ||
+      !addressForm.district.trim() ||
+      !addressForm.detail.trim() ||
+      !addressForm.receiverName.trim() ||
+      !addressForm.receiverMobile.trim()
+    ) {
+      submitError.value = '请完整填写省、市、区、详细地址、收件人与手机号'
+      return
+    }
   }
 
   saveAddress()
@@ -206,9 +232,13 @@ async function handlePlaceOrder() {
       ...(needsTradeType.value ? { tradeType: tradeType.value } : {}),
       ...(needsOpenId.value && openId.value.trim() ? { openId: openId.value.trim() } : {}),
       ...(needsTradeType.value && originUrl ? { returnUrl: originUrl } : {}),
-      receiverName: addressForm.receiverName.trim(),
-      receiverMobile: addressForm.receiverMobile.trim(),
-      receiverAddress: fullReceiverAddress.value,
+      ...(selectedAddressId.value
+        ? { addressId: selectedAddressId.value }
+        : {
+            receiverName: addressForm.receiverName.trim(),
+            receiverMobile: addressForm.receiverMobile.trim(),
+            receiverAddress: fullReceiverAddress.value,
+          }),
       receiverRegionCode: addressForm.receiverRegionCode.trim() || null,
       buyerRemark: addressForm.buyerRemark.trim() || null,
     })
@@ -269,42 +299,86 @@ onMounted(() => {
       <div class="space-y-5 lg:col-span-2">
         <!-- Receiver Address -->
         <Card class="rounded-2xl border border-border shadow-panel">
-          <CardHeader class="flex flex-row items-center justify-between">
+          <CardHeader class="flex flex-row items-center justify-between gap-2">
             <div>
               <CardTitle class="flex items-center gap-2 text-base">
                 <MapPin class="size-4 text-primary" />
                 <span>收货地址</span>
               </CardTitle>
-              <CardDescription>省/市/区/详细地址与收件人信息将写入子订单快照。</CardDescription>
+              <CardDescription>可选用地址簿默认地址或手填临时地址，快照将锁定写入子订单。</CardDescription>
             </div>
-            <Button type="button" variant="ghost" size="sm" @click="fillQuickAddress">
-              快速填充
-            </Button>
+            <div class="flex items-center gap-1.5">
+              <RouterLink to="/addresses">
+                <Button type="button" variant="outline" size="sm">管理地址簿</Button>
+              </RouterLink>
+              <Button type="button" variant="ghost" size="sm" @click="fillQuickAddress">
+                快速填充
+              </Button>
+            </div>
           </CardHeader>
-          <CardContent class="grid gap-3 sm:grid-cols-3">
+          <CardContent class="space-y-4">
+            <div v-if="savedAddressBook.length > 0" class="space-y-2" data-testid="checkout-address-book">
+              <div class="flex items-center justify-between text-xs text-muted-foreground">
+                <span>从地址簿快速选用</span>
+                <button
+                  v-if="selectedAddressId"
+                  type="button"
+                  class="text-primary underline-offset-2 hover:underline"
+                  data-testid="checkout-manual-address-btn"
+                  @click="switchManualAddress"
+                >
+                  改为手动输入
+                </button>
+              </div>
+              <div class="grid gap-2 sm:grid-cols-2">
+                <button
+                  v-for="addr in savedAddressBook"
+                  :key="addr.id"
+                  type="button"
+                  :data-testid="`checkout-address-option-${addr.id}`"
+                  class="flex flex-col items-start gap-1 rounded-xl border p-3 text-left transition-all"
+                  :class="selectedAddressId === addr.id
+                    ? 'border-primary bg-primary/5 ring-1 ring-primary'
+                    : 'border-border bg-card hover:border-primary/40'"
+                  @click="selectAddressBookItem(addr)"
+                >
+                  <div class="flex w-full items-center justify-between gap-2">
+                    <span class="text-xs font-semibold text-foreground">
+                      {{ addr.receiverName }} · {{ addr.receiverMobile }}
+                    </span>
+                    <CheckCircle2 v-if="selectedAddressId === addr.id" class="size-3.5 text-primary" />
+                  </div>
+                  <span class="text-xs text-muted-foreground">
+                    {{ addr.provinceName }} {{ addr.cityName }} {{ addr.districtName }} {{ addr.detailAddress }}
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            <div class="grid gap-3 sm:grid-cols-3">
             <div class="space-y-1">
               <label class="text-xs font-medium text-foreground">省 <span class="text-danger">*</span></label>
-              <Input v-model="addressForm.province" placeholder="浙江省" data-testid="addr-province" />
+              <Input v-model="addressForm.province" placeholder="浙江省" data-testid="addr-province" @input="switchManualAddress" />
             </div>
             <div class="space-y-1">
               <label class="text-xs font-medium text-foreground">市 <span class="text-danger">*</span></label>
-              <Input v-model="addressForm.city" placeholder="杭州市" data-testid="addr-city" />
+              <Input v-model="addressForm.city" placeholder="杭州市" data-testid="addr-city" @input="switchManualAddress" />
             </div>
             <div class="space-y-1">
               <label class="text-xs font-medium text-foreground">区/县 <span class="text-danger">*</span></label>
-              <Input v-model="addressForm.district" placeholder="西湖区" data-testid="addr-district" />
+              <Input v-model="addressForm.district" placeholder="西湖区" data-testid="addr-district" @input="switchManualAddress" />
             </div>
             <div class="space-y-1 sm:col-span-3">
               <label class="text-xs font-medium text-foreground">详细地址 <span class="text-danger">*</span></label>
-              <Input v-model="addressForm.detail" placeholder="街道、门牌号" data-testid="addr-detail" />
+              <Input v-model="addressForm.detail" placeholder="街道、门牌号" data-testid="addr-detail" @input="switchManualAddress" />
             </div>
             <div class="space-y-1">
               <label class="text-xs font-medium text-foreground">收件人 <span class="text-danger">*</span></label>
-              <Input v-model="addressForm.receiverName" placeholder="姓名" data-testid="addr-name" />
+              <Input v-model="addressForm.receiverName" placeholder="姓名" data-testid="addr-name" @input="switchManualAddress" />
             </div>
             <div class="space-y-1">
               <label class="text-xs font-medium text-foreground">手机号 <span class="text-danger">*</span></label>
-              <Input v-model="addressForm.receiverMobile" placeholder="11 位手机号" data-testid="addr-mobile" />
+              <Input v-model="addressForm.receiverMobile" placeholder="11 位手机号" data-testid="addr-mobile" @input="switchManualAddress" />
             </div>
             <div class="space-y-1">
               <label class="text-xs font-medium text-foreground">运费区域码</label>
@@ -313,6 +387,7 @@ onMounted(() => {
             <div class="space-y-1 sm:col-span-3">
               <label class="text-xs font-medium text-foreground">买家留言（选填）</label>
               <Input v-model="addressForm.buyerRemark" placeholder="如：工作日派送" data-testid="addr-remark" />
+            </div>
             </div>
           </CardContent>
         </Card>

@@ -10,10 +10,15 @@ import io.ledgermall.core.model.CartView;
 import io.ledgermall.core.model.Category;
 import io.ledgermall.core.model.CategoryTreeNode;
 import io.ledgermall.core.model.CouponTemplate;
+import io.ledgermall.core.model.ExpressCarrier;
 import io.ledgermall.core.model.Inventory;
 import io.ledgermall.core.model.InventoryLog;
+import io.ledgermall.core.model.LogisticsTrackNode;
+import io.ledgermall.core.model.LogisticsTrackingResult;
 import io.ledgermall.core.model.MallOrder;
+import io.ledgermall.core.model.MediaAsset;
 import io.ledgermall.core.model.Member;
+import io.ledgermall.core.model.MemberAddress;
 import io.ledgermall.core.model.OrderDetail;
 import io.ledgermall.core.model.OrderItem;
 import io.ledgermall.core.model.OrderPreviewGroup;
@@ -25,6 +30,7 @@ import io.ledgermall.core.model.PayOrder;
 import io.ledgermall.core.model.PayOrderDetail;
 import io.ledgermall.core.model.PaymentCallbackResult;
 import io.ledgermall.core.model.PlaceOrderResult;
+import io.ledgermall.core.model.RegionNode;
 import io.ledgermall.core.model.Shipment;
 import io.ledgermall.core.model.ShipmentDetail;
 import io.ledgermall.core.model.ShipmentItem;
@@ -35,7 +41,12 @@ import io.ledgermall.core.model.Sku;
 import io.ledgermall.core.model.SkuWithStock;
 import io.ledgermall.core.model.Spu;
 import io.ledgermall.core.model.SpuDetail;
+import io.ledgermall.core.model.StoreShop;
 import io.ledgermall.core.model.UserCoupon;
+import io.ledgermall.core.service.MallCoreJson;
+import io.ledgermall.core.service.MemberAddressService;
+import io.ledgermall.core.service.RegionService.RegionTreeResult;
+import io.ledgermall.core.spi.ObjectStoragePort.PresignedUpload;
 import io.ledgermall.core.spi.PaymentGateway;
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
@@ -46,7 +57,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.function.Function;
 
-final class MallJson {
+public final class MallJson {
     private static final DateTimeFormatter UTC_MILLIS =
             DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSSX").withZone(ZoneOffset.UTC);
 
@@ -531,6 +542,21 @@ final class MallJson {
                 .put("version", order.version())
                 .put("createdAt", utc(order.createdAt()))
                 .put("updatedAt", utc(order.updatedAt()));
+        if (order.receiverAddressId() != null && order.receiverAddressId() > 0L) {
+            json.put("receiverAddressId", Long.toUnsignedString(order.receiverAddressId()));
+        }
+        if (order.receiverProvince() != null) {
+            json.put("receiverProvince", order.receiverProvince());
+        }
+        if (order.receiverCity() != null) {
+            json.put("receiverCity", order.receiverCity());
+        }
+        if (order.receiverDistrict() != null) {
+            json.put("receiverDistrict", order.receiverDistrict());
+        }
+        if (order.receiverRegionCode() != null) {
+            json.put("receiverRegionCode", order.receiverRegionCode());
+        }
         if (order.buyerRemark() != null) {
             json.put("buyerRemark", order.buyerRemark());
         }
@@ -719,6 +745,12 @@ final class MallJson {
         }
         if (s.shippedBy() != null) {
             json.put("shippedBy", Long.toUnsignedString(s.shippedBy()));
+        }
+        if (s.deliveredAt() != null) {
+            json.put("deliveredAt", utc(s.deliveredAt()));
+        }
+        if (s.lastTrackedAt() != null) {
+            json.put("lastTrackedAt", utc(s.lastTrackedAt()));
         }
         return json;
     }
@@ -1046,6 +1078,122 @@ final class MallJson {
 
     static JsonObject channelBillItemPage(PageResult<MallChannelOpsService.ChannelBillItemRecord> page) {
         return page(page, MallJson::channelBillItem);
+    }
+
+    // ---- Slice S1-B Media, Regions, Addresses, Express, Logistics, Shops & Favorites ----
+
+    public static JsonObject presignedUpload(PresignedUpload upload) {
+        return MallCoreJson.presignedUpload(upload);
+    }
+
+    public static JsonObject mediaAsset(MediaAsset asset) {
+        return MallCoreJson.mediaAsset(asset);
+    }
+
+    static JsonObject regionTree(RegionTreeResult tree) {
+        var items = new JsonArray();
+        for (RegionNode node : tree.items()) {
+            items.add(regionNode(node));
+        }
+        return new JsonObject()
+                .put("items", items)
+                .put("totalNodes", tree.totalNodes());
+    }
+
+    private static JsonObject regionNode(RegionNode node) {
+        var children = new JsonArray();
+        for (RegionNode child : node.children()) {
+            children.add(regionNode(child));
+        }
+        return new JsonObject()
+                .put("id", Long.toUnsignedString(node.id()))
+                .put("parentId", node.parentId() == 0L ? "0" : Long.toUnsignedString(node.parentId()))
+                .put("level", node.level())
+                .put("areaCode", node.areaCode())
+                .put("name", node.name())
+                .put("children", children);
+    }
+
+    static JsonObject expressCarriers(List<ExpressCarrier> carriers) {
+        var items = new JsonArray();
+        for (ExpressCarrier c : carriers) {
+            items.add(new JsonObject()
+                    .put("id", Long.toUnsignedString(c.id()))
+                    .put("code", c.code())
+                    .put("name", c.name())
+                    .put("requiresPhoneTail4", c.requiresPhoneTail4())
+                    .put("isShow", c.isShow())
+                    .put("enabled", c.enabled()));
+        }
+        return new JsonObject().put("items", items);
+    }
+
+    static JsonObject memberAddress(MemberAddress addr) {
+        var json = new JsonObject()
+                .put("id", Long.toUnsignedString(addr.id()))
+                .put("memberId", Long.toUnsignedString(addr.memberId()))
+                .put("receiverName", addr.receiverName())
+                .put("receiverMobile", addr.receiverMobile())
+                .put("provinceId", Long.toUnsignedString(addr.provinceId()))
+                .put("provinceName", addr.provinceName())
+                .put("provinceCode", addr.provinceCode())
+                .put("cityId", Long.toUnsignedString(addr.cityId()))
+                .put("cityName", addr.cityName())
+                .put("cityCode", addr.cityCode())
+                .put("districtId", Long.toUnsignedString(addr.districtId()))
+                .put("districtName", addr.districtName())
+                .put("districtCode", addr.districtCode())
+                .put("detailAddress", addr.detailAddress())
+                .put("fullAddress", addr.fullAddress())
+                .put("isDefault", addr.isDefault())
+                .put("version", addr.version())
+                .put("createdAt", utc(addr.createdAt()))
+                .put("updatedAt", utc(addr.updatedAt()));
+        if (addr.postalCode() != null) {
+            json.put("postalCode", addr.postalCode());
+        }
+        return json;
+    }
+
+    static JsonObject memberAddressList(List<MemberAddress> addresses) {
+        var items = new JsonArray();
+        for (MemberAddress addr : addresses) {
+            items.add(memberAddress(addr));
+        }
+        return new JsonObject()
+                .put("items", items)
+                .put("maxLimit", MemberAddressService.MAX_ADDRESSES_PER_MEMBER);
+    }
+
+    public static JsonObject logisticsTracks(LogisticsTrackingResult res) {
+        return MallCoreJson.logisticsTracks(res);
+    }
+
+    static JsonObject storeShop(StoreShop shop) {
+        var json = new JsonObject()
+                .put("merchantId", Long.toUnsignedString(shop.merchantId()))
+                .put("merchantCode", shop.merchantCode())
+                .put("merchantName", shop.merchantName())
+                .put("merchantType", shop.merchantType())
+                .put("status", shop.status())
+                .put("onSaleSpuCount", shop.onSaleSpuCount())
+                .put("totalSoldQty", shop.totalSoldQty());
+        if (shop.logoUrl() != null) {
+            json.put("logoUrl", shop.logoUrl());
+        }
+        if (shop.bannerUrl() != null) {
+            json.put("bannerUrl", shop.bannerUrl());
+        }
+        if (shop.shopDescription() != null) {
+            json.put("shopDescription", shop.shopDescription());
+        }
+        return json;
+    }
+
+    static JsonObject favoriteStatus(long spuId, boolean favorited) {
+        return new JsonObject()
+                .put("spuId", Long.toUnsignedString(spuId))
+                .put("favorited", favorited);
     }
 
     private static <T> JsonObject page(PageResult<T> page, Function<T, JsonObject> mapper) {

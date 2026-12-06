@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, shallowRef, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
-import { ArrowLeft, Check, Minus, Package, Plus, ShoppingCart, Store } from '@lucide/vue'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { ArrowLeft, Check, Heart, Minus, Package, Plus, ShoppingCart, Store } from '@lucide/vue'
 import { ApiError } from '@ledgermall/api'
 import {
   Badge,
@@ -12,7 +12,9 @@ import {
   IdempotentButton,
   MoneyText,
   Skeleton,
+  SkuSpecMatrix,
   cn,
+  extractSpecDimensions,
   toast,
 } from '@ledgermall/ui'
 import type { StoreSkuView, StoreSpuDetailView } from '@/api/storefrontClient'
@@ -31,7 +33,10 @@ const errorMessage = ref('')
 const detail = shallowRef<StoreSpuDetailView | null>(null)
 const selectedSkuId = ref<string>('')
 const quantity = ref(1)
+const favorited = ref(false)
+const favoriteBusy = ref(false)
 
+const specDimensions = computed(() => extractSpecDimensions(detail.value?.skus ?? []))
 const selectedSku = computed<StoreSkuView | null>(() => {
   const list = detail.value?.skus ?? []
   return list.find((s) => s.id === selectedSkuId.value) ?? null
@@ -77,10 +82,45 @@ async function fetchDetail() {
     const firstAvailable = res.skus.find(isSkuSelectable) ?? res.skus[0] ?? null
     selectedSkuId.value = firstAvailable ? firstAvailable.id : ''
     quantity.value = 1
+    if (auth.isAuthenticated) {
+      try {
+        const fav = await api.getFavoriteStatus(spuId.value)
+        favorited.value = fav.favorited
+      } catch {
+        favorited.value = false
+      }
+    } else {
+      favorited.value = false
+    }
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '加载商品详情失败'
   } finally {
     loading.value = false
+  }
+}
+
+async function handleToggleFavorite() {
+  if (!detail.value) return
+  if (!auth.isAuthenticated) {
+    toast.info('请先登录后收藏商品')
+    await router.push({
+      name: 'login',
+      query: { redirect: route.fullPath },
+    })
+    return
+  }
+  if (favoriteBusy.value) return
+  favoriteBusy.value = true
+  try {
+    const res = favorited.value
+      ? await api.removeFavorite(detail.value.spu.id)
+      : await api.addFavorite(detail.value.spu.id)
+    favorited.value = res.favorited
+    toast.success(res.favorited ? '已加入我的收藏' : '已取消收藏')
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : '操作收藏失败')
+  } finally {
+    favoriteBusy.value = false
   }
 }
 
@@ -165,14 +205,31 @@ onMounted(() => {
       <Card class="rounded-2xl border border-border shadow-panel">
         <CardContent class="flex h-full flex-col gap-5 p-6">
           <div class="space-y-2">
-            <div class="flex flex-wrap items-center gap-2">
-              <Badge :variant="auth.deploymentPath === 'b2b2c' ? 'info' : 'default'">
-                <Store class="size-3" />
-                <span>{{ auth.deploymentPath === 'b2b2c' ? `商户 #${detail.spu.merchantId}` : '平台自营' }}</span>
-              </Badge>
-              <Badge variant="outline">
-                {{ detail.spu.itemType === 'VIRTUAL' ? '虚拟商品' : '实物商品' }}
-              </Badge>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-2">
+                <RouterLink
+                  :to="`/shops/${detail.spu.merchantId}`"
+                  data-testid="detail-shop-link"
+                  class="inline-flex items-center gap-1.5 rounded-full border border-border bg-secondary/60 px-2.5 py-0.5 text-xs font-medium text-foreground no-underline transition-colors hover:border-primary hover:text-primary"
+                >
+                  <Store class="size-3" />
+                  <span>{{ auth.deploymentPath === 'b2b2c' ? `进店逛逛 · 商户 #${detail.spu.merchantId}` : '平台自营旗舰店' }}</span>
+                </RouterLink>
+                <Badge variant="outline">
+                  {{ detail.spu.itemType === 'VIRTUAL' ? '虚拟商品' : '实物商品' }}
+                </Badge>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                :variant="favorited ? 'default' : 'outline'"
+                :disabled="favoriteBusy"
+                data-testid="toggle-favorite-btn"
+                @click="handleToggleFavorite"
+              >
+                <Heart :class="cn('size-3.5', favorited && 'fill-current')" />
+                <span>{{ favorited ? '已收藏' : '收藏' }}</span>
+              </Button>
             </div>
             <h1 class="text-xl font-semibold tracking-tight text-foreground sm:text-2xl" data-testid="detail-spu-title">
               {{ detail.spu.title }}
@@ -205,10 +262,15 @@ onMounted(() => {
             </div>
           </div>
 
-          <!-- SKU Options -->
+          <!-- SKU Options (Multi-spec reachability matrix when >=2 dims, compatible card grid otherwise) -->
           <div class="space-y-2.5">
             <div class="text-xs font-medium text-foreground">选择规格</div>
-            <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <SkuSpecMatrix
+              v-if="specDimensions.length >= 2"
+              v-model="selectedSkuId"
+              :skus="detail.skus"
+            />
+            <div v-else class="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <button
                 v-for="sku in detail.skus"
                 :key="sku.id"

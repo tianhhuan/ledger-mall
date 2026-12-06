@@ -22,3 +22,5 @@ export { default as IdempotentButton } from './components/domain/IdempotentButto
 export { default as ConfirmDialog } from './components/domain/ConfirmDialog.vue'
 export { default as EmptyState } from './components/domain/EmptyState.vue'
 export { default as ErrorState } from './components/domain/ErrorState.vue'
+export { default as SkuSpecMatrix } from './components/domain/SkuSpecMatrix.vue'
+export * from './lib/skuMatrix'

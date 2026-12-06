@@ -1,18 +1,28 @@
 package io.ledgermall.b2b2c;
 
 import io.adminplatform.api.AdminExtension;
+import io.adminplatform.api.ApiException;
 import io.adminplatform.api.ExtensionContext;
 import io.adminplatform.api.ModuleDescriptor;
+import io.adminplatform.api.RealmAuthenticator;
 import io.adminplatform.infra.BizIdGenerator;
 import io.ledgermall.channels.AlipayTransferClient;
 import io.ledgermall.channels.PaymentChannelConfigLoader;
 import io.ledgermall.channels.PaymentChannelConfigLoader.AlipayConfig;
 import io.ledgermall.channels.PaymentChannelConfigLoader.WechatPayConfig;
 import io.ledgermall.channels.WechatTransferClient;
+import io.ledgermall.core.error.MallException;
+import io.ledgermall.core.model.MallChannel;
 import io.ledgermall.core.model.MallScope;
+import io.ledgermall.core.model.MediaOwnerType;
 import io.ledgermall.core.service.AfterSaleService;
 import io.ledgermall.core.service.CouponService;
 import io.ledgermall.core.service.InventoryService;
+import io.ledgermall.core.service.LogisticsService;
+import io.ledgermall.core.service.MallCoreJson;
+import io.ledgermall.core.service.MediaMagicValidator;
+import io.ledgermall.core.service.MediaService;
+import io.ledgermall.core.service.MediaStreamReader;
 import io.ledgermall.core.service.OrderService;
 import io.ledgermall.core.service.ProductService;
 import io.ledgermall.core.service.ShipmentService;
@@ -69,6 +79,7 @@ public final class MallB2b2cExtension implements AdminExtension {
     private final AtomicReference<WechatTransferClient> wechatTransferClientRef = new AtomicReference<>();
     private final AtomicReference<Pool> poolRef = new AtomicReference<>();
     private final AtomicReference<BizIdGenerator> idGeneratorRef = new AtomicReference<>();
+    private final AtomicReference<MediaService> mediaServiceRef = new AtomicReference<>();
 
     @Override
     public ModuleDescriptor descriptor() {
@@ -127,6 +138,9 @@ public final class MallB2b2cExtension implements AdminExtension {
         OrderService orderService = context.requireService(OrderService.class);
         ShipmentService shipmentService = context.requireService(ShipmentService.class);
         AfterSaleService afterSaleService = context.requireService(AfterSaleService.class);
+        LogisticsService logisticsService = context.requireService(LogisticsService.class);
+        MediaService mediaService = context.requireService(MediaService.class);
+        mediaServiceRef.set(mediaService);
 
         String merchantJwtSecret = resolveSetting(context, MERCHANT_JWT_SECRET_KEY);
         String baseJwtSecret = resolveSetting(context, BASE_JWT_SECRET_KEY);
@@ -214,7 +228,8 @@ public final class MallB2b2cExtension implements AdminExtension {
                 onboardingService, portalAuthService, settlementService, withdrawalService,
                 payoutAccountService, categoryCommissionService, settlementBatchService, debtService,
                 governancePolicy, productService, inventoryService, shippingTemplateService,
-                couponService, orderService, shipmentService, afterSaleService);
+                couponService, orderService, shipmentService, afterSaleService,
+                logisticsService, mediaService);
         LOG.info("MallB2b2cExtension initialized with {} contract handlers", httpHandlers.handlers().size());
     }
 
@@ -224,6 +239,79 @@ public final class MallB2b2cExtension implements AdminExtension {
         rootRouter.post("/api/v1/mall/webhooks/wechat/transfer")
                 .handler(rawBodyHandler)
                 .handler(this::handleWechatTransferWebhook);
+        rootRouter.post("/api/v1/mall/merchant/media/stream-upload")
+                .handler(ctx -> handleMerchantStreamUpload(ctx, context));
+    }
+
+    private void handleMerchantStreamUpload(RoutingContext ctx, ExtensionContext context) {
+        ctx.request().pause();
+        MediaService mediaService = mediaServiceRef.get();
+        if (mediaService == null) {
+            replyJson(ctx, 503, new JsonObject().put("code", "SERVICE_UNAVAILABLE").put("message", "MediaService unavailable"));
+            return;
+        }
+        RealmAuthenticator authenticator = context.getAuthenticator(MerchantRealmAuthenticator.SCHEME).orElse(null);
+        if (authenticator == null) {
+            replyJson(ctx, 500, new JsonObject().put("code", "INTERNAL_ERROR").put("message", "Merchant authenticator unavailable"));
+            return;
+        }
+        List<String> headers = ctx.request().headers().getAll("Authorization");
+        if (headers.size() != 1 || !headers.getFirst().matches("(?i:Bearer) [A-Za-z0-9_.-]+")) {
+            replyJson(ctx, 401, new JsonObject().put("code", "UNAUTHORIZED").put("message", "Unauthorized"));
+            return;
+        }
+        authenticator.authenticate(ctx, headers.getFirst().substring(7)).compose(authPrincipal -> {
+            if (!(authPrincipal instanceof MerchantPrincipal principal)) {
+                return Future.failedFuture(ApiException.unauthorized());
+            }
+            if (principal.roleCode() != MerchantRole.OWNER && principal.roleCode() != MerchantRole.OPERATOR) {
+                return Future.failedFuture(new ApiException(403, "FORBIDDEN", "Merchant role lacks media upload permission"));
+            }
+            MallScope scope = MallScope.merchant(
+                    principal.tenantId(), principal.merchantId(), MallChannel.MERCHANT_PORTAL, principal.operatorId());
+            String fileName = ctx.request().getHeader("X-File-Name");
+            if (fileName == null || fileName.isBlank()) {
+                fileName = ctx.request().getParam("fileName");
+            }
+            String effectiveName = (fileName == null || fileName.isBlank()) ? "upload.bin" : fileName.strip();
+            return MediaStreamReader.readIntoMemory(ctx.request(), MediaMagicValidator.DEFAULT_MAX_SIZE_BYTES)
+                    .compose(data -> mediaService.streamUpload(
+                            scope,
+                            MediaOwnerType.MERCHANT,
+                            principal.merchantId(),
+                            effectiveName,
+                            ctx.request().getHeader("Content-Type"),
+                            data,
+                            ctx.request().getParam("bizFolder")));
+        }).onSuccess(asset -> replyJson(ctx, 201, MallCoreJson.mediaAsset(asset)))
+          .onFailure(err -> {
+              if (err instanceof ApiException apiEx) {
+                  replyJson(ctx, apiEx.status(), new JsonObject().put("code", apiEx.code()).put("message", apiEx.getMessage()));
+                  return;
+              }
+              if (err instanceof MallException mall) {
+                  int status = switch (mall.code()) {
+                      case MEDIA_SIZE_EXCEEDED -> 413;
+                      case MEDIA_TYPE_UNSUPPORTED -> 415;
+                      case INVALID_ARGUMENT -> 400;
+                      case MEDIA_STORAGE_ERROR -> 502;
+                      default -> 409;
+                  };
+                  replyJson(ctx, status, new JsonObject().put("code", "MALL_" + mall.code().name()).put("message", mall.getMessage()));
+                  return;
+              }
+              replyJson(ctx, 500, new JsonObject().put("code", "INTERNAL_ERROR").put("message",
+                      err.getMessage() == null ? "Internal error" : err.getMessage()));
+          });
+    }
+
+    private static void replyJson(RoutingContext ctx, int status, JsonObject body) {
+        if (!ctx.response().ended() && !ctx.response().headWritten()) {
+            ctx.response()
+                    .setStatusCode(status)
+                    .putHeader("Content-Type", "application/json;charset=UTF-8")
+                    .end(body.encode());
+        }
     }
 
     private void handleWechatTransferWebhook(RoutingContext ctx) {

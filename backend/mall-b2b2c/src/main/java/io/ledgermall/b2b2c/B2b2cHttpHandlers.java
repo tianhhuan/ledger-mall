@@ -32,6 +32,7 @@ import io.ledgermall.core.model.CouponTemplateStatus;
 import io.ledgermall.core.model.ItemType;
 import io.ledgermall.core.model.MallChannel;
 import io.ledgermall.core.model.MallScope;
+import io.ledgermall.core.model.MediaOwnerType;
 import io.ledgermall.core.model.OrderStatus;
 import io.ledgermall.core.model.SaleStatus;
 import io.ledgermall.core.model.ShippingChargeType;
@@ -39,6 +40,8 @@ import io.ledgermall.core.model.ShippingTemplateStatus;
 import io.ledgermall.core.service.AfterSaleService;
 import io.ledgermall.core.service.CouponService;
 import io.ledgermall.core.service.InventoryService;
+import io.ledgermall.core.service.LogisticsService;
+import io.ledgermall.core.service.MediaService;
 import io.ledgermall.core.service.OrderService;
 import io.ledgermall.core.service.ProductService;
 import io.ledgermall.core.service.ShipmentService;
@@ -86,6 +89,8 @@ final class B2b2cHttpHandlers {
     private final OrderService orderService;
     private final ShipmentService shipmentService;
     private final AfterSaleService afterSaleService;
+    private final LogisticsService logisticsService;
+    private final MediaService mediaService;
 
     B2b2cHttpHandlers(MerchantOnboardingService onboardingService,
                       MerchantPortalAuthService portalAuthService,
@@ -102,7 +107,9 @@ final class B2b2cHttpHandlers {
                       CouponService couponService,
                       OrderService orderService,
                       ShipmentService shipmentService,
-                      AfterSaleService afterSaleService) {
+                      AfterSaleService afterSaleService,
+                      LogisticsService logisticsService,
+                      MediaService mediaService) {
         this.onboardingService = Objects.requireNonNull(onboardingService, "onboardingService");
         this.portalAuthService = Objects.requireNonNull(portalAuthService, "portalAuthService");
         this.settlementService = Objects.requireNonNull(settlementService, "settlementService");
@@ -119,6 +126,8 @@ final class B2b2cHttpHandlers {
         this.orderService = Objects.requireNonNull(orderService, "orderService");
         this.shipmentService = Objects.requireNonNull(shipmentService, "shipmentService");
         this.afterSaleService = Objects.requireNonNull(afterSaleService, "afterSaleService");
+        this.logisticsService = Objects.requireNonNull(logisticsService, "logisticsService");
+        this.mediaService = Objects.requireNonNull(mediaService, "mediaService");
     }
 
     Map<String, Function<RoutingContext, Future<?>>> handlers() {
@@ -157,6 +166,9 @@ final class B2b2cHttpHandlers {
                 Map.entry("mallMerchantGetOrder", this::merchantGetOrder),
                 Map.entry("mallMerchantListOrderShipments", this::merchantListOrderShipments),
                 Map.entry("mallMerchantCreateShipment", this::merchantCreateShipment),
+                Map.entry("mallMerchantGetShipmentTracks", this::merchantGetShipmentTracks),
+                Map.entry("mallMerchantPresignMedia", this::merchantPresignMedia),
+                Map.entry("mallMerchantConfirmMedia", this::merchantConfirmMedia),
                 Map.entry("mallMerchantListAfterSales", this::merchantListAfterSales),
                 Map.entry("mallMerchantGetAfterSale", this::merchantGetAfterSale),
                 Map.entry("mallMerchantReviewAfterSale", this::merchantReviewAfterSale),
@@ -619,6 +631,42 @@ final class B2b2cHttpHandlers {
                                 body.getString("remark"),
                                 items))
                 .map(B2b2cJson::shipmentDetail);
+    }
+
+    private Future<JsonObject> merchantGetShipmentTracks(RoutingContext ctx) {
+        MerchantPrincipal principal = requireMerchantPrincipal(ctx, ALL_ROLES);
+        String orderNo = ctx.pathParam("orderNo");
+        String shipmentNo = ctx.pathParam("shipmentNo");
+        Map<String, Object> params = parameters(ctx);
+        boolean refresh = Boolean.TRUE.equals(params.get("refresh"));
+        return logisticsService.getAdminShipmentTracks(merchantScope(principal), orderNo, shipmentNo, refresh)
+                .map(B2b2cJson::logisticsTracks);
+    }
+
+    private Future<JsonObject> merchantPresignMedia(RoutingContext ctx) {
+        MerchantPrincipal principal = requireMerchantPrincipal(ctx, OPS_ROLES);
+        JsonObject body = body(ctx);
+        return mediaService.presignUpload(
+                        merchantScope(principal),
+                        MediaOwnerType.MERCHANT,
+                        principal.merchantId(),
+                        body.getString("fileName"),
+                        body.getString("contentType"),
+                        body.getLong("sizeBytes"),
+                        body.getString("bizFolder"))
+                .map(B2b2cJson::presignedUpload);
+    }
+
+    private Future<JsonObject> merchantConfirmMedia(RoutingContext ctx) {
+        MerchantPrincipal principal = requireMerchantPrincipal(ctx, OPS_ROLES);
+        JsonObject body = body(ctx);
+        return mediaService.confirmPresignedUpload(
+                        merchantScope(principal),
+                        MediaOwnerType.MERCHANT,
+                        principal.merchantId(),
+                        body.getString("objectKey"),
+                        body.getString("fileName"))
+                .map(B2b2cJson::mediaAsset);
     }
 
     private Future<JsonObject> merchantListAfterSales(RoutingContext ctx) {
@@ -1117,8 +1165,12 @@ final class B2b2cHttpHandlers {
         }
         if (failure instanceof MallException mall) {
             ApiException mapped = switch (mall.code()) {
-                case INVALID_ARGUMENT, UNBALANCED_SETTLEMENT, PROMO_ALLOCATION_MISMATCH ->
+                case INVALID_ARGUMENT, REGION_INVALID, UNBALANCED_SETTLEMENT, PROMO_ALLOCATION_MISMATCH ->
                         ApiException.invalid(mall.field(), mall.getMessage());
+                case MEDIA_SIZE_EXCEEDED ->
+                        new ApiException(413, "MALL_" + mall.code().name(), mall.getMessage());
+                case MEDIA_TYPE_UNSUPPORTED ->
+                        new ApiException(415, "MALL_" + mall.code().name(), mall.getMessage());
                 case INVALID_CREDENTIALS, PAYMENT_SIGNATURE_INVALID ->
                         new ApiException(401, "MALL_" + mall.code().name(), mall.getMessage());
                 case MEMBER_FROZEN, MERCHANT_SCOPE_DENIED, PRODUCT_PUBLISH_REJECTED ->
@@ -1127,9 +1179,10 @@ final class B2b2cHttpHandlers {
                         SKU_NOT_FOUND, RESERVATION_NOT_FOUND, CART_ITEM_NOT_FOUND,
                         COUPON_TEMPLATE_NOT_FOUND, COUPON_NOT_FOUND, PAY_ORDER_NOT_FOUND,
                         ORDER_NOT_FOUND, PAYMENT_CHANNEL_NOT_FOUND,
-                        SHIPPING_TEMPLATE_NOT_FOUND, SHIPMENT_NOT_FOUND, AFTER_SALE_NOT_FOUND ->
+                        SHIPPING_TEMPLATE_NOT_FOUND, SHIPMENT_NOT_FOUND, AFTER_SALE_NOT_FOUND,
+                        ADDRESS_NOT_FOUND, MEDIA_NOT_FOUND ->
                         new ApiException(404, "MALL_" + mall.code().name(), mall.getMessage());
-                case PAYMENT_REFUND_FAILED ->
+                case PAYMENT_REFUND_FAILED, MEDIA_STORAGE_ERROR, LOGISTICS_QUERY_FAILED ->
                         new ApiException(502, "MALL_" + mall.code().name(), mall.getMessage());
                 default -> new ApiException(409, "MALL_" + mall.code().name(), mall.getMessage());
             };

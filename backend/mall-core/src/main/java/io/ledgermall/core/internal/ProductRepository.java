@@ -11,6 +11,8 @@ import io.ledgermall.core.model.Sku;
 import io.ledgermall.core.model.SkuStatus;
 import io.ledgermall.core.model.SkuWithStock;
 import io.ledgermall.core.model.Spu;
+import io.ledgermall.core.model.SpuSortOrder;
+import io.ledgermall.core.model.StoreShop;
 import io.ledgermall.core.service.SqlMerchantGuard.SqlFilterClause;
 import io.vertx.core.Future;
 import io.vertx.sqlclient.Row;
@@ -29,6 +31,13 @@ final class ProductRepository {
             item_type, sale_status, audit_status, audit_remark, audited_by, audited_at,
             min_price_cents, max_price_cents, shipping_template_id, attributes_json,
             version, created_at, updated_at
+            """;
+
+    private static final String SPU_COLUMNS_ALIASED = """
+            s.id, s.tenant_id, s.merchant_id, s.spu_code, s.category_id, s.title, s.subtitle, s.main_image_url,
+            s.item_type, s.sale_status, s.audit_status, s.audit_remark, s.audited_by, s.audited_at,
+            s.min_price_cents, s.max_price_cents, s.shipping_template_id, s.attributes_json,
+            s.version, s.created_at, s.updated_at
             """;
 
     private static final String SKU_WITH_STOCK_COLUMNS = """
@@ -239,18 +248,116 @@ final class ProductRepository {
     }
 
     Future<PageResult<Spu>> listStorefront(SqlClient client, String tenantId, ListStoreSpusQuery spec) {
-        var where = new StringBuilder(" WHERE tenant_id = ? AND sale_status = 'ON_SALE' AND audit_status = 'APPROVED'");
+        if (spec.categoryId() == null) {
+            return executeStorefrontSearch(client, tenantId, null, spec);
+        }
+        return first(client, """
+                SELECT path, status
+                FROM mall_category
+                WHERE tenant_id = ? AND id = ?
+                """, tenantId, spec.categoryId()).compose(catRow -> {
+            if (catRow == null || !"ACTIVE".equals(catRow.getString("status"))) {
+                return Future.succeededFuture(new PageResult<>(List.of(), 0L, spec.page(), spec.pageSize()));
+            }
+            String categoryPath = catRow.getString("path");
+            if (categoryPath == null || categoryPath.isBlank()) {
+                return Future.succeededFuture(new PageResult<>(List.of(), 0L, spec.page(), spec.pageSize()));
+            }
+            return executeStorefrontSearch(client, tenantId, categoryPath, spec);
+        });
+    }
+
+    private Future<PageResult<Spu>> executeStorefrontSearch(SqlClient client, String tenantId,
+                                                            String categoryPath, ListStoreSpusQuery spec) {
+        var from = new StringBuilder(" FROM mall_spu s");
+        var where = new StringBuilder(
+                " WHERE s.tenant_id = ? AND s.sale_status = 'ON_SALE' AND s.audit_status = 'APPROVED'");
         var args = new ArrayList<Object>();
+        if (categoryPath != null) {
+            from.append(" JOIN mall_category c ON c.id = s.category_id AND c.tenant_id = s.tenant_id");
+        }
+        if (spec.sortOrder() == SpuSortOrder.SALES_DESC) {
+            from.append("""
+                     LEFT JOIN (
+                        SELECT k.spu_id, COALESCE(SUM(inv.sold_qty), 0) AS total_sold
+                        FROM mall_sku k
+                        LEFT JOIN mall_inventory inv ON inv.sku_id = k.id AND inv.tenant_id = k.tenant_id
+                        WHERE k.tenant_id = ? AND k.status = 'ACTIVE'
+                        GROUP BY k.spu_id
+                    ) sales ON sales.spu_id = s.id
+                    """);
+            args.add(tenantId);
+        }
         args.add(tenantId);
-        if (spec.categoryId() != null) {
-            where.append(" AND category_id = ?");
-            args.add(spec.categoryId());
+
+        if (categoryPath != null) {
+            where.append(" AND c.status = 'ACTIVE' AND c.path LIKE ?");
+            args.add(escapeLike(categoryPath) + "%");
+        }
+        if (spec.merchantId() != null) {
+            where.append(" AND s.merchant_id = ?");
+            args.add(spec.merchantId());
         }
         if (spec.keyword() != null && !spec.keyword().isBlank()) {
-            where.append(" AND title LIKE ?");
-            args.add("%" + escapeLike(spec.keyword().strip()) + "%");
+            String pattern = "%" + escapeLike(spec.keyword().strip()) + "%";
+            where.append(" AND (s.title LIKE ? OR s.subtitle LIKE ?)");
+            args.add(pattern);
+            args.add(pattern);
         }
-        return queryPagedSpus(client, where.toString(), args, spec.page(), spec.pageSize());
+
+        String orderBy = switch (spec.sortOrder()) {
+            case PRICE_ASC -> " ORDER BY s.min_price_cents ASC, s.id DESC";
+            case PRICE_DESC -> " ORDER BY s.min_price_cents DESC, s.id DESC";
+            case SALES_DESC -> " ORDER BY COALESCE(sales.total_sold, 0) DESC, s.id DESC";
+            case NEWEST -> " ORDER BY s.id DESC";
+        };
+
+        String countSql = "SELECT COUNT(*) AS total" + from + where;
+        var pageArgs = new ArrayList<Object>(args);
+        pageArgs.add(spec.pageSize());
+        pageArgs.add((spec.page() - 1L) * spec.pageSize());
+        String dataSql = "SELECT " + SPU_COLUMNS_ALIASED + from + where + orderBy + " LIMIT ? OFFSET ?";
+        return first(client, countSql, args.toArray()).compose(countRow -> {
+            long total = countRow == null ? 0L : countRow.getLong("total");
+            if (total == 0L) {
+                return Future.succeededFuture(new PageResult<>(List.of(), 0L, spec.page(), spec.pageSize()));
+            }
+            return query(client, dataSql, pageArgs.toArray())
+                    .map(rs -> new PageResult<>(rows(rs, ProductRepository::mapSpu), total, spec.page(), spec.pageSize()));
+        });
+    }
+
+    Future<StoreShop> findStoreShop(SqlClient client, String tenantId, long merchantId) {
+        return first(client, """
+                SELECT m.id, m.merchant_code, m.merchant_name, m.merchant_type, m.status,
+                       m.logo_url, m.banner_url, m.shop_description,
+                       (SELECT COUNT(*) FROM mall_spu sp
+                        WHERE sp.tenant_id = m.tenant_id AND sp.merchant_id = m.id
+                          AND sp.sale_status = 'ON_SALE' AND sp.audit_status = 'APPROVED') AS on_sale_spu_count,
+                       (SELECT COALESCE(SUM(inv.sold_qty), 0)
+                        FROM mall_sku sk
+                        JOIN mall_spu sp ON sp.id = sk.spu_id AND sp.tenant_id = sk.tenant_id
+                        LEFT JOIN mall_inventory inv ON inv.sku_id = sk.id AND inv.tenant_id = sk.tenant_id
+                        WHERE sk.tenant_id = m.tenant_id AND sk.merchant_id = m.id
+                          AND sp.sale_status = 'ON_SALE' AND sp.audit_status = 'APPROVED') AS total_sold_qty
+                FROM mall_merchant m
+                WHERE m.tenant_id = ? AND m.id = ?
+                """, tenantId, merchantId).map(row -> {
+            if (row == null) {
+                return null;
+            }
+            return new StoreShop(
+                    row.getLong("id"),
+                    row.getString("merchant_code"),
+                    row.getString("merchant_name"),
+                    row.getString("merchant_type"),
+                    row.getString("status"),
+                    row.getString("logo_url"),
+                    row.getString("banner_url"),
+                    row.getString("shop_description"),
+                    row.getLong("on_sale_spu_count"),
+                    row.getLong("total_sold_qty"));
+        });
     }
 
     private Future<PageResult<Spu>> queryPagedSpus(SqlClient client, String where, List<Object> args,
@@ -267,7 +374,7 @@ final class ProductRepository {
         });
     }
 
-    private static Spu mapSpu(Row row) {
+    static Spu mapSpu(Row row) {
         return new Spu(
                 row.getLong("id"),
                 row.getString("tenant_id"),

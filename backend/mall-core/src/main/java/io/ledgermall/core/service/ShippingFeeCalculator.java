@@ -28,12 +28,32 @@ public final class ShippingFeeCalculator {
     public static long calculate(List<ShippingLine> lines,
                                  Map<Long, ShippingTemplateDetail> templatesById,
                                  String receiverRegionCode) {
+        List<String> candidates = (receiverRegionCode == null || receiverRegionCode.isBlank())
+                ? List.of()
+                : List.of(receiverRegionCode.strip());
+        return calculateWithCandidates(lines, templatesById, candidates);
+    }
+
+    public static long calculateWithCandidates(List<ShippingLine> lines,
+                                               Map<Long, ShippingTemplateDetail> templatesById,
+                                               List<String> candidateRegionCodes) {
         if (lines == null || lines.isEmpty()) {
             return 0L;
         }
-        String targetRegion = (receiverRegionCode == null || receiverRegionCode.isBlank())
-                ? DEFAULT_REGION
-                : receiverRegionCode.strip();
+        List<String> targets = new ArrayList<>();
+        if (candidateRegionCodes != null) {
+            for (String code : candidateRegionCodes) {
+                if (code != null && !code.isBlank()) {
+                    String trimmed = code.strip();
+                    if (!targets.contains(trimmed)) {
+                        targets.add(trimmed);
+                    }
+                }
+            }
+        }
+        if (targets.isEmpty()) {
+            targets.add(DEFAULT_REGION);
+        }
 
         var grouped = new LinkedHashMap<Long, List<ShippingLine>>();
         for (ShippingLine line : lines) {
@@ -54,7 +74,7 @@ public final class ShippingFeeCalculator {
                 throw new MallException(MallErrorCode.SHIPPING_TEMPLATE_NOT_FOUND, "shippingTemplateId",
                         "Shipping template not found: " + templateId);
             }
-            long fee = calculateForTemplateGroup(detail, entry.getValue(), targetRegion);
+            long fee = calculateForTemplateGroup(detail, entry.getValue(), targets);
             totalShippingCents = Math.addExact(totalShippingCents, fee);
         }
         return totalShippingCents;
@@ -62,7 +82,7 @@ public final class ShippingFeeCalculator {
 
     private static long calculateForTemplateGroup(ShippingTemplateDetail detail,
                                                   List<ShippingLine> groupLines,
-                                                  String targetRegion) {
+                                                  List<String> targetRegions) {
         ShippingTemplate template = detail.template();
         if (template.chargeType() == ShippingChargeType.FREE) {
             return 0L;
@@ -80,7 +100,7 @@ public final class ShippingFeeCalculator {
             return 0L;
         }
 
-        ShippingTemplateRule rule = matchRule(detail.rules(), targetRegion);
+        ShippingTemplateRule rule = matchRule(detail.rules(), targetRegions);
         return switch (template.chargeType()) {
             case FREE -> 0L;
             case FLAT -> rule.firstFeeCents();
@@ -89,14 +109,19 @@ public final class ShippingFeeCalculator {
         };
     }
 
-    private static ShippingTemplateRule matchRule(List<ShippingTemplateRule> rules, String targetRegion) {
+    private static ShippingTemplateRule matchRule(List<ShippingTemplateRule> rules, List<String> targetRegions) {
+        for (String targetRegion : targetRegions) {
+            for (ShippingTemplateRule rule : rules) {
+                if (targetRegion.equals(rule.regionCode())) {
+                    return rule;
+                }
+            }
+        }
         ShippingTemplateRule defaultRule = null;
         for (ShippingTemplateRule rule : rules) {
-            if (targetRegion.equals(rule.regionCode())) {
-                return rule;
-            }
             if (DEFAULT_REGION.equals(rule.regionCode())) {
                 defaultRule = rule;
+                break;
             }
         }
         if (defaultRule == null) {

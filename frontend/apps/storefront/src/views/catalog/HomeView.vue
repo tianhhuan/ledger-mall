@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, shallowRef, watch } from 'vue'
-import { RouterLink } from 'vue-router'
-import { Package, Search, Sparkles, Store, X } from '@lucide/vue'
+import { RouterLink, useRouter } from 'vue-router'
+import { ArrowUpDown, Package, Search, Sparkles, Store, X } from '@lucide/vue'
 import {
   Badge,
   Button,
@@ -12,14 +12,16 @@ import {
   Input,
   MoneyText,
   Pagination,
+  Select,
   Skeleton,
   cn,
 } from '@ledgermall/ui'
-import type { CategoryTreeNode, SpuView } from '@/api/storefrontClient'
+import type { CategoryTreeNode, SpuSortOrder, SpuView } from '@/api/storefrontClient'
 import { getStorefrontApi, useMemberAuthStore } from '@/stores/auth'
 
 const api = getStorefrontApi()
 const auth = useMemberAuthStore()
+const router = useRouter()
 
 const categoriesLoading = ref(true)
 const categories = shallowRef<CategoryTreeNode[]>([])
@@ -29,7 +31,15 @@ const selectedL3Id = ref<string>('')
 
 const keywordInput = ref('')
 const activeKeyword = ref('')
+const sortOrder = ref<SpuSortOrder>('NEWEST')
 const page = ref(1)
+
+const sortOptions = [
+  { label: '最新发布', value: 'NEWEST' },
+  { label: '价格从低到高', value: 'PRICE_ASC' },
+  { label: '价格从高到低', value: 'PRICE_DESC' },
+  { label: '销量优先', value: 'SALES_DESC' },
+]
 const pageSize = 12
 const total = ref(0)
 const spus = shallowRef<SpuView[]>([])
@@ -79,6 +89,7 @@ function resetFilters() {
   selectedL3Id.value = ''
   keywordInput.value = ''
   activeKeyword.value = ''
+  sortOrder.value = 'NEWEST'
   page.value = 1
   void fetchSpus()
 }
@@ -103,6 +114,7 @@ async function fetchSpus() {
       pageSize,
       categoryId: activeCategoryId.value,
       keyword: activeKeyword.value || undefined,
+      sort: sortOrder.value,
     })
     spus.value = res.items
     total.value = res.total
@@ -114,6 +126,11 @@ async function fetchSpus() {
 }
 
 watch(activeCategoryId, () => {
+  void fetchSpus()
+})
+
+watch(sortOrder, () => {
+  page.value = 1
   void fetchSpus()
 })
 
@@ -145,29 +162,41 @@ onMounted(() => {
           </p>
         </div>
 
-        <form class="flex w-full max-w-md items-center gap-2" @submit.prevent="applySearch">
-          <div class="relative flex-1">
-            <Search class="pointer-events-none absolute top-3 left-3 size-4 text-muted-foreground" />
-            <Input
-              v-model="keywordInput"
-              type="search"
-              placeholder="搜索商品名称或关键字..."
-              class="pl-9"
-              data-testid="catalog-search-input"
+        <div class="flex w-full flex-wrap items-center gap-2 lg:w-auto">
+          <form class="flex w-full max-w-md items-center gap-2 sm:w-80" @submit.prevent="applySearch">
+            <div class="relative flex-1">
+              <Search class="pointer-events-none absolute top-3 left-3 size-4 text-muted-foreground" />
+              <Input
+                v-model="keywordInput"
+                type="search"
+                placeholder="搜索商品名称或关键字..."
+                class="pl-9"
+                data-testid="catalog-search-input"
+              />
+            </div>
+            <Button type="submit" data-testid="catalog-search-btn">搜索</Button>
+            <Button
+              v-if="activeCategoryId || activeKeyword || sortOrder !== 'NEWEST'"
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="重置筛选"
+              @click="resetFilters"
+            >
+              <X class="size-4" />
+            </Button>
+          </form>
+
+          <div class="flex items-center gap-1.5">
+            <ArrowUpDown class="size-4 text-muted-foreground" />
+            <Select
+              v-model="sortOrder"
+              :options="sortOptions"
+              class="w-36"
+              data-testid="catalog-sort-select"
             />
           </div>
-          <Button type="submit" data-testid="catalog-search-btn">搜索</Button>
-          <Button
-            v-if="activeCategoryId || activeKeyword"
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label="重置筛选"
-            @click="resetFilters"
-          >
-            <X class="size-4" />
-          </Button>
-        </form>
+        </div>
       </div>
 
       <!-- 3-Level Category Filter Bar -->
@@ -316,13 +345,15 @@ onMounted(() => {
               </div>
 
               <div class="absolute top-2.5 left-2.5 flex items-center gap-1.5">
-                <Badge
-                  :variant="auth.deploymentPath === 'b2b2c' ? 'info' : 'default'"
-                  class="backdrop-blur-md"
+                <button
+                  type="button"
+                  :data-testid="`card-shop-link-${spu.id}`"
+                  class="inline-flex items-center gap-1 rounded-full bg-card/90 px-2.5 py-0.5 text-[11px] font-medium text-foreground shadow-sm backdrop-blur-md transition-colors hover:bg-primary hover:text-primary-foreground"
+                  @click.prevent="router.push(`/shops/${spu.merchantId}`)"
                 >
                   <Store class="size-3" />
                   <span>{{ auth.deploymentPath === 'b2b2c' ? `商户 #${spu.merchantId}` : '平台自营' }}</span>
-                </Badge>
+                </button>
               </div>
             </div>
 

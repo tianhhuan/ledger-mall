@@ -248,12 +248,27 @@
             "$ref" : "#/components/schemas/Id"
           }
         }, {
+          "name" : "merchantId",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "$ref" : "#/components/schemas/Id"
+          }
+        }, {
           "name" : "keyword",
           "in" : "query",
           "required" : false,
           "schema" : {
             "type" : "string",
             "maxLength" : 100
+          }
+        }, {
+          "name" : "sort",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "NEWEST", "PRICE_ASC", "PRICE_DESC", "SALES_DESC" ]
           }
         } ],
         "responses" : {
@@ -262,6 +277,556 @@
               "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/MallSpuPage"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/shops/{merchantId}" : {
+      "get" : {
+        "operationId" : "mallGetStoreShop",
+        "x-extension" : true,
+        "security" : [ ],
+        "parameters" : [ {
+          "name" : "merchantId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/Id"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallStoreShopView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/shops/{merchantId}/spus" : {
+      "get" : {
+        "operationId" : "mallListStoreShopSpus",
+        "x-extension" : true,
+        "security" : [ ],
+        "parameters" : [ {
+          "name" : "merchantId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/Id"
+          }
+        }, {
+          "$ref" : "#/components/parameters/Page"
+        }, {
+          "$ref" : "#/components/parameters/PageSize"
+        }, {
+          "name" : "categoryId",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "$ref" : "#/components/schemas/Id"
+          }
+        }, {
+          "name" : "keyword",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 100
+          }
+        }, {
+          "name" : "sort",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "NEWEST", "PRICE_ASC", "PRICE_DESC", "SALES_DESC" ]
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallSpuPage"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/regions/tree" : {
+      "get" : {
+        "operationId" : "mallGetRegionTree",
+        "x-extension" : true,
+        "security" : [ ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallRegionTreeResponse"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/express-carriers" : {
+      "get" : {
+        "operationId" : "mallListExpressCarriers",
+        "x-extension" : true,
+        "security" : [ ],
+        "parameters" : [ {
+          "name" : "keyword",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 64
+          }
+        }, {
+          "name" : "showOnly",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean",
+            "default" : true
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallExpressCarrierListResponse"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/addresses" : {
+      "get" : {
+        "operationId" : "mallListMyAddresses",
+        "x-extension" : true,
+        "security" : [ {
+          "mallBearerAuth" : [ ]
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallMemberAddressListResponse"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      },
+      "post" : {
+        "operationId" : "mallCreateMyAddress",
+        "x-extension" : true,
+        "security" : [ {
+          "mallBearerAuth" : [ ]
+        } ],
+        "requestBody" : {
+          "required" : true,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MallSaveMemberAddressRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallMemberAddressView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/addresses/{id}" : {
+      "put" : {
+        "operationId" : "mallUpdateMyAddress",
+        "x-extension" : true,
+        "security" : [ {
+          "mallBearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/Id"
+          }
+        } ],
+        "requestBody" : {
+          "required" : true,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MallSaveMemberAddressRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallMemberAddressView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      },
+      "delete" : {
+        "operationId" : "mallDeleteMyAddress",
+        "x-extension" : true,
+        "security" : [ {
+          "mallBearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/Id"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallMemberAddressListResponse"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/addresses/{id}/default" : {
+      "post" : {
+        "operationId" : "mallSetDefaultMyAddress",
+        "x-extension" : true,
+        "security" : [ {
+          "mallBearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/Id"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallMemberAddressView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/favorites" : {
+      "get" : {
+        "operationId" : "mallListMyFavorites",
+        "x-extension" : true,
+        "security" : [ {
+          "mallBearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "$ref" : "#/components/parameters/Page"
+        }, {
+          "$ref" : "#/components/parameters/PageSize"
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallSpuPage"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/favorites/{spuId}" : {
+      "get" : {
+        "operationId" : "mallGetFavoriteStatus",
+        "x-extension" : true,
+        "security" : [ {
+          "mallBearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "spuId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/Id"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallFavoriteStatusView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      },
+      "put" : {
+        "operationId" : "mallAddFavorite",
+        "x-extension" : true,
+        "security" : [ {
+          "mallBearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "spuId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/Id"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallFavoriteStatusView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      },
+      "delete" : {
+        "operationId" : "mallRemoveFavorite",
+        "x-extension" : true,
+        "security" : [ {
+          "mallBearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "spuId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/Id"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallFavoriteStatusView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/media/presign" : {
+      "post" : {
+        "operationId" : "mallPresignMedia",
+        "x-extension" : true,
+        "security" : [ {
+          "mallBearerAuth" : [ ]
+        } ],
+        "requestBody" : {
+          "required" : true,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MallMediaPresignRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallMediaPresignResponse"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/media/confirm" : {
+      "post" : {
+        "operationId" : "mallConfirmMedia",
+        "x-extension" : true,
+        "security" : [ {
+          "mallBearerAuth" : [ ]
+        } ],
+        "requestBody" : {
+          "required" : true,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MallMediaConfirmRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallMediaAssetView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/admin/media/presign" : {
+      "post" : {
+        "operationId" : "mallAdminPresignMedia",
+        "x-extension" : true,
+        "x-permission" : "mall:media:write",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "requestBody" : {
+          "required" : true,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MallMediaPresignRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallMediaPresignResponse"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/admin/media/confirm" : {
+      "post" : {
+        "operationId" : "mallAdminConfirmMedia",
+        "x-extension" : true,
+        "x-permission" : "mall:media:write",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "requestBody" : {
+          "required" : true,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MallMediaConfirmRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallMediaAssetView"
                 }
               }
             }
@@ -1736,6 +2301,103 @@
               "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/MallShipmentDetailList"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/orders/{orderNo}/shipments/{shipmentNo}/tracks" : {
+      "get" : {
+        "operationId" : "mallGetMyShipmentTracks",
+        "x-extension" : true,
+        "security" : [ {
+          "mallBearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "orderNo",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 64
+          }
+        }, {
+          "name" : "shipmentNo",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 64
+          }
+        }, {
+          "name" : "refresh",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean",
+            "default" : false
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallLogisticsTrackResponse"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/admin/orders/{orderNo}/shipments/{shipmentNo}/tracks" : {
+      "get" : {
+        "operationId" : "mallAdminGetShipmentTracks",
+        "x-extension" : true,
+        "x-permission" : "mall:shipment:read",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "orderNo",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 64
+          }
+        }, {
+          "name" : "shipmentNo",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 64
+          }
+        }, {
+          "name" : "refresh",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean",
+            "default" : false
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallLogisticsTrackResponse"
                 }
               }
             }
@@ -3938,6 +4600,10 @@
             "type" : [ "string", "null" ],
             "maxLength" : 64
           },
+          "addressId" : {
+            "type" : [ "string", "null" ],
+            "pattern" : "^[1-9][0-9]{0,19}$"
+          },
           "receiverRegionCode" : {
             "type" : [ "string", "null" ],
             "maxLength" : 32
@@ -4091,7 +4757,7 @@
       "MallPlaceOrderRequest" : {
         "type" : "object",
         "additionalProperties" : false,
-        "required" : [ "idempotencyKey", "receiverName", "receiverMobile", "receiverAddress" ],
+        "required" : [ "idempotencyKey" ],
         "properties" : {
           "idempotencyKey" : {
             "type" : "string",
@@ -4128,20 +4794,33 @@
             "type" : [ "string", "null" ],
             "maxLength" : 512
           },
+          "addressId" : {
+            "type" : [ "string", "null" ],
+            "pattern" : "^[1-9][0-9]{0,19}$"
+          },
           "receiverName" : {
-            "type" : "string",
-            "minLength" : 1,
+            "type" : [ "string", "null" ],
             "maxLength" : 64
           },
           "receiverMobile" : {
-            "type" : "string",
-            "minLength" : 1,
+            "type" : [ "string", "null" ],
             "maxLength" : 32
           },
           "receiverAddress" : {
-            "type" : "string",
-            "minLength" : 1,
+            "type" : [ "string", "null" ],
             "maxLength" : 512
+          },
+          "receiverProvince" : {
+            "type" : [ "string", "null" ],
+            "maxLength" : 100
+          },
+          "receiverCity" : {
+            "type" : [ "string", "null" ],
+            "maxLength" : 100
+          },
+          "receiverDistrict" : {
+            "type" : [ "string", "null" ],
+            "maxLength" : 100
           },
           "buyerRemark" : {
             "type" : [ "string", "null" ],
@@ -4355,6 +5034,22 @@
           },
           "receiverAddress" : {
             "type" : "string"
+          },
+          "receiverAddressId" : {
+            "type" : [ "string", "null" ],
+            "pattern" : "^[1-9][0-9]{0,19}$"
+          },
+          "receiverProvince" : {
+            "type" : [ "string", "null" ]
+          },
+          "receiverCity" : {
+            "type" : [ "string", "null" ]
+          },
+          "receiverDistrict" : {
+            "type" : [ "string", "null" ]
+          },
+          "receiverRegionCode" : {
+            "type" : [ "string", "null" ]
           },
           "buyerRemark" : {
             "type" : [ "string", "null" ]
@@ -4987,6 +5682,16 @@
           },
           "shippedAt" : {
             "$ref" : "#/components/schemas/UtcTimestamp"
+          },
+          "deliveredAt" : {
+            "type" : [ "string", "null" ],
+            "format" : "date-time",
+            "pattern" : "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
+          },
+          "lastTrackedAt" : {
+            "type" : [ "string", "null" ],
+            "format" : "date-time",
+            "pattern" : "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
           },
           "createdAt" : {
             "$ref" : "#/components/schemas/UtcTimestamp"
@@ -5954,6 +6659,455 @@
           },
           "pageSize" : {
             "$ref" : "#/components/schemas/PageSize"
+          }
+        }
+      },
+      "MallMediaPresignRequest" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "fileName", "contentType", "sizeBytes" ],
+        "properties" : {
+          "fileName" : {
+            "type" : "string",
+            "minLength" : 1,
+            "maxLength" : 255
+          },
+          "contentType" : {
+            "type" : "string",
+            "minLength" : 1,
+            "maxLength" : 128
+          },
+          "sizeBytes" : {
+            "type" : "integer",
+            "minimum" : 1,
+            "maximum" : 5242880
+          },
+          "bizFolder" : {
+            "type" : [ "string", "null" ],
+            "maxLength" : 64
+          }
+        }
+      },
+      "MallMediaPresignResponse" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "objectKey", "uploadUrl", "method", "publicUrl", "storageProvider", "expiresAt" ],
+        "properties" : {
+          "objectKey" : {
+            "type" : "string"
+          },
+          "uploadUrl" : {
+            "type" : "string"
+          },
+          "method" : {
+            "type" : "string"
+          },
+          "headers" : {
+            "type" : "object",
+            "additionalProperties" : {
+              "type" : "string"
+            }
+          },
+          "publicUrl" : {
+            "type" : "string"
+          },
+          "storageProvider" : {
+            "type" : "string"
+          },
+          "expiresAt" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          }
+        }
+      },
+      "MallMediaConfirmRequest" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "objectKey", "fileName" ],
+        "properties" : {
+          "objectKey" : {
+            "type" : "string",
+            "minLength" : 1,
+            "maxLength" : 512
+          },
+          "fileName" : {
+            "type" : "string",
+            "minLength" : 1,
+            "maxLength" : 255
+          }
+        }
+      },
+      "MallMediaAssetView" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "id", "assetNo", "ownerType", "ownerId", "objectKey", "fileName", "contentType", "sizeBytes", "url", "storageProvider", "status", "createdAt" ],
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "assetNo" : {
+            "type" : "string"
+          },
+          "ownerType" : {
+            "type" : "string"
+          },
+          "ownerId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "objectKey" : {
+            "type" : "string"
+          },
+          "fileName" : {
+            "type" : "string"
+          },
+          "contentType" : {
+            "type" : "string"
+          },
+          "sizeBytes" : {
+            "type" : "integer",
+            "minimum" : 1
+          },
+          "url" : {
+            "type" : "string"
+          },
+          "storageProvider" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "createdAt" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          }
+        }
+      },
+      "MallRegionNodeView" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "id", "parentId", "level", "areaCode", "name", "children" ],
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "parentId" : {
+            "type" : "string"
+          },
+          "level" : {
+            "type" : "integer",
+            "minimum" : 1,
+            "maximum" : 3
+          },
+          "areaCode" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "children" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/MallRegionNodeView"
+            }
+          }
+        }
+      },
+      "MallRegionTreeResponse" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "items", "totalNodes" ],
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/MallRegionNodeView"
+            }
+          },
+          "totalNodes" : {
+            "type" : "integer",
+            "minimum" : 0
+          }
+        }
+      },
+      "MallExpressCarrierView" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "id", "code", "name", "requiresPhoneTail4", "isShow", "enabled" ],
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "code" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "requiresPhoneTail4" : {
+            "type" : "boolean"
+          },
+          "isShow" : {
+            "type" : "boolean"
+          },
+          "enabled" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "MallExpressCarrierListResponse" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "items" ],
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/MallExpressCarrierView"
+            }
+          }
+        }
+      },
+      "MallSaveMemberAddressRequest" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "receiverName", "receiverMobile", "provinceId", "cityId", "districtId", "detailAddress" ],
+        "properties" : {
+          "receiverName" : {
+            "type" : "string",
+            "minLength" : 1,
+            "maxLength" : 64
+          },
+          "receiverMobile" : {
+            "type" : "string",
+            "minLength" : 1,
+            "maxLength" : 32
+          },
+          "provinceId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "cityId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "districtId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "detailAddress" : {
+            "type" : "string",
+            "minLength" : 1,
+            "maxLength" : 255
+          },
+          "postalCode" : {
+            "type" : [ "string", "null" ],
+            "maxLength" : 16
+          },
+          "isDefault" : {
+            "type" : "boolean",
+            "default" : false
+          }
+        }
+      },
+      "MallMemberAddressView" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "id", "memberId", "receiverName", "receiverMobile", "provinceId", "provinceName", "provinceCode", "cityId", "cityName", "cityCode", "districtId", "districtName", "districtCode", "detailAddress", "fullAddress", "isDefault", "version", "createdAt", "updatedAt" ],
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "memberId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "receiverName" : {
+            "type" : "string"
+          },
+          "receiverMobile" : {
+            "type" : "string"
+          },
+          "provinceId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "provinceName" : {
+            "type" : "string"
+          },
+          "provinceCode" : {
+            "type" : "string"
+          },
+          "cityId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "cityName" : {
+            "type" : "string"
+          },
+          "cityCode" : {
+            "type" : "string"
+          },
+          "districtId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "districtName" : {
+            "type" : "string"
+          },
+          "districtCode" : {
+            "type" : "string"
+          },
+          "detailAddress" : {
+            "type" : "string"
+          },
+          "fullAddress" : {
+            "type" : "string"
+          },
+          "postalCode" : {
+            "type" : [ "string", "null" ]
+          },
+          "isDefault" : {
+            "type" : "boolean"
+          },
+          "version" : {
+            "type" : "integer",
+            "minimum" : 1
+          },
+          "createdAt" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          },
+          "updatedAt" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          }
+        }
+      },
+      "MallMemberAddressListResponse" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "items", "maxLimit" ],
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/MallMemberAddressView"
+            }
+          },
+          "maxLimit" : {
+            "type" : "integer",
+            "minimum" : 1
+          }
+        }
+      },
+      "MallLogisticsTrackNodeView" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "occurredAt", "context", "statusCode" ],
+        "properties" : {
+          "occurredAt" : {
+            "type" : "string"
+          },
+          "context" : {
+            "type" : "string"
+          },
+          "location" : {
+            "type" : [ "string", "null" ]
+          },
+          "statusCode" : {
+            "type" : "string"
+          }
+        }
+      },
+      "MallLogisticsTrackResponse" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "shipmentNo", "orderNo", "carrierCode", "carrierName", "trackingNo", "shipmentStatus", "trackingState", "delivered", "cacheHit", "cacheKey", "tracks" ],
+        "properties" : {
+          "shipmentNo" : {
+            "type" : "string"
+          },
+          "orderNo" : {
+            "type" : "string"
+          },
+          "carrierCode" : {
+            "type" : "string"
+          },
+          "carrierName" : {
+            "type" : "string"
+          },
+          "trackingNo" : {
+            "type" : "string"
+          },
+          "phoneTail4" : {
+            "type" : [ "string", "null" ]
+          },
+          "shipmentStatus" : {
+            "$ref" : "#/components/schemas/MallShipmentStatus"
+          },
+          "trackingState" : {
+            "type" : "string"
+          },
+          "delivered" : {
+            "type" : "boolean"
+          },
+          "cacheHit" : {
+            "type" : "boolean"
+          },
+          "cacheKey" : {
+            "type" : "string"
+          },
+          "deliveredAt" : {
+            "type" : [ "string", "null" ],
+            "format" : "date-time",
+            "pattern" : "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
+          },
+          "tracks" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/MallLogisticsTrackNodeView"
+            }
+          }
+        }
+      },
+      "MallStoreShopView" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "merchantId", "merchantCode", "merchantName", "merchantType", "status", "onSaleSpuCount", "totalSoldQty" ],
+        "properties" : {
+          "merchantId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "merchantCode" : {
+            "type" : "string"
+          },
+          "merchantName" : {
+            "type" : "string"
+          },
+          "merchantType" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "logoUrl" : {
+            "type" : [ "string", "null" ]
+          },
+          "bannerUrl" : {
+            "type" : [ "string", "null" ]
+          },
+          "shopDescription" : {
+            "type" : [ "string", "null" ]
+          },
+          "onSaleSpuCount" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "totalSoldQty" : {
+            "type" : "integer",
+            "minimum" : 0
+          }
+        }
+      },
+      "MallFavoriteStatusView" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "spuId", "favorited" ],
+        "properties" : {
+          "spuId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "favorited" : {
+            "type" : "boolean"
           }
         }
       }

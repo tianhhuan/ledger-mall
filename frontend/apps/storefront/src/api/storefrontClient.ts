@@ -51,6 +51,22 @@ export type PayOrderDetailResponse = MallSchemas['MallPayOrderDetailResponse']
 export type PaymentTradeType = Exclude<MallSchemas['MallPlaceOrderRequest']['tradeType'], null | undefined>
 export type ShipmentDetailView = MallSchemas['MallShipmentDetailView']
 
+export type SpuSortOrder = 'NEWEST' | 'PRICE_ASC' | 'PRICE_DESC' | 'SALES_DESC'
+export type StoreShopView = MallSchemas['MallStoreShopView']
+export type RegionNodeView = MallSchemas['MallRegionNodeView']
+export type RegionTreeResponse = MallSchemas['MallRegionTreeResponse']
+export type ExpressCarrierView = MallSchemas['MallExpressCarrierView']
+export type MemberAddressView = MallSchemas['MallMemberAddressView']
+export type MemberAddressListResponse = MallSchemas['MallMemberAddressListResponse']
+export type SaveMemberAddressRequest = MallSchemas['MallSaveMemberAddressRequest']
+export type FavoriteStatusView = MallSchemas['MallFavoriteStatusView']
+export type LogisticsTrackNodeView = MallSchemas['MallLogisticsTrackNodeView']
+export type LogisticsTrackResponse = MallSchemas['MallLogisticsTrackResponse']
+export type MediaPresignRequest = MallSchemas['MallMediaPresignRequest']
+export type MediaPresignResponse = MallSchemas['MallMediaPresignResponse']
+export type MediaConfirmRequest = MallSchemas['MallMediaConfirmRequest']
+export type MediaAssetView = MallSchemas['MallMediaAssetView']
+
 export type AfterSaleType = MallSchemas['MallAfterSaleType']
 export type AfterSaleStatus = MallSchemas['MallAfterSaleStatus']
 export type AfterSaleView = MallSchemas['MallAfterSaleView']
@@ -159,7 +175,9 @@ export function createStorefrontApi(options: CreateStorefrontApiOptions = {}) {
       page?: number
       pageSize?: number
       categoryId?: string
+      merchantId?: string
       keyword?: string
+      sort?: SpuSortOrder
     }): Promise<SpuPage> {
       return unwrapData(
         await client.GET('/api/v1/mall/spus', {
@@ -171,6 +189,103 @@ export function createStorefrontApi(options: CreateStorefrontApiOptions = {}) {
       return unwrapData(
         await client.GET('/api/v1/mall/spus/{id}', {
           params: { path: { id } },
+        }),
+      )
+    },
+    async getShop(merchantId: string): Promise<StoreShopView> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/shops/{merchantId}', {
+          params: { path: { merchantId } },
+        }),
+      )
+    },
+    async listShopSpus(
+      merchantId: string,
+      query?: {
+        page?: number
+        pageSize?: number
+        categoryId?: string
+        keyword?: string
+        sort?: SpuSortOrder
+      },
+    ): Promise<SpuPage> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/shops/{merchantId}/spus', {
+          params: { path: { merchantId }, query },
+        }),
+      )
+    },
+    async getRegionTree(): Promise<RegionTreeResponse> {
+      return unwrapData(await client.GET('/api/v1/mall/regions/tree'))
+    },
+    async listExpressCarriers(query?: {
+      keyword?: string
+      showOnly?: boolean
+    }): Promise<ExpressCarrierView[]> {
+      const res = unwrapData(
+        await client.GET('/api/v1/mall/express-carriers', {
+          params: { query },
+        }),
+      )
+      return res.items
+    },
+
+    // Member Address Book
+    async listAddresses(): Promise<MemberAddressListResponse> {
+      return unwrapData(await client.GET('/api/v1/mall/addresses'))
+    },
+    async createAddress(body: SaveMemberAddressRequest): Promise<MemberAddressView> {
+      return unwrapData(await client.POST('/api/v1/mall/addresses', { body }))
+    },
+    async updateAddress(id: string, body: SaveMemberAddressRequest): Promise<MemberAddressView> {
+      return unwrapData(
+        await client.PUT('/api/v1/mall/addresses/{id}', {
+          params: { path: { id } },
+          body,
+        }),
+      )
+    },
+    async deleteAddress(id: string): Promise<MemberAddressListResponse> {
+      return unwrapData(
+        await client.DELETE('/api/v1/mall/addresses/{id}', {
+          params: { path: { id } },
+        }),
+      )
+    },
+    async setDefaultAddress(id: string): Promise<MemberAddressView> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/addresses/{id}/default', {
+          params: { path: { id } },
+        }),
+      )
+    },
+
+    // Favorites
+    async listFavorites(query?: { page?: number; pageSize?: number }): Promise<SpuPage> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/favorites', {
+          params: { query },
+        }),
+      )
+    },
+    async getFavoriteStatus(spuId: string): Promise<FavoriteStatusView> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/favorites/{spuId}', {
+          params: { path: { spuId } },
+        }),
+      )
+    },
+    async addFavorite(spuId: string): Promise<FavoriteStatusView> {
+      return unwrapData(
+        await client.PUT('/api/v1/mall/favorites/{spuId}', {
+          params: { path: { spuId } },
+        }),
+      )
+    },
+    async removeFavorite(spuId: string): Promise<FavoriteStatusView> {
+      return unwrapData(
+        await client.DELETE('/api/v1/mall/favorites/{spuId}', {
+          params: { path: { spuId } },
         }),
       )
     },
@@ -313,6 +428,59 @@ export function createStorefrontApi(options: CreateStorefrontApiOptions = {}) {
         throw parseApiError(response.status, parsed)
       }
       return parsed as PaymentCallbackResponse
+    },
+
+    async getMyShipmentTracks(
+      orderNo: string,
+      shipmentNo: string,
+      refresh = false,
+    ): Promise<LogisticsTrackResponse> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/orders/{orderNo}/shipments/{shipmentNo}/tracks', {
+          params: { path: { orderNo, shipmentNo }, query: refresh ? { refresh: true } : undefined },
+        }),
+      )
+    },
+    async presignMedia(body: MediaPresignRequest): Promise<MediaPresignResponse> {
+      return unwrapData(await client.POST('/api/v1/mall/media/presign', { body }))
+    },
+    async confirmMedia(body: MediaConfirmRequest): Promise<MediaAssetView> {
+      return unwrapData(await client.POST('/api/v1/mall/media/confirm', { body }))
+    },
+    async streamUploadMedia(
+      file: Blob,
+      fileName: string,
+      contentType: string,
+      bizTag = 'storefront',
+    ): Promise<MediaAssetView> {
+      const token = tokenStore.getAccessToken()
+      const headers: Record<string, string> = {
+        Accept: 'application/json',
+        'Content-Type': contentType || file.type || 'application/octet-stream',
+        'X-File-Name': encodeURIComponent(fileName || 'upload.bin'),
+      }
+      if (token) {
+        headers.Authorization = `Bearer ${token}`
+      }
+      const query = `?bizTag=${encodeURIComponent(bizTag)}`
+      const response = await fetchImpl(buildUrl(`/api/v1/mall/media/stream-upload${query}`), {
+        method: 'POST',
+        headers,
+        body: file,
+      })
+      const rawText = await response.text()
+      let parsed: unknown = null
+      if (rawText) {
+        try {
+          parsed = JSON.parse(rawText)
+        } catch {
+          parsed = { message: rawText }
+        }
+      }
+      if (!response.ok) {
+        throw parseApiError(response.status, parsed)
+      }
+      return parsed as MediaAssetView
     },
 
     // After-sales

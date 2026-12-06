@@ -2,6 +2,7 @@ import {
   createRealmClient,
   createRealmTokenStore,
   hasModule,
+  parseApiError,
   unwrapData,
   type B2b2cComponents,
   type B2b2cPaths,
@@ -71,6 +72,13 @@ export type OrderPage = MerchantSchemas['MallOrderPage']
 export type CreateShipmentRequest = MerchantSchemas['MallCreateShipmentRequest']
 export type ShipmentItemInput = MerchantSchemas['MallShipmentItemInput']
 export type ShipmentDetailView = MerchantSchemas['MallShipmentDetailView']
+export type ExpressCarrierView = MerchantSchemas['MallExpressCarrierView']
+export type LogisticsTrackNodeView = MerchantSchemas['MallLogisticsTrackNodeView']
+export type LogisticsTrackResponse = MerchantSchemas['MallLogisticsTrackResponse']
+export type MediaPresignRequest = MerchantSchemas['MallMediaPresignRequest']
+export type MediaPresignResponse = MerchantSchemas['MallMediaPresignResponse']
+export type MediaConfirmRequest = MerchantSchemas['MallMediaConfirmRequest']
+export type MediaAssetView = MerchantSchemas['MallMediaAssetView']
 
 export type AfterSaleDecision = MerchantSchemas['MallAfterSaleDecision']
 export type AfterSaleStatus = MerchantSchemas['MallAfterSaleStatus']
@@ -418,6 +426,71 @@ export function createMerchantApi(options: CreateMerchantApiOptions = {}) {
           body,
         }),
       )
+    },
+    async listExpressCarriers(query?: {
+      keyword?: string
+      showOnly?: boolean
+    }): Promise<ExpressCarrierView[]> {
+      const res = unwrapData(
+        await client.GET('/api/v1/mall/express-carriers', {
+          params: { query },
+        }),
+      )
+      return res.items
+    },
+    async getShipmentTracks(
+      orderNo: string,
+      shipmentNo: string,
+      refresh = false,
+    ): Promise<LogisticsTrackResponse> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/merchant/orders/{orderNo}/shipments/{shipmentNo}/tracks', {
+          params: { path: { orderNo, shipmentNo }, query: refresh ? { refresh: true } : undefined },
+        }),
+      )
+    },
+    async presignMedia(body: MediaPresignRequest): Promise<MediaPresignResponse> {
+      return unwrapData(await client.POST('/api/v1/mall/merchant/media/presign', { body }))
+    },
+    async confirmMedia(body: MediaConfirmRequest): Promise<MediaAssetView> {
+      return unwrapData(await client.POST('/api/v1/mall/merchant/media/confirm', { body }))
+    },
+    async streamUploadMedia(
+      file: Blob,
+      fileName: string,
+      contentType: string,
+      bizTag = 'merchant',
+    ): Promise<MediaAssetView> {
+      const token = tokenStore.getAccessToken()
+      const headers: Record<string, string> = {
+        Accept: 'application/json',
+        'Content-Type': contentType || file.type || 'application/octet-stream',
+        'X-File-Name': encodeURIComponent(fileName || 'upload.bin'),
+      }
+      if (token) {
+        headers.Authorization = `Bearer ${token}`
+      }
+      const response = await fetchImpl(
+        buildUrl(`/api/v1/mall/merchant/media/stream-upload?bizTag=${encodeURIComponent(bizTag)}`),
+        {
+          method: 'POST',
+          headers,
+          body: file,
+        },
+      )
+      const rawText = await response.text()
+      let parsed: unknown = null
+      if (rawText) {
+        try {
+          parsed = JSON.parse(rawText)
+        } catch {
+          parsed = { message: rawText }
+        }
+      }
+      if (!response.ok) {
+        throw parseApiError(response.status, parsed)
+      }
+      return parsed as MediaAssetView
     },
 
     // After-sales

@@ -2366,6 +2366,231 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mall/shops/{merchantId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 公开查询店铺主页信息（Path A/B 通用） */
+        get: operations["mallGetStoreShop"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/shops/{merchantId}/spus": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 公开分页查询店铺内上架商品 */
+        get: operations["mallListStoreShopSpus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/regions/tree": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 公开查询省市区三级联动树（Redis 缓存） */
+        get: operations["mallGetRegionTree"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/express-carriers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 公开查询标准快递承运商列表 */
+        get: operations["mallListExpressCarriers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/addresses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询买家收货地址簿 */
+        get: operations["mallListMyAddresses"];
+        put?: never;
+        /** 新增买家收货地址（上限 20 条） */
+        post: operations["mallCreateMyAddress"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/addresses/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 修改买家收货地址 */
+        put: operations["mallUpdateMyAddress"];
+        post?: never;
+        /** 软删买家收货地址（删除默认地址自动顺延最近一条为默认） */
+        delete: operations["mallDeleteMyAddress"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/addresses/{id}/default": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 设为默认收货地址 */
+        post: operations["mallSetDefaultMyAddress"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/favorites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 分页查询买家商品收藏夹 */
+        get: operations["mallListMyFavorites"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/favorites/{spuId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询单个商品是否已收藏 */
+        get: operations["mallGetFavoriteStatus"];
+        /** 幂等收藏商品 */
+        put: operations["mallAddFavorite"];
+        post?: never;
+        /** 幂等取消商品收藏 */
+        delete: operations["mallRemoveFavorite"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/media/presign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 买家端申请对象存储预签名直传 URL */
+        post: operations["mallPresignMedia"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/media/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 买家端确认预签名直传完成并校验魔数/落库 */
+        post: operations["mallConfirmMedia"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/media/presign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 平台端申请对象存储预签名直传 URL */
+        post: operations["mallAdminPresignMedia"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/media/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 平台端确认预签名直传完成并校验魔数/落库 */
+        post: operations["mallAdminConfirmMedia"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mall/spus/{id}": {
         parameters: {
             query?: never;
@@ -2904,6 +3129,40 @@ export interface paths {
             cookie?: never;
         };
         get: operations["mallListMyOrderShipments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/orders/{orderNo}/shipments/{shipmentNo}/tracks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 买家查询订单包裹物流轨迹（带 Redis 缓存与签收自动收敛） */
+        get: operations["mallGetMyShipmentTracks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/orders/{orderNo}/shipments/{shipmentNo}/tracks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 平台端查询订单包裹物流轨迹（带 Redis 缓存与签收自动收敛） */
+        get: operations["mallAdminGetShipmentTracks"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3697,6 +3956,57 @@ export interface paths {
         put?: never;
         /** 商户端拆单发货（OWNER/OPERATOR） */
         post: operations["mallMerchantCreateShipment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/merchant/orders/{orderNo}/shipments/{shipmentNo}/tracks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 商户端查询本店包裹物流轨迹（带 Redis 缓存与签收自动收敛） */
+        get: operations["mallMerchantGetShipmentTracks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/merchant/media/presign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 商户端申请对象存储预签名直传 URL（OWNER/OPERATOR） */
+        post: operations["mallMerchantPresignMedia"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/merchant/media/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 商户端确认预签名直传完成并校验魔数/落库（OWNER/OPERATOR） */
+        post: operations["mallMerchantConfirmMedia"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6602,6 +6912,7 @@ export interface components {
             /** @default false */
             fromCart?: boolean;
             couponNo?: string | null;
+            addressId?: string | null;
             receiverRegionCode?: string | null;
         };
         MallOrderPreviewLineView: {
@@ -6654,9 +6965,13 @@ export interface components {
             tradeType?: string | null;
             openId?: string | null;
             returnUrl?: string | null;
-            receiverName: string;
-            receiverMobile: string;
-            receiverAddress: string;
+            addressId?: string | null;
+            receiverName?: string | null;
+            receiverMobile?: string | null;
+            receiverAddress?: string | null;
+            receiverProvince?: string | null;
+            receiverCity?: string | null;
+            receiverDistrict?: string | null;
             buyerRemark?: string | null;
             ttlSeconds?: number;
             receiverRegionCode?: string | null;
@@ -6722,6 +7037,11 @@ export interface components {
             receiverName: string;
             receiverMobile: string;
             receiverAddress: string;
+            receiverAddressId?: string | null;
+            receiverProvince?: string | null;
+            receiverCity?: string | null;
+            receiverDistrict?: string | null;
+            receiverRegionCode?: string | null;
             buyerRemark?: string | null;
             payLedgerTxId?: string | null;
             settlementLedgerTxId?: string | null;
@@ -6910,6 +7230,10 @@ export interface components {
             remark?: string | null;
             shippedBy?: string | null;
             shippedAt: components["schemas"]["UtcTimestamp"];
+            /** Format: date-time */
+            deliveredAt?: string | null;
+            /** Format: date-time */
+            lastTrackedAt?: string | null;
             createdAt: components["schemas"]["UtcTimestamp"];
         };
         MallShipmentItemView: {
@@ -7196,6 +7520,139 @@ export interface components {
             total: number;
             page: components["schemas"]["PageNumber"];
             pageSize: components["schemas"]["PageSize"];
+        };
+        MallMediaPresignRequest: {
+            fileName: string;
+            contentType: string;
+            sizeBytes: number;
+            bizFolder?: string | null;
+        };
+        MallMediaPresignResponse: {
+            objectKey: string;
+            uploadUrl: string;
+            method: string;
+            headers?: {
+                [key: string]: string;
+            };
+            publicUrl: string;
+            storageProvider: string;
+            expiresAt: components["schemas"]["UtcTimestamp"];
+        };
+        MallMediaConfirmRequest: {
+            objectKey: string;
+            fileName: string;
+        };
+        MallMediaAssetView: {
+            id: components["schemas"]["Id"];
+            assetNo: string;
+            ownerType: string;
+            ownerId: components["schemas"]["Id"];
+            objectKey: string;
+            fileName: string;
+            contentType: string;
+            sizeBytes: number;
+            url: string;
+            storageProvider: string;
+            status: string;
+            createdAt: components["schemas"]["UtcTimestamp"];
+        };
+        MallRegionNodeView: {
+            id: components["schemas"]["Id"];
+            parentId: string;
+            level: number;
+            areaCode: string;
+            name: string;
+            children: components["schemas"]["MallRegionNodeView"][];
+        };
+        MallRegionTreeResponse: {
+            items: components["schemas"]["MallRegionNodeView"][];
+            totalNodes: number;
+        };
+        MallExpressCarrierView: {
+            id: components["schemas"]["Id"];
+            code: string;
+            name: string;
+            requiresPhoneTail4: boolean;
+            isShow: boolean;
+            enabled: boolean;
+        };
+        MallExpressCarrierListResponse: {
+            items: components["schemas"]["MallExpressCarrierView"][];
+        };
+        MallSaveMemberAddressRequest: {
+            receiverName: string;
+            receiverMobile: string;
+            provinceId: components["schemas"]["Id"];
+            cityId: components["schemas"]["Id"];
+            districtId: components["schemas"]["Id"];
+            detailAddress: string;
+            postalCode?: string | null;
+            /** @default false */
+            isDefault?: boolean;
+        };
+        MallMemberAddressView: {
+            id: components["schemas"]["Id"];
+            memberId: components["schemas"]["Id"];
+            receiverName: string;
+            receiverMobile: string;
+            provinceId: components["schemas"]["Id"];
+            provinceName: string;
+            provinceCode: string;
+            cityId: components["schemas"]["Id"];
+            cityName: string;
+            cityCode: string;
+            districtId: components["schemas"]["Id"];
+            districtName: string;
+            districtCode: string;
+            detailAddress: string;
+            fullAddress: string;
+            postalCode?: string | null;
+            isDefault: boolean;
+            version: number;
+            createdAt: components["schemas"]["UtcTimestamp"];
+            updatedAt: components["schemas"]["UtcTimestamp"];
+        };
+        MallMemberAddressListResponse: {
+            items: components["schemas"]["MallMemberAddressView"][];
+            maxLimit: number;
+        };
+        MallLogisticsTrackNodeView: {
+            occurredAt: string;
+            context: string;
+            location?: string | null;
+            statusCode: string;
+        };
+        MallLogisticsTrackResponse: {
+            shipmentNo: string;
+            orderNo: string;
+            carrierCode: string;
+            carrierName: string;
+            trackingNo: string;
+            phoneTail4?: string | null;
+            shipmentStatus: components["schemas"]["MallShipmentStatus"];
+            trackingState: string;
+            delivered: boolean;
+            cacheHit: boolean;
+            cacheKey: string;
+            /** Format: date-time */
+            deliveredAt?: string | null;
+            tracks: components["schemas"]["MallLogisticsTrackNodeView"][];
+        };
+        MallStoreShopView: {
+            merchantId: components["schemas"]["Id"];
+            merchantCode: string;
+            merchantName: string;
+            merchantType: string;
+            status: string;
+            logoUrl?: string | null;
+            bannerUrl?: string | null;
+            shopDescription?: string | null;
+            onSaleSpuCount: number;
+            totalSoldQty: number;
+        };
+        MallFavoriteStatusView: {
+            spuId: components["schemas"]["Id"];
+            favorited: boolean;
         };
         MallMerchantSpuSaleStatusRequest: {
             /** @enum {string} */
@@ -12919,7 +13376,9 @@ export interface operations {
                 /** @description 每页条目数，默认 20。 */
                 pageSize?: components["parameters"]["PageSize"];
                 categoryId?: components["schemas"]["Id"];
+                merchantId?: components["schemas"]["Id"];
                 keyword?: string;
+                sort?: "NEWEST" | "PRICE_ASC" | "PRICE_DESC" | "SALES_DESC";
             };
             header?: never;
             path?: never;
@@ -12933,6 +13392,402 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MallSpuPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallGetStoreShop: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                merchantId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallStoreShopView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallListStoreShopSpus: {
+        parameters: {
+            query?: {
+                /** @description 页码，从 1 开始。 */
+                page?: components["parameters"]["Page"];
+                /** @description 每页条目数，默认 20。 */
+                pageSize?: components["parameters"]["PageSize"];
+                categoryId?: components["schemas"]["Id"];
+                keyword?: string;
+                sort?: "NEWEST" | "PRICE_ASC" | "PRICE_DESC" | "SALES_DESC";
+            };
+            header?: never;
+            path: {
+                merchantId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallSpuPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallGetRegionTree: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallRegionTreeResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallListExpressCarriers: {
+        parameters: {
+            query?: {
+                keyword?: string;
+                showOnly?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallExpressCarrierListResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallListMyAddresses: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallMemberAddressListResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallCreateMyAddress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallSaveMemberAddressRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallMemberAddressView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallUpdateMyAddress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallSaveMemberAddressRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallMemberAddressView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallDeleteMyAddress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallMemberAddressListResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallSetDefaultMyAddress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallMemberAddressView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallListMyFavorites: {
+        parameters: {
+            query?: {
+                /** @description 页码，从 1 开始。 */
+                page?: components["parameters"]["Page"];
+                /** @description 每页条目数，默认 20。 */
+                pageSize?: components["parameters"]["PageSize"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallSpuPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallGetFavoriteStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spuId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallFavoriteStatusView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAddFavorite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spuId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallFavoriteStatusView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallRemoveFavorite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spuId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallFavoriteStatusView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallPresignMedia: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallMediaPresignRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallMediaPresignResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallConfirmMedia: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallMediaConfirmRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallMediaAssetView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminPresignMedia: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallMediaPresignRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallMediaPresignResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminConfirmMedia: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallMediaConfirmRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallMediaAssetView"];
                 };
             };
             default: components["responses"]["Error"];
@@ -13921,6 +14776,56 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MallShipmentDetailList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallGetMyShipmentTracks: {
+        parameters: {
+            query?: {
+                refresh?: boolean;
+            };
+            header?: never;
+            path: {
+                orderNo: string;
+                shipmentNo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallLogisticsTrackResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminGetShipmentTracks: {
+        parameters: {
+            query?: {
+                refresh?: boolean;
+            };
+            header?: never;
+            path: {
+                orderNo: string;
+                shipmentNo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallLogisticsTrackResponse"];
                 };
             };
             default: components["responses"]["Error"];
@@ -15243,6 +16148,82 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MallShipmentDetailView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallMerchantGetShipmentTracks: {
+        parameters: {
+            query?: {
+                refresh?: boolean;
+            };
+            header?: never;
+            path: {
+                orderNo: string;
+                shipmentNo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallLogisticsTrackResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallMerchantPresignMedia: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallMediaPresignRequest"];
+            };
+        };
+        responses: {
+            /** @description 申请成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallMediaPresignResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallMerchantConfirmMedia: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallMediaConfirmRequest"];
+            };
+        };
+        responses: {
+            /** @description 确认成功。 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallMediaAssetView"];
                 };
             };
             default: components["responses"]["Error"];

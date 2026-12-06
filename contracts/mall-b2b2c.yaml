@@ -896,6 +896,94 @@ paths:
         default:
           $ref: '#/components/responses/Error'
 
+  /api/v1/mall/merchant/orders/{orderNo}/shipments/{shipmentNo}/tracks:
+    get:
+      tags:
+        - MallMerchantOperations
+      operationId: mallMerchantGetShipmentTracks
+      summary: 商户端查询本店包裹物流轨迹（带 Redis 缓存与签收自动收敛）
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - name: orderNo
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 64
+        - name: shipmentNo
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 64
+        - name: refresh
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallLogisticsTrackResponse'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/merchant/media/presign:
+    post:
+      tags:
+        - MallMerchantOperations
+      operationId: mallMerchantPresignMedia
+      summary: 商户端申请对象存储预签名直传 URL（OWNER/OPERATOR）
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallMediaPresignRequest'
+      responses:
+        '200':
+          description: 申请成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallMediaPresignResponse'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/merchant/media/confirm:
+    post:
+      tags:
+        - MallMerchantOperations
+      operationId: mallMerchantConfirmMedia
+      summary: 商户端确认预签名直传完成并校验魔数/落库（OWNER/OPERATOR）
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallMediaConfirmRequest'
+      responses:
+        '201':
+          description: 确认成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallMediaAssetView'
+        default:
+          $ref: '#/components/responses/Error'
+
   /api/v1/mall/merchant/after-sales:
     get:
       tags:

@@ -19,6 +19,7 @@ import io.ledgermall.core.model.SkuWithStock;
 import io.ledgermall.core.model.SpecHash;
 import io.ledgermall.core.model.Spu;
 import io.ledgermall.core.model.SpuDetail;
+import io.ledgermall.core.model.StoreShop;
 import io.ledgermall.core.service.ProductService;
 import io.ledgermall.core.service.SqlMerchantGuard;
 import io.ledgermall.core.spi.GovernancePolicy;
@@ -438,6 +439,21 @@ public final class DefaultProductService implements ProductService {
                         .map(skus -> new SpuDetail(spu, skus.stream()
                                 .map(s -> new SkuWithStock(s.sku(), s.availableQty(), 0L, 0L))
                                 .toList()));
+            });
+        });
+    }
+
+    @Override
+    public Future<StoreShop> getStoreShop(MallScope scope, long merchantId) {
+        return checked(() -> {
+            require(scope != null, "scope", "scope is required");
+            require(merchantId > 0L, "merchantId", "merchantId must be positive");
+            return repository.findStoreShop(pool, scope.tenantId(), merchantId).map(shop -> {
+                if (shop == null || !"ACTIVE".equals(shop.status())) {
+                    throw new MallException(MallErrorCode.MERCHANT_NOT_FOUND, "merchantId",
+                            "Store shop not found or inactive: " + merchantId);
+                }
+                return shop;
             });
         });
     }

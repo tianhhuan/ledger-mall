@@ -39,6 +39,8 @@ const desktopLinks = computed(() => {
   const base = [
     { to: '/', label: '商城首页', name: 'home' },
     { to: '/coupons', label: '领券中心', name: 'coupons' },
+    { to: '/favorites', label: '我的收藏', name: 'favorites' },
+    { to: '/addresses', label: '收货地址', name: 'addresses' },
     { to: '/orders', label: '我的订单', name: 'orders' },
   ]
   if (auth.b2cLoyaltyEnabled) {

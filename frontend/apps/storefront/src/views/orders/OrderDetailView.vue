@@ -57,6 +57,7 @@ import {
 import type {
   AfterSaleType,
   AfterSaleView,
+  LogisticsTrackResponse,
   OrderDetailView,
   ShipmentDetailView,
 } from '@/api/storefrontClient'
@@ -115,6 +116,31 @@ const asDetailOpen = ref(false)
 const asDetailLoading = ref(false)
 const asDetailError = ref('')
 const activeAsDetail = shallowRef<Awaited<ReturnType<typeof api.getMyAfterSale>> | null>(null)
+
+const trackByShipment = reactive<Record<string, LogisticsTrackResponse>>({})
+const trackLoading = reactive<Record<string, boolean>>({})
+const trackError = reactive<Record<string, string>>({})
+
+async function loadShipmentTracks(shipmentNo: string, refresh = false) {
+  if (!orderNo.value) return
+  trackLoading[shipmentNo] = true
+  trackError[shipmentNo] = ''
+  try {
+    const res = await api.getMyShipmentTracks(orderNo.value, shipmentNo, refresh)
+    trackByShipment[shipmentNo] = res
+    if (res.delivered) {
+      shipments.value = shipments.value.map((p) =>
+        p.shipment.shipmentNo === shipmentNo
+          ? { ...p, shipment: { ...p.shipment, status: res.shipmentStatus } }
+          : p,
+      )
+    }
+  } catch (error) {
+    trackError[shipmentNo] = error instanceof Error ? error.message : '查询物流轨迹失败'
+  } finally {
+    trackLoading[shipmentNo] = false
+  }
+}
 
 async function openAfterSaleDetail(afterSaleNo: string) {
   asDetailOpen.value = true
@@ -514,7 +540,20 @@ onMounted(() => {
                   </span>
                   <StatusBadge :status="parcel.shipment.status" />
                 </div>
-                <UtcDateTime :value="parcel.shipment.shippedAt" />
+                <div class="flex items-center gap-2">
+                  <UtcDateTime :value="parcel.shipment.shippedAt" />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    :disabled="trackLoading[parcel.shipment.shipmentNo]"
+                    :data-testid="`query-tracks-${parcel.shipment.shipmentNo}`"
+                    @click="loadShipmentTracks(parcel.shipment.shipmentNo, !!trackByShipment[parcel.shipment.shipmentNo])"
+                  >
+                    <RefreshCw :class="['size-3.5', trackLoading[parcel.shipment.shipmentNo] && 'animate-spin']" />
+                    <span>{{ trackByShipment[parcel.shipment.shipmentNo] ? '刷新轨迹' : '查询轨迹' }}</span>
+                  </Button>
+                </div>
               </div>
               <div class="mt-2.5 flex flex-wrap gap-2">
                 <Badge
@@ -525,6 +564,41 @@ onMounted(() => {
                 >
                   {{ itemTitleById(si.orderItemId) }} × {{ si.quantity }}
                 </Badge>
+              </div>
+              <p v-if="trackError[parcel.shipment.shipmentNo]" class="mt-2 text-xs text-danger">
+                {{ trackError[parcel.shipment.shipmentNo] }}
+              </p>
+              <div
+                v-else-if="trackByShipment[parcel.shipment.shipmentNo]"
+                :data-testid="`shipment-tracks-${parcel.shipment.shipmentNo}`"
+                class="mt-3 space-y-2 rounded-lg border border-border bg-card p-3 text-xs"
+              >
+                <div class="flex flex-wrap items-center justify-between gap-2 text-muted-foreground">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="font-medium text-foreground">
+                      实时节点（{{ trackByShipment[parcel.shipment.shipmentNo]!.tracks.length }}）
+                    </span>
+                    <Badge v-if="trackByShipment[parcel.shipment.shipmentNo]!.phoneTail4" variant="outline">
+                      尾号验证：{{ trackByShipment[parcel.shipment.shipmentNo]!.phoneTail4 }}
+                    </Badge>
+                    <Badge v-if="trackByShipment[parcel.shipment.shipmentNo]!.cacheHit" variant="neutral">
+                      Redis 缓存命中
+                    </Badge>
+                  </div>
+                  <UtcDateTime :value="trackByShipment[parcel.shipment.shipmentNo]!.queriedAt" />
+                </div>
+                <ol class="space-y-1.5 border-l-2 border-primary/30 pl-3">
+                  <li
+                    v-for="(node, idx) in trackByShipment[parcel.shipment.shipmentNo]!.tracks"
+                    :key="idx"
+                    class="space-y-0.5"
+                  >
+                    <p class="font-medium text-foreground">{{ node.context }}</p>
+                    <p class="text-[11px] text-muted-foreground">
+                      {{ node.ftime }}<span v-if="node.status"> · {{ node.status }}</span>
+                    </p>
+                  </li>
+                </ol>
               </div>
             </div>
           </div>

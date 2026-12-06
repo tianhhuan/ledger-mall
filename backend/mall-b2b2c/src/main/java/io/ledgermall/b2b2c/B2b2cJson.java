@@ -18,7 +18,9 @@ import io.ledgermall.core.model.AfterSaleLog;
 import io.ledgermall.core.model.CouponTemplate;
 import io.ledgermall.core.model.Inventory;
 import io.ledgermall.core.model.InventoryLog;
+import io.ledgermall.core.model.LogisticsTrackingResult;
 import io.ledgermall.core.model.MallOrder;
+import io.ledgermall.core.model.MediaAsset;
 import io.ledgermall.core.model.OrderDetail;
 import io.ledgermall.core.model.OrderItem;
 import io.ledgermall.core.model.OrderPromoAllocation;
@@ -33,7 +35,9 @@ import io.ledgermall.core.model.Sku;
 import io.ledgermall.core.model.SkuWithStock;
 import io.ledgermall.core.model.Spu;
 import io.ledgermall.core.model.SpuDetail;
+import io.ledgermall.core.service.MallCoreJson;
 import io.ledgermall.core.spi.MallLedgerPort.LedgerAccountBalance;
+import io.ledgermall.core.spi.ObjectStoragePort.PresignedUpload;
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
 import java.time.Instant;
@@ -478,6 +482,13 @@ final class B2b2cJson {
                 .put("version", order.version())
                 .put("createdAt", utc(order.createdAt()))
                 .put("updatedAt", utc(order.updatedAt()));
+        if (order.receiverAddressId() != null && order.receiverAddressId() > 0L) {
+            json.put("receiverAddressId", Long.toUnsignedString(order.receiverAddressId()));
+        }
+        if (order.receiverProvince() != null) json.put("receiverProvince", order.receiverProvince());
+        if (order.receiverCity() != null) json.put("receiverCity", order.receiverCity());
+        if (order.receiverDistrict() != null) json.put("receiverDistrict", order.receiverDistrict());
+        if (order.receiverRegionCode() != null) json.put("receiverRegionCode", order.receiverRegionCode());
         if (order.buyerRemark() != null) json.put("buyerRemark", order.buyerRemark());
         if (order.payLedgerTxId() != null) json.put("payLedgerTxId", Long.toUnsignedString(order.payLedgerTxId()));
         if (order.settlementLedgerTxId() != null) json.put("settlementLedgerTxId", Long.toUnsignedString(order.settlementLedgerTxId()));
@@ -696,6 +707,8 @@ final class B2b2cJson {
                 .put("createdAt", utc(s.createdAt()));
         if (s.remark() != null) sJson.put("remark", s.remark());
         if (s.shippedBy() != null) sJson.put("shippedBy", Long.toUnsignedString(s.shippedBy()));
+        if (s.deliveredAt() != null) sJson.put("deliveredAt", utc(s.deliveredAt()));
+        if (s.lastTrackedAt() != null) sJson.put("lastTrackedAt", utc(s.lastTrackedAt()));
         var items = new JsonArray();
         for (ShipmentItem item : detail.items()) {
             items.add(new JsonObject()
@@ -886,6 +899,18 @@ final class B2b2cJson {
                 .put("payableAvailableCents", result.payableAvailableCents())
                 .put("log", debtLog(result.log()))
                 .put("idempotentReplay", result.idempotentReplay());
+    }
+
+    static JsonObject presignedUpload(PresignedUpload upload) {
+        return MallCoreJson.presignedUpload(upload);
+    }
+
+    static JsonObject mediaAsset(MediaAsset asset) {
+        return MallCoreJson.mediaAsset(asset);
+    }
+
+    static JsonObject logisticsTracks(LogisticsTrackingResult res) {
+        return MallCoreJson.logisticsTracks(res);
     }
 
     private static <T> JsonObject page(PageResult<T> page, Function<T, JsonObject> mapper) {

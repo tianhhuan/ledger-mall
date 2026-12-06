@@ -18,18 +18,27 @@ import io.ledgermall.core.service.AfterSaleService;
 import io.ledgermall.core.service.CartService;
 import io.ledgermall.core.service.CategoryService;
 import io.ledgermall.core.service.CouponService;
+import io.ledgermall.core.service.ExpressCarrierService;
+import io.ledgermall.core.service.FavoriteService;
 import io.ledgermall.core.service.InventoryService;
+import io.ledgermall.core.service.LogisticsService;
+import io.ledgermall.core.service.MediaService;
+import io.ledgermall.core.service.MemberAddressService;
 import io.ledgermall.core.service.MemberService;
 import io.ledgermall.core.service.OrderService;
 import io.ledgermall.core.service.ProductService;
+import io.ledgermall.core.service.RegionService;
 import io.ledgermall.core.service.ShipmentService;
 import io.ledgermall.core.service.ShippingTemplateService;
 import io.ledgermall.core.service.SqlMerchantGuard;
 import io.ledgermall.core.spi.GovernancePolicy;
+import io.ledgermall.core.spi.LogisticsTrackingPort;
+import io.ledgermall.core.spi.MallCachePort;
 import io.ledgermall.core.spi.MallLedgerPort;
 import io.ledgermall.core.spi.MallOutboxPort;
 import io.ledgermall.core.spi.MerchantDebtHook;
 import io.ledgermall.core.spi.MerchantScopePolicy;
+import io.ledgermall.core.spi.ObjectStoragePort;
 import io.ledgermall.core.spi.OrderLifecycleHook;
 import io.ledgermall.core.spi.OrderSplitStrategy;
 import io.ledgermall.core.spi.PasswordHasher;
@@ -72,11 +81,23 @@ public final class MallExtension implements AdminExtension {
     private static final String PAYMENT_COMPENSATE_ENABLED_KEY = "APP_MODULE_MALL_PAYMENT_COMPENSATE_ENABLED";
     private static final String PAYMENT_COMPENSATE_INTERVAL_SECONDS_KEY =
             "APP_MODULE_MALL_PAYMENT_COMPENSATE_INTERVAL_SECONDS";
+    private static final String S3_ENDPOINT_KEY = "APP_MODULE_MALL_S3_ENDPOINT";
+    private static final String S3_BUCKET_KEY = "APP_MODULE_MALL_S3_BUCKET";
+    private static final String S3_REGION_KEY = "APP_MODULE_MALL_S3_REGION";
+    private static final String S3_ACCESS_KEY_KEY = "APP_MODULE_MALL_S3_ACCESS_KEY";
+    private static final String S3_SECRET_KEY_KEY = "APP_MODULE_MALL_S3_SECRET_KEY";
+    private static final String S3_PUBLIC_BASE_URL_KEY = "APP_MODULE_MALL_S3_PUBLIC_BASE_URL";
+    private static final String S3_PATH_STYLE_KEY = "APP_MODULE_MALL_S3_PATH_STYLE";
+    private static final String LOGISTICS_ENDPOINT_KEY = "APP_MODULE_MALL_LOGISTICS_ENDPOINT";
+    private static final String LOGISTICS_API_KEY_KEY = "APP_MODULE_MALL_LOGISTICS_API_KEY";
+    private static final String LOGISTICS_CUSTOMER_KEY = "APP_MODULE_MALL_LOGISTICS_CUSTOMER";
+    private static final String LOGISTICS_CACHE_TTL_SECONDS_KEY = "APP_MODULE_MALL_LOGISTICS_CACHE_TTL_SECONDS";
 
     private MallHttpHandlers httpHandlers;
     private MallOpsReconcileService opsReconcileService;
     private MallPaymentCompensatorService compensatorService;
     private MallWebhookRoutes webhookRoutes;
+    private MallMediaRoutes mediaRoutes;
 
     @Override
     public ModuleDescriptor descriptor() {
@@ -221,6 +242,49 @@ public final class MallExtension implements AdminExtension {
 
         var channelOpsService = new MallChannelOpsService(pool, paymentGatewayRegistry, ledgerPort, idGenerator);
         context.registerService(MallChannelOpsService.class, channelOpsService);
+
+        MallCachePort cachePort = new RedisMallCachePort(redis, redisPrefix);
+        context.registerService(MallCachePort.class, cachePort);
+
+        var s3Config = new S3CompatibleObjectStorage.S3Config(
+                resolveSetting(context, S3_ENDPOINT_KEY),
+                resolveSetting(context, S3_BUCKET_KEY),
+                resolveSetting(context, S3_REGION_KEY),
+                resolveSetting(context, S3_ACCESS_KEY_KEY),
+                resolveSetting(context, S3_SECRET_KEY_KEY),
+                resolveSetting(context, S3_PUBLIC_BASE_URL_KEY),
+                parseBooleanSetting(context, S3_PATH_STYLE_KEY, true));
+        ObjectStoragePort objectStorage = s3Config.isConfigured()
+                ? new S3CompatibleObjectStorage(vertx, s3Config)
+                : new InMemoryObjectStorage();
+        context.registerService(ObjectStoragePort.class, objectStorage);
+
+        var mediaService = MediaService.create(pool, objectStorage, idGenerator);
+        context.registerService(MediaService.class, mediaService);
+
+        var regionService = RegionService.create(pool, cachePort);
+        context.registerService(RegionService.class, regionService);
+
+        var memberAddressService = MemberAddressService.create(pool);
+        context.registerService(MemberAddressService.class, memberAddressService);
+
+        var expressCarrierService = ExpressCarrierService.create(pool);
+        context.registerService(ExpressCarrierService.class, expressCarrierService);
+
+        var logisticsConfig = new WebClientLogisticsProvider.LogisticsConfig(
+                resolveSetting(context, LOGISTICS_ENDPOINT_KEY),
+                resolveSetting(context, LOGISTICS_API_KEY_KEY),
+                resolveSetting(context, LOGISTICS_CUSTOMER_KEY));
+        LogisticsTrackingPort logisticsTrackingPort = new WebClientLogisticsProvider(vertx, logisticsConfig);
+        context.registerService(LogisticsTrackingPort.class, logisticsTrackingPort);
+
+        long logisticsCacheTtl = parsePositiveLongSetting(context, LOGISTICS_CACHE_TTL_SECONDS_KEY, 1_800L);
+        var logisticsService = LogisticsService.create(
+                pool, scopePolicy, logisticsTrackingPort, cachePort, logisticsCacheTtl);
+        context.registerService(LogisticsService.class, logisticsService);
+
+        var favoriteService = FavoriteService.create(pool);
+        context.registerService(FavoriteService.class, favoriteService);
     }
 
     @Override
@@ -243,6 +307,13 @@ public final class MallExtension implements AdminExtension {
         PaymentGatewayRegistry paymentGatewayRegistry = context.requireService(PaymentGatewayRegistry.class);
         AlipayConfig alipayConfig = context.requireService(AlipayConfig.class);
         MallChannelOpsService channelOpsService = context.requireService(MallChannelOpsService.class);
+        RegionService regionService = context.requireService(RegionService.class);
+        MemberAddressService memberAddressService = context.requireService(MemberAddressService.class);
+        ExpressCarrierService expressCarrierService = context.requireService(ExpressCarrierService.class);
+        LogisticsService logisticsService = context.requireService(LogisticsService.class);
+        FavoriteService favoriteService = context.requireService(FavoriteService.class);
+        MediaService mediaService = context.requireService(MediaService.class);
+        ObjectStoragePort objectStorage = context.requireService(ObjectStoragePort.class);
         this.opsReconcileService = context.requireService(MallOpsReconcileService.class);
 
         context.registerOutboxHandler(DefaultOrderService.TOPIC_ORDER_TIMEOUT_CLOSE,
@@ -267,12 +338,15 @@ public final class MallExtension implements AdminExtension {
 
         this.webhookRoutes = new MallWebhookRoutes(
                 paymentGatewayRegistry, alipayConfig, orderService, afterSaleService, channelOpsService);
+        this.mediaRoutes = new MallMediaRoutes(context, mediaService, objectStorage);
 
         this.httpHandlers = new MallHttpHandlers(
                 memberService, categoryService, productService, inventoryService,
                 cartService, couponService, orderService,
                 shippingTemplateService, shipmentService, afterSaleService,
-                opsReconcileService, channelOpsService, compensatorService, authenticator);
+                opsReconcileService, channelOpsService, compensatorService,
+                regionService, memberAddressService, expressCarrierService,
+                logisticsService, favoriteService, mediaService, authenticator);
         LOG.info("MallExtension initialized with scopePolicy={} and {} contract handlers",
                 scopePolicy.getClass().getSimpleName(), httpHandlers.handlers().size());
     }
@@ -281,6 +355,9 @@ public final class MallExtension implements AdminExtension {
     public void registerRootRoutes(Router rootRouter, ExtensionContext ctx) {
         if (webhookRoutes != null) {
             webhookRoutes.register(rootRouter);
+        }
+        if (mediaRoutes != null) {
+            mediaRoutes.register(rootRouter);
         }
     }
 

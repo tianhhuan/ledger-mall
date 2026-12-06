@@ -13,6 +13,7 @@ import io.ledgermall.core.model.SaleStatus;
 import io.ledgermall.core.model.SkuWithStock;
 import io.ledgermall.core.model.Spu;
 import io.ledgermall.core.model.SpuDetail;
+import io.ledgermall.core.model.StoreShop;
 import io.ledgermall.core.spi.GovernancePolicy;
 import io.ledgermall.core.spi.MerchantScopePolicy;
 import io.vertx.core.Future;
@@ -41,6 +42,8 @@ public interface ProductService {
     Future<PageResult<Spu>> listStoreSpus(MallScope scope, ListStoreSpusQuery query);
 
     Future<SpuDetail> getStoreSpuDetail(MallScope scope, long spuId);
+
+    Future<StoreShop> getStoreShop(MallScope scope, long merchantId);
 
     static ProductService create(Pool pool, MerchantScopePolicy scopePolicy, GovernancePolicy governancePolicy) {
         return new DefaultProductService(pool, scopePolicy, governancePolicy);

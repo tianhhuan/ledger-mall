@@ -45,7 +45,8 @@ final class OrderRepository {
             refunded_amount_cents, shipping_refunded_cents, settled_platform_promo_cents,
             settled_commission_cents, refunded_platform_promo_cents, refunded_commission_cents,
             status, receiver_name, receiver_mobile,
-            receiver_address, buyer_remark, pay_ledger_tx_id, settlement_ledger_tx_id,
+            receiver_address, receiver_address_id, receiver_province, receiver_city,
+            receiver_district, receiver_region_code, buyer_remark, pay_ledger_tx_id, settlement_ledger_tx_id,
             paid_at, completed_at, closed_at, close_reason, version, created_at, updated_at
             """;
 
@@ -293,7 +294,9 @@ final class OrderRepository {
                                   long goodsAmountCents, long shippingAmountCents, long totalDiscountCents,
                                   long platformDiscountCents, long merchantDiscountCents,
                                   long payableAmountCents, String receiverName, String receiverMobile,
-                                  String receiverAddress, String buyerRemark) {
+                                  String receiverAddress, Long receiverAddressId, String receiverProvince,
+                                  String receiverCity, String receiverDistrict, String receiverRegionCode,
+                                  String buyerRemark) {
         var now = now();
         return query(conn, """
                 INSERT INTO mall_order
@@ -301,12 +304,15 @@ final class OrderRepository {
                      goods_amount_cents, shipping_amount_cents, total_discount_cents,
                      platform_discount_cents, merchant_discount_cents, payable_amount_cents,
                      refunded_amount_cents, status, receiver_name, receiver_mobile,
-                     receiver_address, buyer_remark, version, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'PENDING_PAYMENT', ?, ?, ?, ?, 1, ?, ?)
+                     receiver_address, receiver_address_id, receiver_province, receiver_city,
+                     receiver_district, receiver_region_code, buyer_remark, version, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'PENDING_PAYMENT', ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
                 """, tenantId, orderNo, payOrderId, payOrderNo, memberId, merchantId,
                 goodsAmountCents, shippingAmountCents, totalDiscountCents,
                 platformDiscountCents, merchantDiscountCents, payableAmountCents,
-                receiverName, receiverMobile, receiverAddress, buyerRemark, now, now)
+                receiverName, receiverMobile, receiverAddress, receiverAddressId,
+                receiverProvince, receiverCity, receiverDistrict, receiverRegionCode,
+                buyerRemark, now, now)
                 .compose(res -> findOrderById(conn, tenantId, insertedId(res)));
     }
 
@@ -685,6 +691,11 @@ final class OrderRepository {
                 row.getString("receiver_name"),
                 row.getString("receiver_mobile"),
                 row.getString("receiver_address"),
+                row.getLong("receiver_address_id"),
+                row.getString("receiver_province"),
+                row.getString("receiver_city"),
+                row.getString("receiver_district"),
+                row.getString("receiver_region_code"),
                 row.getString("buyer_remark"),
                 row.getLong("pay_ledger_tx_id"),
                 row.getLong("settlement_ledger_tx_id"),
