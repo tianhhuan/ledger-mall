@@ -77,6 +77,7 @@ describe('Dynamic module discovery & route guard matrix', () => {
     expect(b2cPaths).toEqual([
       '/',
       '/ops/reconcile',
+      '/ops/payment-channels',
       '/members',
       '/catalog/categories',
       '/catalog/products',
@@ -97,6 +98,7 @@ describe('Dynamic module discovery & route guard matrix', () => {
     expect(b2b2cPaths).toEqual([
       '/',
       '/ops/reconcile',
+      '/ops/payment-channels',
       '/members',
       '/catalog/categories',
       '/catalog/products',
@@ -199,6 +201,9 @@ describe('Dynamic module discovery & route guard matrix', () => {
 
     await router.push('/ops/reconcile')
     expect(router.currentRoute.value.path).toBe('/ops/reconcile')
+
+    await router.push('/ops/payment-channels')
+    expect(router.currentRoute.value.path).toBe('/ops/payment-channels')
 
     await router.push('/members')
     expect(router.currentRoute.value.path).toBe('/403')

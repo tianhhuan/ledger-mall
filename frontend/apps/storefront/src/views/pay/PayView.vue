@@ -1,7 +1,17 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { CheckCircle2, Clock, CreditCard, ShieldAlert, Store, Wallet } from '@lucide/vue'
+import {
+  CheckCircle2,
+  Clock,
+  CreditCard,
+  ExternalLink,
+  QrCode,
+  RefreshCw,
+  ShieldAlert,
+  Store,
+  Wallet,
+} from '@lucide/vue'
 import { ApiError } from '@ledgermall/api'
 import {
   Badge,
@@ -28,6 +38,7 @@ import {
   getDefaultMockPaySecret,
   signHmacSha256Hex,
 } from '@/utils/paymentCrypto'
+import { qrTextToSvgDataUri } from '@/utils/qrSvg'
 
 const route = useRoute()
 const router = useRouter()
@@ -41,12 +52,14 @@ const mockPayEnabled = import.meta.env.VITE_ENABLE_MOCK_PAY === 'true'
 const loading = ref(true)
 const errorMessage = ref('')
 const payError = ref('')
+const refreshing = ref(false)
 const payOrder = shallowRef<PayOrderView | null>(null)
 const orders = shallowRef<OrderView[]>([])
 const cancelDialogOpen = ref(false)
 const mockSecret = ref(getDefaultMockPaySecret())
 const nowMs = ref(Date.now())
 let timerId: ReturnType<typeof setInterval> | undefined
+let pollTimerId: ReturnType<typeof setInterval> | undefined
 
 const totalPayAmountCents = computed(() => {
   if (payOrder.value) return payOrder.value.payAmountCents
@@ -55,6 +68,31 @@ const totalPayAmountCents = computed(() => {
 
 const currency = computed(() => payOrder.value?.currency || 'CNY')
 const payChannel = computed(() => payOrder.value?.payChannel || 'MOCK_GATEWAY')
+const tradeType = computed(() => payOrder.value?.tradeType || null)
+const payUrl = computed(() => payOrder.value?.payUrl || null)
+const paymentParams = computed(() => payOrder.value?.paymentParams || null)
+const qrCodeDataUri = computed(() => {
+  if (!payUrl.value) return null
+  if (
+    tradeType.value === 'NATIVE' ||
+    tradeType.value === 'QR' ||
+    payUrl.value.startsWith('weixin://') ||
+    payUrl.value.startsWith('https://qr.alipay.com/')
+  ) {
+    return qrTextToSvgDataUri(payUrl.value)
+  }
+  return null
+})
+const redirectActionUrl = computed(() => {
+  if (!payUrl.value || qrCodeDataUri.value) return null
+  if (tradeType.value === 'H5' || tradeType.value === 'WAP' || tradeType.value === 'PC') {
+    return payUrl.value
+  }
+  return null
+})
+const isRealOnlineChannel = computed(
+  () => payChannel.value === 'WECHAT_PAY' || payChannel.value === 'ALIPAY',
+)
 
 const effectivePayStatus = computed(() => {
   if (payOrder.value) return payOrder.value.status
@@ -88,6 +126,15 @@ async function loadPayContext() {
     if (cached) {
       payOrder.value = cached.payOrder
     }
+    const detail = await api.getPayOrder(payOrderNo.value).catch(() => null)
+    if (detail) {
+      payOrder.value = detail.payOrder
+      orders.value = detail.orders
+      if (detail.payOrder.status !== 'UNPAID') {
+        paySession.clearPlacement(payOrderNo.value)
+      }
+      return
+    }
     const page = await api.listMyOrders({
       payOrderNo: payOrderNo.value,
       page: 1,
@@ -101,6 +148,24 @@ async function loadPayContext() {
     errorMessage.value = error instanceof Error ? error.message : '加载支付收银台失败'
   } finally {
     loading.value = false
+  }
+}
+
+async function pollPayStatus(manual = false) {
+  if (!payOrderNo.value || effectivePayStatus.value !== 'UNPAID') return
+  if (manual) refreshing.value = true
+  try {
+    const detail = await api.getPayOrder(payOrderNo.value).catch(() => null)
+    if (detail) {
+      payOrder.value = detail.payOrder
+      orders.value = detail.orders
+      if (detail.payOrder.status === 'PAID') {
+        paySession.clearPlacement(payOrderNo.value)
+        toast.success('网关支付已确认完成')
+      }
+    }
+  } finally {
+    if (manual) refreshing.value = false
   }
 }
 
@@ -173,10 +238,16 @@ onMounted(() => {
   timerId = setInterval(() => {
     nowMs.value = Date.now()
   }, 1000)
+  pollTimerId = setInterval(() => {
+    if (isRealOnlineChannel.value && effectivePayStatus.value === 'UNPAID' && !loading.value) {
+      void pollPayStatus(false)
+    }
+  }, 2500)
 })
 
 onUnmounted(() => {
   if (timerId) clearInterval(timerId)
+  if (pollTimerId) clearInterval(pollTimerId)
 })
 </script>
 
@@ -237,6 +308,17 @@ onUnmounted(() => {
               确认账本余额支付
             </IdempotentButton>
             <Button
+              v-if="isRealOnlineChannel"
+              type="button"
+              variant="outline"
+              :disabled="refreshing"
+              data-testid="refresh-pay-status-btn"
+              @click="pollPayStatus(true)"
+            >
+              <RefreshCw class="size-4" :class="{ 'animate-spin': refreshing }" />
+              刷新支付结果
+            </Button>
+            <Button
               type="button"
               variant="outline"
               data-testid="cancel-pay-btn"
@@ -244,6 +326,58 @@ onUnmounted(() => {
             >
               取消支付
             </Button>
+          </div>
+        </CardContent>
+      </Card>
+
+      <!-- Real Channel QR / Redirect / JSAPI Cashier Card -->
+      <Card
+        v-if="!isPaid && !isClosed && (qrCodeDataUri || redirectActionUrl || paymentParams)"
+        data-testid="real-pay-cashier-card"
+        class="rounded-2xl border border-primary/30 bg-primary/5 shadow-panel"
+      >
+        <CardHeader>
+          <CardTitle class="flex items-center gap-2 text-base">
+            <QrCode class="size-4 text-primary" />
+            <span>{{ payChannel }} 支付指引 ({{ tradeType || 'ONLINE' }})</span>
+          </CardTitle>
+          <CardDescription>
+            系统正在自动轮询支付状态；完成扫码或跳转支付后将自动更新为已支付。
+          </CardDescription>
+        </CardHeader>
+        <CardContent class="space-y-4">
+          <div v-if="qrCodeDataUri" class="flex flex-col items-center gap-3 rounded-xl border border-border bg-background p-5">
+            <img
+              :src="qrCodeDataUri"
+              :alt="`${payChannel} 收款二维码`"
+              data-testid="pay-qr-image"
+              class="size-48 rounded-lg border border-border p-1"
+            />
+            <p class="font-mono text-xs text-muted-foreground break-all" data-testid="pay-qr-url">
+              {{ payUrl }}
+            </p>
+          </div>
+
+          <div v-if="redirectActionUrl" class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-background p-4">
+            <div class="min-w-0 flex-1">
+              <p class="text-sm font-medium text-foreground">前往 {{ payChannel }} 官方收银台完成支付</p>
+              <p class="mt-0.5 truncate font-mono text-xs text-muted-foreground">{{ redirectActionUrl }}</p>
+            </div>
+            <a
+              :href="redirectActionUrl"
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="pay-redirect-link"
+              class="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-xs font-medium text-primary-foreground"
+            >
+              <ExternalLink class="size-3.5" />
+              立即前往支付
+            </a>
+          </div>
+
+          <div v-if="paymentParams" data-testid="pay-jsapi-params" class="rounded-xl border border-border bg-background p-4">
+            <p class="text-xs font-medium text-foreground">客户端拉起参数（JSAPI / SDK Payment Params）</p>
+            <pre class="mt-2 overflow-x-auto rounded bg-muted/60 p-3 font-mono text-xs">{{ JSON.stringify(paymentParams, null, 2) }}</pre>
           </div>
         </CardContent>
       </Card>

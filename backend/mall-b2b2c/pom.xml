@@ -18,6 +18,10 @@
       <artifactId>mall-core</artifactId>
     </dependency>
     <dependency>
+      <groupId>io.ledgermall</groupId>
+      <artifactId>mall-payment-channels</artifactId>
+    </dependency>
+    <dependency>
       <groupId>io.adminplatform</groupId>
       <artifactId>core-api</artifactId>
     </dependency>

@@ -177,25 +177,37 @@ final class B2b2cSpiStrategiesTest {
     }
 
     @Test
-    void mockPayoutGatewaySupportsFailOnceFailAlwaysAndIdempotentSuccess() {
+    void mockPayoutGatewaySupportsFailOnceFailAlwaysAndStatelessAttemptCounting() {
         var gw = new MockPayoutGateway();
         assertEquals("MOCK_PAYOUT", gw.channelCode());
         var ok1 = gw.payout(adminScope, new PayoutGateway.PayoutRequest(
                 "WD-1", "REQ-1", 2L, 1000L, "CNY", "CMB", "正常商户", "6222020000001234")).result();
         assertTrue(ok1.succeeded());
+        assertEquals(PayoutGateway.PayoutStatus.SUCCEEDED, ok1.status());
         assertEquals("GWPAYOUT-REQ-1", ok1.gatewayPayoutNo());
 
         var failOnce1 = gw.payout(adminScope, new PayoutGateway.PayoutRequest(
-                "WD-2", "REQ-2A", 2L, 1000L, "CNY", "CMB", "FAIL_ONCE商户", "6222020000001234")).result();
+                "WD-2", "REQ-2A", 2L, 1000L, "CNY", "CMB", "FAIL_ONCE商户", "6222020000001234",
+                "BANK_CARD", 1, null)).result();
         assertFalse(failOnce1.succeeded());
+        assertEquals(PayoutGateway.PayoutStatus.FAILED, failOnce1.status());
         var failOnce2 = gw.payout(adminScope, new PayoutGateway.PayoutRequest(
-                "WD-2", "REQ-2B", 2L, 1000L, "CNY", "CMB", "FAIL_ONCE商户", "6222020000001234")).result();
+                "WD-2", "REQ-2B", 2L, 1000L, "CNY", "CMB", "FAIL_ONCE商户", "6222020000001234",
+                "BANK_CARD", 2, null)).result();
         assertTrue(failOnce2.succeeded());
+        assertEquals(PayoutGateway.PayoutStatus.SUCCEEDED, failOnce2.status());
         assertEquals("GWPAYOUT-REQ-2B", failOnce2.gatewayPayoutNo());
+
+        var unknownOnce1 = gw.payout(adminScope, new PayoutGateway.PayoutRequest(
+                "WD-4", "REQ-4A", 2L, 1000L, "CNY", "CMB", "UNKNOWN_ONCE商户", "6222020000001234",
+                "BANK_CARD", 1, null)).result();
+        assertFalse(unknownOnce1.succeeded());
+        assertEquals(PayoutGateway.PayoutStatus.UNKNOWN, unknownOnce1.status());
 
         var failAlways = gw.payout(adminScope, new PayoutGateway.PayoutRequest(
                 "WD-3", "REQ-3", 2L, 1000L, "CNY", "CMB", "FAIL_ALWAYS商户", "6222020000001234")).result();
         assertFalse(failAlways.succeeded());
+        assertEquals(PayoutGateway.PayoutStatus.FAILED, failAlways.status());
     }
 
     private static void assertBalanced(io.ledgermall.core.spi.SettlementStrategy.SettlementPlan plan) {

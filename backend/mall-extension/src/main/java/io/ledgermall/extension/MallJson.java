@@ -22,6 +22,7 @@ import io.ledgermall.core.model.OrderPreviewResult;
 import io.ledgermall.core.model.OrderPromoAllocation;
 import io.ledgermall.core.model.PageResult;
 import io.ledgermall.core.model.PayOrder;
+import io.ledgermall.core.model.PayOrderDetail;
 import io.ledgermall.core.model.PaymentCallbackResult;
 import io.ledgermall.core.model.PlaceOrderResult;
 import io.ledgermall.core.model.Shipment;
@@ -449,8 +450,20 @@ final class MallJson {
                 .put("version", payOrder.version())
                 .put("createdAt", utc(payOrder.createdAt()))
                 .put("updatedAt", utc(payOrder.updatedAt()));
+        if (payOrder.tradeType() != null) {
+            json.put("tradeType", payOrder.tradeType());
+        }
         if (payOrder.gatewayTradeNo() != null) {
             json.put("gatewayTradeNo", payOrder.gatewayTradeNo());
+        }
+        if (payOrder.gatewayOrderNo() != null) {
+            json.put("gatewayOrderNo", payOrder.gatewayOrderNo());
+        }
+        if (payOrder.payUrl() != null) {
+            json.put("payUrl", payOrder.payUrl());
+        }
+        if (payOrder.paymentParams() != null) {
+            json.put("paymentParams", new JsonObject(payOrder.paymentParams()));
         }
         if (payOrder.ledgerHoldId() != null) {
             json.put("ledgerHoldId", payOrder.ledgerHoldId());
@@ -469,6 +482,23 @@ final class MallJson {
         }
         if (payOrder.closeReason() != null) {
             json.put("closeReason", payOrder.closeReason());
+        }
+        if (payOrder.lastQueriedAt() != null) {
+            json.put("lastQueriedAt", utc(payOrder.lastQueriedAt()));
+        }
+        return json;
+    }
+
+    static JsonObject payOrderDetail(PayOrderDetail detail) {
+        var orders = new JsonArray();
+        for (MallOrder o : detail.orders()) {
+            orders.add(order(o));
+        }
+        var json = new JsonObject()
+                .put("payOrder", payOrder(detail.payOrder()))
+                .put("orders", orders);
+        if (detail.paymentInitiation() != null) {
+            json.put("paymentInitiation", paymentInitiation(detail.paymentInitiation()));
         }
         return json;
     }
@@ -754,6 +784,9 @@ final class MallJson {
         if (as.refundNo() != null) {
             json.put("refundNo", as.refundNo());
         }
+        if (as.refundChannel() != null) {
+            json.put("refundChannel", as.refundChannel());
+        }
         if (as.description() != null) {
             json.put("description", as.description());
         }
@@ -789,6 +822,15 @@ final class MallJson {
         }
         if (as.gatewayRefundNo() != null) {
             json.put("gatewayRefundNo", as.gatewayRefundNo());
+        }
+        if (as.refundStatusDetail() != null) {
+            json.put("refundStatusDetail", as.refundStatusDetail());
+        }
+        if (as.refundFailedReason() != null) {
+            json.put("refundFailedReason", as.refundFailedReason());
+        }
+        if (as.lastRefundQueriedAt() != null) {
+            json.put("lastRefundQueriedAt", utc(as.lastRefundQueriedAt()));
         }
         if (as.refundLedgerTxId() != null) {
             json.put("refundLedgerTxId", Long.toUnsignedString(as.refundLedgerTxId()));
@@ -875,6 +917,135 @@ final class MallJson {
 
     static JsonObject reconcileLogPage(PageResult<MallOpsReconcileService.ReconcileLogRecord> page) {
         return page(page, MallJson::reconcileLog);
+    }
+
+    static JsonObject publicPaymentChannel(MallChannelOpsService.ChannelStatusView v) {
+        return new JsonObject()
+                .put("channelCode", v.channelCode())
+                .put("displayName", v.displayName())
+                .put("enabled", v.enabled())
+                .put("configured", v.configured())
+                .put("supportedTradeTypes", new JsonArray(v.supportedTradeTypes()));
+    }
+
+    static JsonObject publicPaymentChannelList(List<MallChannelOpsService.ChannelStatusView> list) {
+        var items = new JsonArray();
+        for (var v : list) {
+            items.add(publicPaymentChannel(v));
+        }
+        return new JsonObject().put("items", items);
+    }
+
+    static JsonObject adminPaymentChannel(MallChannelOpsService.ChannelStatusView v) {
+        var json = new JsonObject()
+                .put("channelCode", v.channelCode())
+                .put("displayName", v.displayName())
+                .put("enabled", v.enabled())
+                .put("configured", v.configured())
+                .put("healthy", v.healthy())
+                .put("supportedTradeTypes", new JsonArray(v.supportedTradeTypes()));
+        if (v.credentialMode() != null) {
+            json.put("credentialMode", v.credentialMode());
+        }
+        if (v.remark() != null) {
+            json.put("remark", v.remark());
+        }
+        if (v.updatedAt() != null) {
+            json.put("updatedAt", utc(v.updatedAt()));
+        }
+        return json;
+    }
+
+    static JsonObject adminPaymentChannelList(List<MallChannelOpsService.ChannelStatusView> list) {
+        var items = new JsonArray();
+        for (var v : list) {
+            items.add(adminPaymentChannel(v));
+        }
+        return new JsonObject().put("items", items);
+    }
+
+    static JsonObject callbackLog(MallChannelOpsService.CallbackLogRecord log) {
+        var json = new JsonObject()
+                .put("id", Long.toUnsignedString(log.id()))
+                .put("callbackNo", log.callbackNo())
+                .put("channelCode", log.channelCode())
+                .put("eventType", log.eventType())
+                .put("verifyStatus", log.verifyStatus())
+                .put("processStatus", log.processStatus())
+                .put("receivedAt", utc(log.receivedAt()))
+                .put("createdAt", utc(log.createdAt()));
+        if (log.eventId() != null) json.put("eventId", log.eventId());
+        if (log.bizNo() != null) json.put("bizNo", log.bizNo());
+        if (log.gatewayTradeNo() != null) json.put("gatewayTradeNo", log.gatewayTradeNo());
+        if (log.errorMessage() != null) json.put("errorMessage", log.errorMessage());
+        if (log.processedAt() != null) json.put("processedAt", utc(log.processedAt()));
+        return json;
+    }
+
+    static JsonObject callbackLogPage(PageResult<MallChannelOpsService.CallbackLogRecord> page) {
+        return page(page, MallJson::callbackLog);
+    }
+
+    static JsonObject compensateResult(MallPaymentCompensatorService.CompensateResult r) {
+        return new JsonObject()
+                .put("checkedUnpaidCount", r.checkedUnpaidCount())
+                .put("recoveredPaidCount", r.recoveredPaidCount())
+                .put("closedTimeoutCount", r.closedTimeoutCount())
+                .put("checkedRefundingCount", r.checkedRefundingCount())
+                .put("convergedRefundCount", r.convergedRefundCount())
+                .put("checkedPayoutCount", r.checkedPayoutCount())
+                .put("convergedPayoutCount", r.convergedPayoutCount());
+    }
+
+    static JsonObject channelBillBatch(MallChannelOpsService.ChannelBillBatchRecord b) {
+        var json = new JsonObject()
+                .put("id", Long.toUnsignedString(b.id()))
+                .put("batchNo", b.batchNo())
+                .put("channelCode", b.channelCode())
+                .put("billDate", b.billDate())
+                .put("billType", b.billType())
+                .put("status", b.status())
+                .put("channelTradeCount", b.channelTradeCount())
+                .put("channelPaidTotalCents", b.channelPaidTotalCents())
+                .put("channelRefundTotalCents", b.channelRefundTotalCents())
+                .put("channelFeeTotalCents", b.channelFeeTotalCents())
+                .put("ledgerClearingTotalCents", b.ledgerClearingTotalCents())
+                .put("ledgerRefundTotalCents", b.ledgerRefundTotalCents())
+                .put("matchedCount", b.matchedCount())
+                .put("discrepancyCount", b.discrepancyCount())
+                .put("reconciledAt", utc(b.reconciledAt()))
+                .put("createdAt", utc(b.createdAt()));
+        if (b.errorMessage() != null) {
+            json.put("errorMessage", b.errorMessage());
+        }
+        return json;
+    }
+
+    static JsonObject channelBillBatchPage(PageResult<MallChannelOpsService.ChannelBillBatchRecord> page) {
+        return page(page, MallJson::channelBillBatch);
+    }
+
+    static JsonObject channelBillItem(MallChannelOpsService.ChannelBillItemRecord item) {
+        var json = new JsonObject()
+                .put("id", Long.toUnsignedString(item.id()))
+                .put("batchNo", item.batchNo())
+                .put("channelCode", item.channelCode())
+                .put("billDate", item.billDate())
+                .put("tradeType", item.tradeType())
+                .put("channelAmountCents", item.channelAmountCents())
+                .put("channelFeeCents", item.channelFeeCents())
+                .put("localAmountCents", item.localAmountCents())
+                .put("reconcileStatus", item.reconcileStatus())
+                .put("createdAt", utc(item.createdAt()));
+        if (item.bizNo() != null) json.put("bizNo", item.bizNo());
+        if (item.gatewayTradeNo() != null) json.put("gatewayTradeNo", item.gatewayTradeNo());
+        if (item.discrepancyReason() != null) json.put("discrepancyReason", item.discrepancyReason());
+        if (item.tradeTime() != null) json.put("tradeTime", utc(item.tradeTime()));
+        return json;
+    }
+
+    static JsonObject channelBillItemPage(PageResult<MallChannelOpsService.ChannelBillItemRecord> page) {
+        return page(page, MallJson::channelBillItem);
     }
 
     private static <T> JsonObject page(PageResult<T> page, Function<T, JsonObject> mapper) {

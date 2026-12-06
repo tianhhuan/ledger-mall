@@ -11,6 +11,7 @@ import io.ledgermall.core.model.OrderDetail;
 import io.ledgermall.core.model.OrderPreviewResult;
 import io.ledgermall.core.model.PageResult;
 import io.ledgermall.core.model.PayOrder;
+import io.ledgermall.core.model.PayOrderDetail;
 import io.ledgermall.core.model.PaymentCallbackResult;
 import io.ledgermall.core.model.PlaceOrderResult;
 import io.ledgermall.core.model.TimeoutCloseResult;
@@ -27,6 +28,7 @@ import io.ledgermall.core.spi.PromoAllocationStrategy;
 import io.ledgermall.core.spi.SettlementStrategy;
 import io.vertx.core.Future;
 import io.vertx.sqlclient.Pool;
+import java.util.List;
 
 /**
  * Three-tier order orchestration, payment capture, cancellation/timeout close, and settlement service contract.
@@ -38,6 +40,15 @@ public interface OrderService {
 
     Future<PaymentCallbackResult> handlePaymentCallback(MallScope scope, String channel,
                                                         PaymentGateway.RawPaymentCallback rawCallback);
+
+    Future<PaymentCallbackResult> captureVerifiedPayment(MallScope scope, String channel,
+                                                         PaymentGateway.VerifiedPaymentCallback verified);
+
+    Future<PayOrderDetail> getMemberPayOrder(MallScope scope, long memberId, String payOrderNo);
+
+    Future<List<PayOrder>> listExpiredUnpaidExternalPayOrders(MallScope scope, int limit);
+
+    Future<Void> touchPayOrderLastQueried(MallScope scope, long payOrderId);
 
     Future<PaymentCallbackResult> confirmBalancePayment(MallScope scope, long memberId, String payOrderNo);
 

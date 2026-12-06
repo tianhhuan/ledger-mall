@@ -4,6 +4,12 @@ import io.adminplatform.api.AdminExtension;
 import io.adminplatform.api.ExtensionContext;
 import io.adminplatform.api.ModuleDescriptor;
 import io.adminplatform.infra.BizIdGenerator;
+import io.ledgermall.channels.AlipayTransferClient;
+import io.ledgermall.channels.PaymentChannelConfigLoader;
+import io.ledgermall.channels.PaymentChannelConfigLoader.AlipayConfig;
+import io.ledgermall.channels.PaymentChannelConfigLoader.WechatPayConfig;
+import io.ledgermall.channels.WechatTransferClient;
+import io.ledgermall.core.model.MallScope;
 import io.ledgermall.core.service.AfterSaleService;
 import io.ledgermall.core.service.CouponService;
 import io.ledgermall.core.service.InventoryService;
@@ -18,15 +24,22 @@ import io.ledgermall.core.spi.MerchantDebtHook;
 import io.ledgermall.core.spi.MerchantScopePolicy;
 import io.ledgermall.core.spi.OrderSplitStrategy;
 import io.ledgermall.core.spi.PasswordHasher;
+import io.ledgermall.core.spi.PayoutCompensatorHook;
 import io.ledgermall.core.spi.PromoAllocationStrategy;
 import io.ledgermall.core.spi.SettlementStrategy;
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
+import io.vertx.core.json.JsonObject;
+import io.vertx.ext.web.Router;
 import io.vertx.ext.web.RoutingContext;
-import io.vertx.redis.client.Redis;
+import io.vertx.ext.web.handler.BodyHandler;
 import io.vertx.sqlclient.Pool;
+import io.vertx.sqlclient.Tuple;
+import io.vertx.redis.client.Redis;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -52,6 +65,10 @@ public final class MallB2b2cExtension implements AdminExtension {
 
     private B2b2cHttpHandlers httpHandlers;
     private B2b2cSettlementBatchService settlementBatchService;
+    private final AtomicReference<MerchantWithdrawalService> withdrawalServiceRef = new AtomicReference<>();
+    private final AtomicReference<WechatTransferClient> wechatTransferClientRef = new AtomicReference<>();
+    private final AtomicReference<Pool> poolRef = new AtomicReference<>();
+    private final AtomicReference<BizIdGenerator> idGeneratorRef = new AtomicReference<>();
 
     @Override
     public ModuleDescriptor descriptor() {
@@ -84,6 +101,12 @@ public final class MallB2b2cExtension implements AdminExtension {
         context.registerExclusiveService(SettlementStrategy.class, new B2b2cSettlementStrategy(pool, commissionBps));
         context.registerExclusiveService(GovernancePolicy.class, new B2b2cGovernancePolicy(pool));
         context.registerExclusiveService(MerchantDebtHook.class, debtService);
+        context.registerExclusiveService(PayoutCompensatorHook.class, scope -> {
+            MerchantWithdrawalService svc = withdrawalServiceRef.get();
+            return svc == null
+                    ? Future.succeededFuture(new PayoutCompensatorHook.CompensateCounts(0, 0))
+                    : svc.compensatePendingPayouts(scope);
+        });
         context.registerService(B2b2cMerchantDebtService.class, debtService);
     }
 
@@ -125,12 +148,30 @@ public final class MallB2b2cExtension implements AdminExtension {
         var bankAccountCipher = new BankAccountCipher(cryptoKey);
         context.registerService(BankAccountCipher.class, bankAccountCipher);
 
-        PayoutGateway payoutGateway = context.getService(PayoutGateway.class)
+        PayoutGateway defaultGateway = context.getService(PayoutGateway.class)
                 .orElseGet(() -> {
                     var mock = new MockPayoutGateway();
                     context.registerService(PayoutGateway.class, mock);
                     return mock;
                 });
+
+        WechatPayConfig wechatConfig = PaymentChannelConfigLoader.loadWechatConfig(key -> resolveSetting(context, key));
+        AlipayConfig alipayConfig = PaymentChannelConfigLoader.loadAlipayConfig(key -> resolveSetting(context, key));
+        var wechatTransferClient = new WechatTransferClient(vertx, wechatConfig);
+        var alipayTransferClient = new AlipayTransferClient(vertx, alipayConfig);
+        PayoutGatewayRegistry payoutRegistry = context.getService(PayoutGatewayRegistry.class)
+                .orElseGet(() -> {
+                    var reg = new PayoutGatewayRegistry(
+                            defaultGateway.channelCode(),
+                            defaultGateway,
+                            new WechatTransferPayoutGateway(wechatTransferClient),
+                            new AlipayTransferPayoutGateway(alipayTransferClient));
+                    context.registerService(PayoutGatewayRegistry.class, reg);
+                    return reg;
+                });
+
+        var payoutAccountService = new MerchantPayoutAccountService(pool, bankAccountCipher, idGenerator);
+        context.registerService(MerchantPayoutAccountService.class, payoutAccountService);
 
         var onboardingService = new MerchantOnboardingService(
                 pool, passwordHasher, bankAccountCipher, ledgerPort, outboxPort, authenticator, idGenerator);
@@ -144,8 +185,13 @@ public final class MallB2b2cExtension implements AdminExtension {
         context.registerService(MerchantSettlementService.class, settlementService);
 
         var withdrawalService = new MerchantWithdrawalService(
-                pool, governancePolicy, ledgerPort, outboxPort, bankAccountCipher, payoutGateway, idGenerator);
+                pool, governancePolicy, ledgerPort, outboxPort, bankAccountCipher,
+                payoutRegistry, payoutAccountService, idGenerator);
         context.registerService(MerchantWithdrawalService.class, withdrawalService);
+        withdrawalServiceRef.set(withdrawalService);
+        wechatTransferClientRef.set(wechatTransferClient);
+        poolRef.set(pool);
+        idGeneratorRef.set(idGenerator);
 
         var categoryCommissionService = new MerchantCategoryCommissionService(pool);
         context.registerService(MerchantCategoryCommissionService.class, categoryCommissionService);
@@ -166,11 +212,153 @@ public final class MallB2b2cExtension implements AdminExtension {
 
         this.httpHandlers = new B2b2cHttpHandlers(
                 onboardingService, portalAuthService, settlementService, withdrawalService,
-                categoryCommissionService, settlementBatchService, debtService,
+                payoutAccountService, categoryCommissionService, settlementBatchService, debtService,
                 governancePolicy, productService, inventoryService, shippingTemplateService,
                 couponService, orderService, shipmentService, afterSaleService);
         LOG.info("MallB2b2cExtension initialized with {} contract handlers", httpHandlers.handlers().size());
     }
+
+    @Override
+    public void registerRootRoutes(Router rootRouter, ExtensionContext context) {
+        BodyHandler rawBodyHandler = BodyHandler.create(false).setBodyLimit(1024 * 1024);
+        rootRouter.post("/api/v1/mall/webhooks/wechat/transfer")
+                .handler(rawBodyHandler)
+                .handler(this::handleWechatTransferWebhook);
+    }
+
+    private void handleWechatTransferWebhook(RoutingContext ctx) {
+        WechatTransferClient client = wechatTransferClientRef.get();
+        MerchantWithdrawalService wdService = withdrawalServiceRef.get();
+        if (client == null || wdService == null || !client.isConfigured()) {
+            replyWechat(ctx, 503, "FAIL", "WECHAT_TRANSFER is not configured");
+            return;
+        }
+        String rawBody = ctx.body() == null ? "" : ctx.body().asString();
+        Map<String, String> headers = extractHeaders(ctx);
+        MallScope scope = MallScope.system(MallScope.DEFAULT_TENANT);
+        client.verifyAndParseCallback(headers, rawBody)
+                .compose(verified -> recordTransferCallback(
+                        scope.tenantId(), verified.eventId(), verified.outBillNo(),
+                        verified.transferBillNo(), headers, rawBody, verified.rawPayload())
+                        .compose(rec -> {
+                            if (rec.duplicate()) {
+                                return Future.succeededFuture();
+                            }
+                            return wdService.handleWechatTransferCallback(scope, verified)
+                                    .compose(ignored -> markTransferCallback(
+                                            scope.tenantId(), rec.id(), "PROCESSED", null))
+                                    .recover(err -> markTransferCallback(
+                                                    scope.tenantId(), rec.id(), "FAILED", err.getMessage())
+                                            .compose(v -> Future.failedFuture(err)));
+                        }))
+                .onSuccess(ignored -> replyWechat(ctx, 200, "SUCCESS", "成功"))
+                .onFailure(err -> {
+                    LOG.warn("WeChat transfer webhook processing failed: {}", err.getMessage());
+                    replyWechat(ctx, 400, "FAIL", err.getMessage());
+                    recordFailedTransferCallback(scope.tenantId(), headers, rawBody, err.getMessage());
+                });
+    }
+
+    private Future<TransferCbRec> recordTransferCallback(String tenantId, String eventId,
+                                                         String outBillNo, String transferBillNo,
+                                                         Map<String, String> headers,
+                                                         String rawBody, String decrypted) {
+        Pool p = poolRef.get();
+        BizIdGenerator idGen = idGeneratorRef.get();
+        String cbNo = idGen.nextId("CB");
+        String normEventId = (eventId == null || eventId.isBlank()) ? null : eventId.strip();
+        String headersJson = encodeHeaders(headers);
+        return p.preparedQuery("""
+                        INSERT INTO mall_payment_callback_log
+                            (tenant_id, callback_no, channel_code, event_type, event_id,
+                             biz_no, gateway_trade_no, verify_status, process_status,
+                             raw_headers_json, raw_body, decrypted_payload,
+                             received_at, created_at)
+                        VALUES (?, ?, 'WECHAT_TRANSFER', 'PAYOUT', ?, ?, ?, 'VERIFIED', 'RECEIVED',
+                                ?, ?, ?, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))
+                        """)
+                .execute(Tuple.of(tenantId, cbNo, normEventId, outBillNo, transferBillNo,
+                        headersJson, rawBody, decrypted))
+                .map(res -> new TransferCbRec(res.property(io.vertx.mysqlclient.MySQLClient.LAST_INSERTED_ID), false))
+                .recover(cause -> {
+                    if (B2b2cSql.duplicateConstraint(cause, "uk_mall_pay_cb_event")) {
+                        return p.preparedQuery("""
+                                        INSERT INTO mall_payment_callback_log
+                                            (tenant_id, callback_no, channel_code, event_type, event_id,
+                                             biz_no, gateway_trade_no, verify_status, process_status,
+                                             raw_headers_json, raw_body, decrypted_payload, error_message,
+                                             received_at, processed_at, created_at)
+                                        VALUES (?, ?, 'WECHAT_TRANSFER', 'PAYOUT', NULL, ?, ?,
+                                                'VERIFIED', 'DUPLICATE_IGNORED', ?, ?, ?, ?,
+                                                UTC_TIMESTAMP(3), UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))
+                                        """)
+                                .execute(Tuple.of(tenantId, idGen.nextId("CB"), outBillNo, transferBillNo,
+                                        headersJson, rawBody, decrypted, "Duplicate eventId ignored: " + normEventId))
+                                .map(res -> new TransferCbRec(
+                                        res.property(io.vertx.mysqlclient.MySQLClient.LAST_INSERTED_ID), true));
+                    }
+                    return Future.failedFuture(cause);
+                });
+    }
+
+    private Future<Void> markTransferCallback(String tenantId, long logId, String status, String errMsg) {
+        String safe = errMsg == null || errMsg.length() <= 500 ? errMsg : errMsg.substring(0, 500);
+        return poolRef.get().preparedQuery("""
+                        UPDATE mall_payment_callback_log
+                        SET process_status = ?, error_message = ?, processed_at = UTC_TIMESTAMP(3)
+                        WHERE tenant_id = ? AND id = ?
+                        """)
+                .execute(Tuple.of(status, safe, tenantId, logId))
+                .mapEmpty();
+    }
+
+    private void recordFailedTransferCallback(String tenantId, Map<String, String> headers,
+                                              String rawBody, String errorMsg) {
+        Pool p = poolRef.get();
+        BizIdGenerator idGen = idGeneratorRef.get();
+        if (p == null || idGen == null) {
+            return;
+        }
+        String safe = errorMsg == null || errorMsg.length() <= 500 ? errorMsg : errorMsg.substring(0, 500);
+        p.preparedQuery("""
+                        INSERT INTO mall_payment_callback_log
+                            (tenant_id, callback_no, channel_code, event_type, event_id,
+                             verify_status, process_status, raw_headers_json, raw_body, error_message,
+                             received_at, processed_at, created_at)
+                        VALUES (?, ?, 'WECHAT_TRANSFER', 'PAYOUT', NULL, 'SIGNATURE_FAILED', 'FAILED',
+                                ?, ?, ?, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))
+                        """)
+                .execute(Tuple.of(tenantId, idGen.nextId("CB"),
+                        encodeHeaders(headers), rawBody, safe));
+    }
+
+    private static String encodeHeaders(Map<String, String> headers) {
+        var json = new JsonObject();
+        if (headers != null) {
+            headers.forEach(json::put);
+        }
+        return json.encode();
+    }
+
+    private static Map<String, String> extractHeaders(RoutingContext ctx) {
+        var map = new LinkedHashMap<String, String>();
+        for (Map.Entry<String, String> entry : ctx.request().headers()) {
+            map.put(entry.getKey(), entry.getValue());
+        }
+        return map;
+    }
+
+    private static void replyWechat(RoutingContext ctx, int statusCode, String code, String message) {
+        if (ctx.response().ended()) {
+            return;
+        }
+        ctx.response()
+                .setStatusCode(statusCode)
+                .putHeader("Content-Type", "application/json; charset=utf-8")
+                .end(new JsonObject().put("code", code).put("message", message).encode());
+    }
+
+    private record TransferCbRec(long id, boolean duplicate) {}
 
     @Override
     public Future<Void> stop() {

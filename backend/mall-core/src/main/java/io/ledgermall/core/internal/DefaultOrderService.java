@@ -25,6 +25,7 @@ import io.ledgermall.core.model.OrderPromoAllocation;
 import io.ledgermall.core.model.OrderStatus;
 import io.ledgermall.core.model.PageResult;
 import io.ledgermall.core.model.PayOrder;
+import io.ledgermall.core.model.PayOrderDetail;
 import io.ledgermall.core.model.PayOrderStatus;
 import io.ledgermall.core.model.PaymentCallbackResult;
 import io.ledgermall.core.model.PlaceOrderResult;
@@ -213,21 +214,37 @@ public final class DefaultOrderService implements OrderService {
             String buyerRemark = normalizeOptional(command.buyerRemark(), "buyerRemark", 255);
             String regionCode = normalizeRegionCode(command.receiverRegionCode());
             String payChannel = normalizePayChannel(command.payChannel());
+            String tradeType = normalizeOptional(command.tradeType(), "tradeType", 24);
+            String openId = normalizeOptional(command.openId(), "openId", 128);
+            String returnUrl = normalizeOptional(command.returnUrl(), "returnUrl", 512);
             int ttlSeconds = command.ttlSeconds() == null ? DEFAULT_TTL_SECONDS : command.ttlSeconds();
             require(ttlSeconds >= 1 && ttlSeconds <= MAX_TTL_SECONDS, "ttlSeconds",
                     "ttlSeconds must be between 1 and " + MAX_TTL_SECONDS);
 
+            Future<Void> channelCheckFuture = Future.succeededFuture();
             if (!LEDGER_BALANCE_CHANNEL.equals(payChannel)) {
-                paymentGatewayRegistry.require(payChannel);
+                PaymentGateway gateway = paymentGatewayRegistry.require(payChannel);
+                if (!gateway.isConfigured()) {
+                    return Future.failedFuture(new MallException(
+                            MallErrorCode.PAYMENT_CHANNEL_DISABLED, "payChannel",
+                            "Payment channel is not configured: " + payChannel));
+                }
+                channelCheckFuture = repository.isPaymentChannelEnabled(pool, scope.tenantId(), payChannel)
+                        .compose(enabled -> Boolean.TRUE.equals(enabled)
+                                ? Future.succeededFuture()
+                                : Future.failedFuture(new MallException(
+                                        MallErrorCode.PAYMENT_CHANNEL_DISABLED, "payChannel",
+                                        "Payment channel is disabled: " + payChannel)));
             }
 
             // Phase A (outside transaction): fast-path idempotency check, then pricing/split/promo and account setup.
-            return repository.findPayOrderByIdempotencyKey(pool, scope.tenantId(), memberId, idempotencyKey)
+            return channelCheckFuture.compose(ignored ->
+                    repository.findPayOrderByIdempotencyKey(pool, scope.tenantId(), memberId, idempotencyKey))
                     .compose(existing -> {
                         if (existing != null) {
                             return loadPayOrderDetails(scope.tenantId(), existing)
                                     .map(details -> new PlaceOrderResult(existing, details, null, true))
-                                    .compose(res -> completePlaceOrderPhaseC(scope, res));
+                                    .compose(res -> completePlaceOrderPhaseC(scope, res, openId, returnUrl));
                         }
                         return buildCheckoutPlan(scope, memberId, command.items(), command.fromCart(),
                                         command.couponNo(), regionCode)
@@ -247,7 +264,8 @@ public final class DefaultOrderService implements OrderService {
                                                     new AccountSpec("BUYER_BALANCE", memberId, plan.preview().currency())))
                                             : Future.succeededFuture(Map.of());
                                     return accountsFuture.compose(resolvedAccounts -> executePlaceOrderTx(
-                                            scope, memberId, idempotencyKey, payChannel, ttlSeconds,
+                                            scope, memberId, idempotencyKey, payChannel, tradeType,
+                                            openId, returnUrl, ttlSeconds,
                                             receiverName, receiverMobile, receiverAddress, buyerRemark,
                                             command.fromCart(), plan, resolvedAccounts));
                                 })
@@ -255,7 +273,7 @@ public final class DefaultOrderService implements OrderService {
                                     if (cause instanceof EarlyIdemReplaySignal sig) {
                                         return loadPayOrderDetails(scope.tenantId(), sig.payOrder())
                                                 .map(details -> new PlaceOrderResult(sig.payOrder(), details, null, true))
-                                                .compose(res -> completePlaceOrderPhaseC(scope, res));
+                                                .compose(res -> completePlaceOrderPhaseC(scope, res, openId, returnUrl));
                                     }
                                     return Future.failedFuture(cause);
                                 });
@@ -271,14 +289,60 @@ public final class DefaultOrderService implements OrderService {
             require(rawCallback != null, "rawCallback", "rawCallback is required");
             String channelCode = requireNonBlank(channel, "channel", 32);
             PaymentGateway gateway = paymentGatewayRegistry.require(channelCode);
-            return gateway.verifyAndParseCallback(scope, rawCallback).compose(verified -> {
-                if (verified.status() != CallbackPaymentStatus.SUCCEEDED) {
-                    return loadPayOrderAndOrders(scope.tenantId(), verified.payOrderNo())
-                            .map(loaded -> new PaymentCallbackResult(loaded.payOrder(), loaded.orders(), false));
+            return gateway.verifyAndParseCallback(scope, rawCallback)
+                    .compose(verified -> captureVerifiedPayment(scope, channelCode, verified));
+        });
+    }
+
+    @Override
+    public Future<PaymentCallbackResult> captureVerifiedPayment(MallScope scope, String channel,
+                                                                VerifiedPaymentCallback verified) {
+        return checked(() -> {
+            require(scope != null, "scope", "scope is required");
+            require(verified != null, "verified", "verified callback is required");
+            String channelCode = requireNonBlank(channel, "channel", 32);
+            if (verified.status() != CallbackPaymentStatus.SUCCEEDED) {
+                return loadPayOrderAndOrders(scope.tenantId(), verified.payOrderNo())
+                        .map(loaded -> new PaymentCallbackResult(loaded.payOrder(), loaded.orders(), false));
+            }
+            return capturePayment(scope, verified.payOrderNo(), channelCode,
+                    verified.gatewayTradeNo(), verified.paidAmountCents(), null);
+        });
+    }
+
+    @Override
+    public Future<PayOrderDetail> getMemberPayOrder(MallScope scope, long memberId, String payOrderNo) {
+        return checked(() -> {
+            require(scope != null, "scope", "scope is required");
+            require(memberId > 0, "memberId", "memberId must be positive");
+            String normalizedPayOrderNo = requireNonBlank(payOrderNo, "payOrderNo", 64);
+            return loadPayOrderAndOrders(scope.tenantId(), normalizedPayOrderNo).map(loaded -> {
+                PayOrder payOrder = loaded.payOrder();
+                if (payOrder.memberId() != memberId) {
+                    throw new MallException(
+                            MallErrorCode.PAY_ORDER_NOT_FOUND, "payOrderNo",
+                            "PayOrder not found: " + normalizedPayOrderNo);
                 }
-                return capturePayment(scope, verified.payOrderNo(), channelCode,
-                        verified.gatewayTradeNo(), verified.paidAmountCents(), null);
+                PaymentInitiation initiation = reconstructInitiation(payOrder);
+                return new PayOrderDetail(payOrder, loaded.orders(), initiation);
             });
+        });
+    }
+
+    @Override
+    public Future<List<PayOrder>> listExpiredUnpaidExternalPayOrders(MallScope scope, int limit) {
+        return checked(() -> {
+            require(scope != null, "scope", "scope is required");
+            int safeLimit = Math.max(1, Math.min(200, limit));
+            return repository.listExpiredUnpaidExternalPayOrders(pool, scope.tenantId(), safeLimit);
+        });
+    }
+
+    @Override
+    public Future<Void> touchPayOrderLastQueried(MallScope scope, long payOrderId) {
+        return checked(() -> {
+            require(scope != null, "scope", "scope is required");
+            return repository.touchPayOrderLastQueried(pool, scope.tenantId(), payOrderId);
         });
     }
 
@@ -322,7 +386,61 @@ public final class DefaultOrderService implements OrderService {
         return checked(() -> {
             require(scope != null, "scope", "scope is required");
             String normalizedPayOrderNo = requireNonBlank(payOrderNo, "payOrderNo", 64);
-            return closePayOrderInternal(scope, null, normalizedPayOrderNo, "PAYMENT_TIMEOUT", true);
+            return repository.findPayOrderByNo(pool, scope.tenantId(), normalizedPayOrderNo).compose(payOrder -> {
+                if (payOrder == null || payOrder.status() != PayOrderStatus.UNPAID) {
+                    return closePayOrderInternal(scope, null, normalizedPayOrderNo, "PAYMENT_TIMEOUT", true);
+                }
+                if (LEDGER_BALANCE_CHANNEL.equals(payOrder.payChannel())
+                        || DEFAULT_PAY_CHANNEL.equals(payOrder.payChannel())) {
+                    return closePayOrderInternal(scope, null, normalizedPayOrderNo, "PAYMENT_TIMEOUT", true);
+                }
+                PaymentGateway gateway = paymentGatewayRegistry.find(payOrder.payChannel()).orElse(null);
+                if (gateway == null || !gateway.isConfigured()) {
+                    return closePayOrderInternal(scope, null, normalizedPayOrderNo, "PAYMENT_TIMEOUT", true);
+                }
+                // Paid-wins invariant: query upstream before closing expired external PayOrder
+                return gateway.queryOrder(scope, new PaymentGateway.GatewayOrderQueryRequest(
+                                payOrder.payOrderNo(), payOrder.gatewayTradeNo()))
+                        .compose(queryRes -> {
+                            if (queryRes.status() == CallbackPaymentStatus.SUCCEEDED) {
+                                return capturePayment(scope, payOrder.payOrderNo(), payOrder.payChannel(),
+                                                queryRes.gatewayTradeNo(), queryRes.paidAmountCents(), null)
+                                        .map(ignored -> new TimeoutCloseResult(
+                                                payOrder.payOrderNo(), false, PayOrderStatus.PAID));
+                            }
+                            return gateway.closeOrder(scope, new PaymentGateway.GatewayCloseRequest(
+                                            payOrder.payOrderNo(), payOrder.gatewayTradeNo()))
+                                    .recover(ignored -> Future.succeededFuture(new PaymentGateway.GatewayCloseResult(
+                                            payOrder.payOrderNo(), false, "close_error")))
+                                    .compose(closeRes -> {
+                                        if (!closeRes.closed()) {
+                                            return gateway.queryOrder(scope, new PaymentGateway.GatewayOrderQueryRequest(
+                                                            payOrder.payOrderNo(), payOrder.gatewayTradeNo()))
+                                                    .compose(recheck -> {
+                                                        if (recheck.status() == CallbackPaymentStatus.SUCCEEDED) {
+                                                            return capturePayment(scope, payOrder.payOrderNo(),
+                                                                            payOrder.payChannel(),
+                                                                            recheck.gatewayTradeNo(),
+                                                                            recheck.paidAmountCents(), null)
+                                                                    .map(ignored -> new TimeoutCloseResult(
+                                                                            payOrder.payOrderNo(), false,
+                                                                            PayOrderStatus.PAID));
+                                                        }
+                                                        return closePayOrderInternal(scope, null, normalizedPayOrderNo,
+                                                                "PAYMENT_TIMEOUT", true);
+                                                    });
+                                        }
+                                        return closePayOrderInternal(scope, null, normalizedPayOrderNo,
+                                                "PAYMENT_TIMEOUT", true);
+                                    });
+                        })
+                        .recover(cause -> {
+                            LOG.warn("Upstream queryOrder failed during timeout close for {}; leaving UNPAID for compensator",
+                                    normalizedPayOrderNo, cause);
+                            return Future.succeededFuture(new TimeoutCloseResult(
+                                    normalizedPayOrderNo, false, PayOrderStatus.UNPAID));
+                        });
+            });
         });
     }
 
@@ -738,7 +856,8 @@ public final class DefaultOrderService implements OrderService {
     // ---- Place order Phase B + Phase C ----
 
     private Future<PlaceOrderResult> executePlaceOrderTx(MallScope scope, long memberId, String idempotencyKey,
-                                                         String payChannel, int ttlSeconds,
+                                                         String payChannel, String tradeType,
+                                                         String openId, String returnUrl, int ttlSeconds,
                                                          String receiverName, String receiverMobile,
                                                          String receiverAddress, String buyerRemark,
                                                          boolean fromCart, CheckoutPlan checkoutPlan,
@@ -754,7 +873,7 @@ public final class DefaultOrderService implements OrderService {
                                 preview.currency(), preview.goodsAmountCents(), preview.shippingAmountCents(),
                                 preview.totalDiscountCents(), preview.platformDiscountCents(),
                                 preview.merchantDiscountCents(), preview.payAmountCents(),
-                                payChannel, preview.couponNo(), expiresAt)
+                                payChannel, tradeType, preview.couponNo(), expiresAt)
                         .recover(cause -> {
                             if (duplicateConstraint(cause, "uk_mall_pay_order_idem")) {
                                 return Future.failedFuture(new DuplicateIdemKeySignal());
@@ -843,7 +962,7 @@ public final class DefaultOrderService implements OrderService {
                     }
                     return Future.failedFuture(cause);
                 })
-                .compose(result -> completePlaceOrderPhaseC(scope, result));
+                .compose(result -> completePlaceOrderPhaseC(scope, result, openId, returnUrl));
     }
 
     private Future<List<OrderDetail>> insertOrdersAndItems(SqlConnection conn, String tenantId, long memberId,
@@ -901,7 +1020,8 @@ public final class DefaultOrderService implements OrderService {
         return chain.map(pair -> new OrderDetail(order, pair.items(), pair.allocations()));
     }
 
-    private Future<PlaceOrderResult> completePlaceOrderPhaseC(MallScope scope, PlaceOrderResult txResult) {
+    private Future<PlaceOrderResult> completePlaceOrderPhaseC(MallScope scope, PlaceOrderResult txResult,
+                                                              String openId, String returnUrl) {
         PayOrder payOrder = txResult.payOrder();
         if (payOrder.payAmountCents() == 0L) {
             if (payOrder.status() == PayOrderStatus.PAID) {
@@ -915,15 +1035,43 @@ public final class DefaultOrderService implements OrderService {
         if (LEDGER_BALANCE_CHANNEL.equals(payOrder.payChannel()) || payOrder.status() != PayOrderStatus.UNPAID) {
             return Future.succeededFuture(txResult);
         }
+        PaymentInitiation existingInitiation = reconstructInitiation(payOrder);
+        if (existingInitiation != null) {
+            return Future.succeededFuture(new PlaceOrderResult(
+                    payOrder, txResult.orders(), existingInitiation, txResult.idempotentReplay()));
+        }
         PaymentGateway gateway = paymentGatewayRegistry.require(payOrder.payChannel());
         return gateway.createPayment(scope, new CreatePaymentRequest(
                         payOrder.payOrderNo(),
                         payOrder.payAmountCents(),
                         payOrder.currency(),
                         "LedgerMall Order " + payOrder.payOrderNo(),
-                        payOrder.expiresAt()))
-                .map(initiation -> new PlaceOrderResult(
-                        payOrder, txResult.orders(), initiation, txResult.idempotentReplay()));
+                        payOrder.expiresAt(),
+                        payOrder.tradeType(),
+                        openId,
+                        null,
+                        returnUrl))
+                .compose(initiation -> repository.updatePayOrderInitiation(
+                                pool, scope.tenantId(), payOrder.id(),
+                                initiation.gatewayOrderNo(), initiation.payUrl(), initiation.extraParams())
+                        .compose(ignored -> repository.findPayOrderById(pool, scope.tenantId(), payOrder.id()))
+                        .map(updated -> new PlaceOrderResult(
+                                updated != null ? updated : payOrder,
+                                txResult.orders(), initiation, txResult.idempotentReplay())));
+    }
+
+    private static PaymentInitiation reconstructInitiation(PayOrder payOrder) {
+        if (payOrder.status() != PayOrderStatus.UNPAID) {
+            return null;
+        }
+        if (payOrder.payUrl() == null && payOrder.paymentParams() == null) {
+            return null;
+        }
+        String gwOrderNo = (payOrder.gatewayOrderNo() != null && !payOrder.gatewayOrderNo().isBlank())
+                ? payOrder.gatewayOrderNo()
+                : payOrder.payOrderNo();
+        String payUrl = payOrder.payUrl() != null ? payOrder.payUrl() : "";
+        return new PaymentInitiation(payOrder.payChannel(), gwOrderNo, payUrl, payOrder.paymentParams());
     }
 
     private Future<PlaceOrderResult> replayPlaceOrderAfterRollback(MallScope scope, long memberId,

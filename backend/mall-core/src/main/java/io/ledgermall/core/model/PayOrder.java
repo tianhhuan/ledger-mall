@@ -1,6 +1,7 @@
 package io.ledgermall.core.model;
 
 import java.time.Instant;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -9,10 +10,25 @@ import java.util.Objects;
 public record PayOrder(long id, String tenantId, String payOrderNo, String idempotencyKey, long memberId,
                        String currency, long goodsAmountCents, long shippingAmountCents,
                        long totalDiscountCents, long platformDiscountCents, long merchantDiscountCents,
-                       long payAmountCents, String payChannel, String gatewayTradeNo,
+                       long payAmountCents, String payChannel, String tradeType, String gatewayTradeNo,
+                       String gatewayOrderNo, String payUrl, Map<String, Object> paymentParams,
                        String ledgerHoldId, Long ledgerTxId, String couponNo, PayOrderStatus status,
                        Instant expiresAt, Instant paidAt, Instant closedAt, String closeReason,
-                       long version, Instant createdAt, Instant updatedAt) {
+                       Instant lastQueriedAt, long version, Instant createdAt, Instant updatedAt) {
+    public PayOrder(long id, String tenantId, String payOrderNo, String idempotencyKey, long memberId,
+                    String currency, long goodsAmountCents, long shippingAmountCents,
+                    long totalDiscountCents, long platformDiscountCents, long merchantDiscountCents,
+                    long payAmountCents, String payChannel, String gatewayTradeNo,
+                    String ledgerHoldId, Long ledgerTxId, String couponNo, PayOrderStatus status,
+                    Instant expiresAt, Instant paidAt, Instant closedAt, String closeReason,
+                    long version, Instant createdAt, Instant updatedAt) {
+        this(id, tenantId, payOrderNo, idempotencyKey, memberId, currency, goodsAmountCents,
+                shippingAmountCents, totalDiscountCents, platformDiscountCents, merchantDiscountCents,
+                payAmountCents, payChannel, null, gatewayTradeNo, null, null, null,
+                ledgerHoldId, ledgerTxId, couponNo, status, expiresAt, paidAt, closedAt,
+                closeReason, null, version, createdAt, updatedAt);
+    }
+
     public PayOrder {
         Objects.requireNonNull(tenantId, "tenantId");
         Objects.requireNonNull(payOrderNo, "payOrderNo");
@@ -23,5 +39,6 @@ public record PayOrder(long id, String tenantId, String payOrderNo, String idemp
         Objects.requireNonNull(expiresAt, "expiresAt");
         Objects.requireNonNull(createdAt, "createdAt");
         Objects.requireNonNull(updatedAt, "updatedAt");
+        paymentParams = paymentParams == null ? null : Map.copyOf(paymentParams);
     }
 }

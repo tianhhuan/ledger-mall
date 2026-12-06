@@ -16,6 +16,16 @@ export type CurrentUserResponse = AdminSchemas['CurrentUser']
 export type SystemModule = AdminSchemas['SystemModule']
 export type ReconcileLogView = AdminSchemas['MallOpsReconcileLogView']
 export type ReconcileLogPage = AdminSchemas['MallOpsReconcileLogPage']
+export type AdminPaymentChannelView = AdminSchemas['MallAdminPaymentChannelView']
+export type UpdatePaymentChannelRequest = AdminSchemas['MallAdminUpdatePaymentChannelRequest']
+export type PaymentCallbackLogView = AdminSchemas['MallPaymentCallbackLogView']
+export type PaymentCallbackLogPage = AdminSchemas['MallPaymentCallbackLogPage']
+export type PaymentCompensateResponse = AdminSchemas['MallPaymentCompensateResult']
+export type ChannelBillBatchView = AdminSchemas['MallChannelBillBatchView']
+export type ChannelBillBatchPage = AdminSchemas['MallChannelBillBatchPage']
+export type ChannelBillItemView = AdminSchemas['MallChannelBillItemView']
+export type ChannelBillItemPage = AdminSchemas['MallChannelBillItemPage']
+export type ReconcileChannelBillRequest = AdminSchemas['MallChannelBillReconcileRequest']
 
 // Categories
 export type CategoryView = AdminSchemas['MallCategoryView']
@@ -137,6 +147,69 @@ export function createAdminApi(options: CreateAdminApiOptions = {}) {
     },
     async triggerReconcileNow(): Promise<ReconcileLogView> {
       return unwrapData(await client.POST('/api/v1/mall/admin/ops/reconcile-now'))
+    },
+
+    // Payment Channels, Callbacks, Compensator & T+1 Bills
+    async listPaymentChannels(): Promise<AdminPaymentChannelView[]> {
+      const res = unwrapData(await client.GET('/api/v1/mall/admin/payment-channels'))
+      return res.items
+    },
+    async updatePaymentChannel(
+      channelCode: string,
+      body: UpdatePaymentChannelRequest,
+    ): Promise<AdminPaymentChannelView> {
+      return unwrapData(
+        await client.PUT('/api/v1/mall/admin/payment-channels/{channelCode}', {
+          params: { path: { channelCode } },
+          body,
+        }),
+      )
+    },
+    async listPaymentCallbacks(query?: {
+      page?: number
+      pageSize?: number
+      channelCode?: string
+      verifyStatus?: 'VERIFIED' | 'SIGNATURE_FAILED' | 'DECRYPT_FAILED' | 'PARSE_FAILED'
+      bizNo?: string
+    }): Promise<PaymentCallbackLogPage> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/admin/payment-callbacks', {
+          params: { query },
+        }),
+      )
+    },
+    async triggerPaymentCompensate(): Promise<PaymentCompensateResponse> {
+      return unwrapData(await client.POST('/api/v1/mall/admin/payment-compensate-now'))
+    },
+    async reconcileChannelBill(body: ReconcileChannelBillRequest): Promise<ChannelBillBatchView> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/admin/channel-bills/reconcile', { body }),
+      )
+    },
+    async listChannelBills(query?: {
+      page?: number
+      pageSize?: number
+      channelCode?: string
+    }): Promise<ChannelBillBatchPage> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/admin/channel-bills', {
+          params: { query },
+        }),
+      )
+    },
+    async listChannelBillItems(
+      batchNo: string,
+      query?: {
+        page?: number
+        pageSize?: number
+        reconcileStatus?: 'MATCHED' | 'AMOUNT_MISMATCH' | 'LOCAL_MISSING' | 'CHANNEL_MISSING'
+      },
+    ): Promise<ChannelBillItemPage> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/admin/channel-bills/{batchNo}/items', {
+          params: { path: { batchNo }, query },
+        }),
+      )
     },
 
     // Categories

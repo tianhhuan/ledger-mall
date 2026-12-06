@@ -2,6 +2,7 @@ package io.ledgermall.b2b2c;
 
 import io.adminplatform.api.ApiException;
 import io.adminplatform.api.AuthPrincipal;
+import io.ledgermall.b2b2c.MerchantPayoutAccount.ChannelType;
 import io.ledgermall.b2b2c.MerchantOnboardingService.SubmitApplicationCommand;
 import io.ledgermall.core.command.AddSkuCommand;
 import io.ledgermall.core.command.AdjustInventoryCommand;
@@ -73,6 +74,7 @@ final class B2b2cHttpHandlers {
     private final MerchantPortalAuthService portalAuthService;
     private final MerchantSettlementService settlementService;
     private final MerchantWithdrawalService withdrawalService;
+    private final MerchantPayoutAccountService payoutAccountService;
     private final MerchantCategoryCommissionService categoryCommissionService;
     private final B2b2cSettlementBatchService settlementBatchService;
     private final B2b2cMerchantDebtService merchantDebtService;
@@ -89,6 +91,7 @@ final class B2b2cHttpHandlers {
                       MerchantPortalAuthService portalAuthService,
                       MerchantSettlementService settlementService,
                       MerchantWithdrawalService withdrawalService,
+                      MerchantPayoutAccountService payoutAccountService,
                       MerchantCategoryCommissionService categoryCommissionService,
                       B2b2cSettlementBatchService settlementBatchService,
                       B2b2cMerchantDebtService merchantDebtService,
@@ -104,6 +107,7 @@ final class B2b2cHttpHandlers {
         this.portalAuthService = Objects.requireNonNull(portalAuthService, "portalAuthService");
         this.settlementService = Objects.requireNonNull(settlementService, "settlementService");
         this.withdrawalService = Objects.requireNonNull(withdrawalService, "withdrawalService");
+        this.payoutAccountService = Objects.requireNonNull(payoutAccountService, "payoutAccountService");
         this.categoryCommissionService = Objects.requireNonNull(categoryCommissionService, "categoryCommissionService");
         this.settlementBatchService = Objects.requireNonNull(settlementBatchService, "settlementBatchService");
         this.merchantDebtService = Objects.requireNonNull(merchantDebtService, "merchantDebtService");
@@ -163,12 +167,18 @@ final class B2b2cHttpHandlers {
                 Map.entry("mallAdminListSettlements", this::adminListSettlements),
                 Map.entry("mallMerchantListSettlements", this::merchantListSettlements),
                 Map.entry("mallMerchantConfirmSettlement", this::merchantConfirmSettlement),
-                // Withdrawals & payout (6)
+                // Payout accounts & withdrawals (12)
+                Map.entry("mallMerchantListPayoutAccounts", this::merchantListPayoutAccounts),
+                Map.entry("mallMerchantCreatePayoutAccount", this::merchantCreatePayoutAccount),
+                Map.entry("mallMerchantUpdatePayoutAccount", this::merchantUpdatePayoutAccount),
+                Map.entry("mallMerchantDisablePayoutAccount", this::merchantDisablePayoutAccount),
+                Map.entry("mallMerchantSetDefaultPayoutAccount", this::merchantSetDefaultPayoutAccount),
                 Map.entry("mallMerchantApplyWithdrawal", this::merchantApplyWithdrawal),
                 Map.entry("mallMerchantListWithdrawals", this::merchantListWithdrawals),
                 Map.entry("mallMerchantCancelWithdrawal", this::merchantCancelWithdrawal),
                 Map.entry("mallAdminListWithdrawals", this::adminListWithdrawals),
                 Map.entry("mallAdminApproveWithdrawalPayout", this::adminApproveWithdrawalPayout),
+                Map.entry("mallAdminSyncWithdrawalPayout", this::adminSyncWithdrawalPayout),
                 Map.entry("mallAdminRejectWithdrawal", this::adminRejectWithdrawal),
                 // Phase 2B category commissions & batch settlement jobs (5)
                 Map.entry("mallAdminListMerchantCategoryCommissions", this::adminListCategoryCommissions),
@@ -703,7 +713,63 @@ final class B2b2cHttpHandlers {
                 .map(B2b2cJson::settlementDetail);
     }
 
-    // ---- Withdrawals & payout ----
+    // ---- Payout accounts, withdrawals & payout ----
+
+    private Future<JsonObject> merchantListPayoutAccounts(RoutingContext ctx) {
+        MerchantPrincipal principal = requireMerchantPrincipal(ctx, FINANCE_ROLES);
+        return payoutAccountService.listAccounts(merchantScope(principal), principal)
+                .map(B2b2cJson::payoutAccountList);
+    }
+
+    private Future<JsonObject> merchantCreatePayoutAccount(RoutingContext ctx) {
+        MerchantPrincipal principal = requireMerchantPrincipal(ctx, FINANCE_ROLES);
+        JsonObject body = body(ctx);
+        ChannelType channelType = requireEnum(body.getString("channelType"), ChannelType.class, "channelType");
+        boolean isDefault = Boolean.TRUE.equals(body.getBoolean("isDefault"));
+        JsonObject extraMeta = body.getJsonObject("extraMeta");
+        return payoutAccountService.createAccount(
+                        merchantScope(principal),
+                        principal,
+                        channelType,
+                        body.getString("accountName"),
+                        body.getString("accountHolder"),
+                        body.getString("accountIdentifier"),
+                        extraMeta,
+                        isDefault)
+                .map(B2b2cJson::payoutAccount);
+    }
+
+    private Future<JsonObject> merchantUpdatePayoutAccount(RoutingContext ctx) {
+        MerchantPrincipal principal = requireMerchantPrincipal(ctx, FINANCE_ROLES);
+        String accountNo = ctx.pathParam("accountNo");
+        JsonObject body = body(ctx);
+        long version = body.getValue("version") instanceof Number n ? n.longValue() : -1L;
+        JsonObject extraMeta = body.getJsonObject("extraMeta");
+        return payoutAccountService.updateAccount(
+                        merchantScope(principal),
+                        principal,
+                        accountNo,
+                        body.getString("accountName"),
+                        body.getString("accountHolder"),
+                        body.getString("accountIdentifier"),
+                        extraMeta,
+                        version)
+                .map(B2b2cJson::payoutAccount);
+    }
+
+    private Future<JsonObject> merchantDisablePayoutAccount(RoutingContext ctx) {
+        MerchantPrincipal principal = requireMerchantPrincipal(ctx, FINANCE_ROLES);
+        String accountNo = ctx.pathParam("accountNo");
+        return payoutAccountService.disableAccount(merchantScope(principal), principal, accountNo)
+                .map(B2b2cJson::payoutAccount);
+    }
+
+    private Future<JsonObject> merchantSetDefaultPayoutAccount(RoutingContext ctx) {
+        MerchantPrincipal principal = requireMerchantPrincipal(ctx, FINANCE_ROLES);
+        String accountNo = ctx.pathParam("accountNo");
+        return payoutAccountService.setDefaultAccount(merchantScope(principal), principal, accountNo)
+                .map(B2b2cJson::payoutAccount);
+    }
 
     private Future<JsonObject> merchantApplyWithdrawal(RoutingContext ctx) {
         MerchantPrincipal principal = requireMerchantPrincipal(ctx, FINANCE_ROLES);
@@ -712,7 +778,8 @@ final class B2b2cHttpHandlers {
         return withdrawalService.applyWithdrawal(merchantScope(principal), principal,
                         body.getString("idempotencyKey"),
                         body.getString("settlementNo"),
-                        amountCents)
+                        amountCents,
+                        body.getString("payoutAccountNo"))
                 .map(B2b2cJson::withdrawalDetail);
     }
 
@@ -752,6 +819,13 @@ final class B2b2cHttpHandlers {
         JsonObject body = body(ctx);
         String remark = body == null ? null : body.getString("remark");
         return withdrawalService.approveAndPayout(adminScope(admin), withdrawalNo, remark)
+                .map(B2b2cJson::withdrawalDetail);
+    }
+
+    private Future<JsonObject> adminSyncWithdrawalPayout(RoutingContext ctx) {
+        AuthPrincipal admin = requireAdminPrincipal(ctx);
+        String withdrawalNo = ctx.pathParam("withdrawalNo");
+        return withdrawalService.syncPayout(adminScope(admin), withdrawalNo)
                 .map(B2b2cJson::withdrawalDetail);
     }
 
@@ -1028,7 +1102,8 @@ final class B2b2cHttpHandlers {
                 case MERCHANT_FROZEN, MERCHANT_ROLE_FORBIDDEN, MERCHANT_SCOPE_DENIED ->
                         new ApiException(403, "MALL_" + b2b.code().name(), b2b.getMessage());
                 case MERCHANT_NOT_FOUND, MERCHANT_APPLICATION_NOT_FOUND, MERCHANT_OPERATOR_NOT_FOUND,
-                        SETTLEMENT_NOT_FOUND, WITHDRAWAL_NOT_FOUND, CATEGORY_NOT_FOUND ->
+                        SETTLEMENT_NOT_FOUND, WITHDRAWAL_NOT_FOUND, PAYOUT_ACCOUNT_NOT_FOUND,
+                        CATEGORY_NOT_FOUND ->
                         new ApiException(404, "MALL_" + b2b.code().name(), b2b.getMessage());
                 case MERCHANT_CODE_EXISTS, MERCHANT_LICENSE_EXISTS, MERCHANT_USERNAME_EXISTS,
                         APPLICATION_STATE_CONFLICT, SETTLEMENT_EMPTY_PERIOD, SETTLEMENT_STATE_CONFLICT,

@@ -61,6 +61,7 @@ const canPayout = computed(() => auth.hasPermission('mall:settlement:payout'))
 const drawerOpen = ref(false)
 const selected = shallowRef<WithdrawalDetailView | null>(null)
 
+const syncLoading = ref(false)
 const confirmOpen = ref(false)
 const confirmMode = ref<'approve' | 'retry' | 'reject' | 'close-failed'>('approve')
 
@@ -137,6 +138,28 @@ function openDrawer(item: WithdrawalDetailView) {
   drawerOpen.value = true
 }
 
+async function handleSyncPayout() {
+  if (!selected.value) return
+  const no = selected.value.withdrawal.withdrawalNo
+  syncLoading.value = true
+  try {
+    const updated = await b2b2cApi.syncWithdrawalPayout(no)
+    selected.value = updated
+    if (updated.withdrawal.status === 'PAID') {
+      toast.success(`提现单 ${no} 查单同步成功：已打款（PAID）`)
+    } else if (updated.withdrawal.status === 'PAYOUT_FAILED') {
+      toast.warning(`提现单 ${no} 查单返回通道失败（PAYOUT_FAILED），Hold 继续锁定`)
+    } else {
+      toast.info(`提现单 ${no} 同步完成，当前状态：${updated.withdrawal.status} (${updated.withdrawal.payoutOutcomeStatus ?? 'PENDING'})`)
+    }
+    await fetchWithdrawals()
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : '主动查单同步失败')
+  } finally {
+    syncLoading.value = false
+  }
+}
+
 function triggerConfirm(mode: 'approve' | 'retry' | 'reject' | 'close-failed') {
   confirmMode.value = mode
   confirmOpen.value = true
@@ -200,6 +223,7 @@ onMounted(() => {
             { label: '全部提现状态', value: '' },
             { label: '待审核 (PENDING_APPROVAL)', value: 'PENDING_APPROVAL' },
             { label: '打款处理中 (PAYING)', value: 'PAYING' },
+            { label: '待收款方确认 (WAIT_USER_CONFIRM)', value: 'WAIT_USER_CONFIRM' },
             { label: '已打款 (PAID)', value: 'PAID' },
             { label: '打款通道失败 (PAYOUT_FAILED)', value: 'PAYOUT_FAILED' },
             { label: '已驳回 (REJECTED)', value: 'REJECTED' },
@@ -318,6 +342,44 @@ onMounted(() => {
         </DrawerHeader>
 
         <DrawerBody v-if="selected" class="space-y-5">
+          <!-- PAYING UNKNOWN / WAIT_USER_CONFIRM banners -->
+          <div
+            v-if="
+              selected.withdrawal.status === 'PAYING' &&
+              selected.withdrawal.payoutOutcomeStatus === 'UNKNOWN'
+            "
+            role="alert"
+            data-testid="payout-unknown-banner"
+            class="flex items-start gap-3 rounded-xl border border-warning/40 bg-warning/10 p-4 text-sm text-warning"
+          >
+            <AlertTriangle class="mt-0.5 size-5 shrink-0" />
+            <div class="space-y-1">
+              <p class="font-semibold">
+                打款结果未知 (UNKNOWN)，保持 PAYING 锁单状态，严禁重新生成新 payoutRequestNo
+              </p>
+              <p class="text-xs opacity-90">
+                请点击右侧「使用原单号查单同步」或等待巡检补偿器基于原 payoutRequestNo (
+                {{ selected.withdrawal.payoutRequestNo }}
+                ) 主动查询收敛。
+              </p>
+            </div>
+          </div>
+
+          <div
+            v-else-if="selected.withdrawal.status === 'WAIT_USER_CONFIRM'"
+            role="status"
+            data-testid="payout-wait-confirm-banner"
+            class="flex items-start gap-3 rounded-xl border border-info/40 bg-info/10 p-4 text-sm text-foreground"
+          >
+            <AlertTriangle class="mt-0.5 size-5 shrink-0 text-info" />
+            <div class="space-y-1">
+              <p class="font-semibold">等待微信收款方确认收款（WAIT_USER_CONFIRM）</p>
+              <p class="text-xs text-muted-foreground">
+                账本 Hold 继续保持锁定，待收款方确认后由异步 Webhook 或查单同步自动完成结算（PAID）。
+              </p>
+            </div>
+          </div>
+
           <!-- PAYOUT_FAILED prominent warning banner -->
           <div
             v-if="selected.withdrawal.status === 'PAYOUT_FAILED'"
@@ -363,6 +425,19 @@ onMounted(() => {
                 >
                   <XCircle class="size-3.5" />
                   驳回并释放冻结
+                </Button>
+              </template>
+
+              <template v-else-if="selected.withdrawal.status === 'PAYING' || selected.withdrawal.status === 'WAIT_USER_CONFIRM'">
+                <Button
+                  type="button"
+                  size="sm"
+                  :disabled="syncLoading"
+                  data-testid="withdrawal-sync-payout-btn"
+                  @click="handleSyncPayout"
+                >
+                  <RefreshCw class="size-3.5" :class="{ 'animate-spin': syncLoading }" />
+                  使用原单号查单同步
                 </Button>
               </template>
 

@@ -2718,6 +2718,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mall/payment-channels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** C端查询当前已启用且可用的支付渠道列表 */
+        get: operations["mallListPaymentChannels"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/pay-orders/{payOrderNo}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** C端查询支付单详情与拉起参数（含状态轮询） */
+        get: operations["mallGetPayOrder"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mall/pay-orders/{payOrderNo}/cancel": {
         parameters: {
             query?: never;
@@ -3085,6 +3119,125 @@ export interface paths {
          * @description 尝试获取 Redis 分布式锁 mall:lock:reconcile_patrol；抢锁失败返回 409 MALL_OPS_JOB_RUNNING。
          */
         post: operations["mallAdminTriggerOpsReconcile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/payment-channels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** B 端查询支付渠道配置、凭据就绪健康度与启停状态 */
+        get: operations["mallAdminListPaymentChannels"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/payment-channels/{channelCode}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** B 端更新支付渠道启停状态 */
+        put: operations["mallAdminUpdatePaymentChannel"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/payment-callbacks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** B 端分页查询支付/退款/打款回调审计与防重放日志 */
+        get: operations["mallAdminListPaymentCallbacks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/payment-compensate-now": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** B 端手动触发支付/退款/打款悬态主动查单补偿扫描 */
+        post: operations["mallAdminTriggerPaymentCompensate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/channel-bills/reconcile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** B 端下载并执行指定渠道与日期的 T+1 通道对账 */
+        post: operations["mallAdminReconcileChannelBill"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/channel-bills": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** B 端分页查询 T+1 通道对账批次汇总 */
+        get: operations["mallAdminListChannelBills"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/channel-bills/{batchNo}/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** B 端分页查询 T+1 通道对账明细与差异列表 */
+        get: operations["mallAdminListChannelBillItems"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -5726,6 +5879,9 @@ export interface components {
             fromCart?: boolean;
             couponNo?: string | null;
             payChannel?: string | null;
+            tradeType?: string | null;
+            openId?: string | null;
+            returnUrl?: string | null;
             receiverName: string;
             receiverMobile: string;
             receiverAddress: string;
@@ -5747,7 +5903,13 @@ export interface components {
             merchantDiscountCents: number;
             payAmountCents: number;
             payChannel: string;
+            tradeType?: string | null;
             gatewayTradeNo?: string | null;
+            gatewayOrderNo?: string | null;
+            payUrl?: string | null;
+            paymentParams?: {
+                [key: string]: unknown;
+            } | null;
             ledgerHoldId?: string | null;
             ledgerTxId?: string | null;
             couponNo?: string | null;
@@ -5758,6 +5920,8 @@ export interface components {
             /** Format: date-time */
             closedAt?: string | null;
             closeReason?: string | null;
+            /** Format: date-time */
+            lastQueriedAt?: string | null;
             version: number;
             createdAt: components["schemas"]["UtcTimestamp"];
             updatedAt: components["schemas"]["UtcTimestamp"];
@@ -6033,6 +6197,7 @@ export interface components {
             afterSaleNo: string;
             idempotencyKey: string;
             refundNo?: string | null;
+            refundChannel?: string | null;
             orderId: components["schemas"]["Id"];
             orderNo: string;
             payOrderNo: string;
@@ -6068,6 +6233,10 @@ export interface components {
             arbitratedAt?: string | null;
             arbitrationRemark?: string | null;
             gatewayRefundNo?: string | null;
+            refundStatusDetail?: string | null;
+            refundFailedReason?: string | null;
+            /** Format: date-time */
+            lastRefundQueriedAt?: string | null;
             refundLedgerTxId?: string | null;
             /** Format: date-time */
             refundedAt?: string | null;
@@ -6130,6 +6299,128 @@ export interface components {
         };
         MallOpsReconcileLogPage: {
             items: components["schemas"]["MallOpsReconcileLogView"][];
+            total: number;
+            page: components["schemas"]["PageNumber"];
+            pageSize: components["schemas"]["PageSize"];
+        };
+        MallPayOrderDetailResponse: {
+            payOrder: components["schemas"]["MallPayOrderView"];
+            orders: components["schemas"]["MallOrderView"][];
+            paymentInitiation?: components["schemas"]["MallPaymentInitiationView"];
+        };
+        MallPublicPaymentChannelView: {
+            channelCode: string;
+            displayName: string;
+            enabled: boolean;
+            configured: boolean;
+            supportedTradeTypes: string[];
+        };
+        MallPublicPaymentChannelListResponse: {
+            items: components["schemas"]["MallPublicPaymentChannelView"][];
+        };
+        MallAdminPaymentChannelView: {
+            channelCode: string;
+            displayName: string;
+            enabled: boolean;
+            configured: boolean;
+            healthy: boolean;
+            credentialMode?: string | null;
+            supportedTradeTypes: string[];
+            remark?: string | null;
+            /** Format: date-time */
+            updatedAt?: string | null;
+        };
+        MallAdminPaymentChannelListResponse: {
+            items: components["schemas"]["MallAdminPaymentChannelView"][];
+        };
+        MallAdminUpdatePaymentChannelRequest: {
+            enabled: boolean;
+            remark?: string | null;
+        };
+        MallPaymentCallbackLogView: {
+            id: components["schemas"]["Id"];
+            callbackNo: string;
+            channelCode: string;
+            eventType: string;
+            eventId?: string | null;
+            bizNo?: string | null;
+            gatewayTradeNo?: string | null;
+            verifyStatus: string;
+            processStatus: string;
+            errorMessage?: string | null;
+            receivedAt: components["schemas"]["UtcTimestamp"];
+            /** Format: date-time */
+            processedAt?: string | null;
+            createdAt: components["schemas"]["UtcTimestamp"];
+        };
+        MallPaymentCallbackLogPage: {
+            items: components["schemas"]["MallPaymentCallbackLogView"][];
+            total: number;
+            page: components["schemas"]["PageNumber"];
+            pageSize: components["schemas"]["PageSize"];
+        };
+        MallPaymentCompensateResult: {
+            checkedUnpaidCount: number;
+            recoveredPaidCount: number;
+            closedTimeoutCount: number;
+            checkedRefundingCount: number;
+            convergedRefundCount: number;
+            checkedPayoutCount: number;
+            convergedPayoutCount: number;
+        };
+        MallChannelBillReconcileRequest: {
+            channelCode: string;
+            billDate: string;
+            /**
+             * @default ALL
+             * @enum {string}
+             */
+            billType?: "ALL" | "TRADE" | "REFUND";
+        };
+        MallChannelBillBatchView: {
+            id: components["schemas"]["Id"];
+            batchNo: string;
+            channelCode: string;
+            billDate: string;
+            billType: string;
+            status: string;
+            channelTradeCount: number;
+            channelPaidTotalCents: number;
+            channelRefundTotalCents: number;
+            channelFeeTotalCents: number;
+            ledgerClearingTotalCents: number;
+            ledgerRefundTotalCents: number;
+            matchedCount: number;
+            discrepancyCount: number;
+            errorMessage?: string | null;
+            reconciledAt: components["schemas"]["UtcTimestamp"];
+            createdAt: components["schemas"]["UtcTimestamp"];
+        };
+        MallChannelBillBatchPage: {
+            items: components["schemas"]["MallChannelBillBatchView"][];
+            total: number;
+            page: components["schemas"]["PageNumber"];
+            pageSize: components["schemas"]["PageSize"];
+        };
+        MallChannelBillItemView: {
+            id: components["schemas"]["Id"];
+            batchNo: string;
+            channelCode: string;
+            billDate: string;
+            tradeType: string;
+            bizNo?: string | null;
+            gatewayTradeNo?: string | null;
+            channelAmountCents: number;
+            channelFeeCents: number;
+            localAmountCents: number;
+            reconcileStatus: string;
+            discrepancyReason?: string | null;
+            /** Format: date-time */
+            tradeTime?: string | null;
+            createdAt: components["schemas"]["UtcTimestamp"];
+        };
+        MallChannelBillItemPage: {
+            items: components["schemas"]["MallChannelBillItemView"][];
             total: number;
             page: components["schemas"]["PageNumber"];
             pageSize: components["schemas"]["PageSize"];
@@ -12209,6 +12500,50 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    mallListPaymentChannels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallPublicPaymentChannelListResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallGetPayOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                payOrderNo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallPayOrderDetailResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     mallCancelPayOrder: {
         parameters: {
             query?: never;
@@ -12840,6 +13175,185 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MallOpsReconcileLogView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminListPaymentChannels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallAdminPaymentChannelListResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminUpdatePaymentChannel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channelCode: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallAdminUpdatePaymentChannelRequest"];
+            };
+        };
+        responses: {
+            /** @description 更新成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallAdminPaymentChannelView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminListPaymentCallbacks: {
+        parameters: {
+            query?: {
+                channelCode?: string;
+                verifyStatus?: string;
+                bizNo?: string;
+                /** @description 页码，从 1 开始。 */
+                page?: components["parameters"]["Page"];
+                /** @description 每页条目数，默认 20。 */
+                pageSize?: components["parameters"]["PageSize"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallPaymentCallbackLogPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminTriggerPaymentCompensate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 补偿扫描完成。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallPaymentCompensateResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminReconcileChannelBill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallChannelBillReconcileRequest"];
+            };
+        };
+        responses: {
+            /** @description 对账完成。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallChannelBillBatchView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminListChannelBills: {
+        parameters: {
+            query?: {
+                channelCode?: string;
+                /** @description 页码，从 1 开始。 */
+                page?: components["parameters"]["Page"];
+                /** @description 每页条目数，默认 20。 */
+                pageSize?: components["parameters"]["PageSize"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallChannelBillBatchPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminListChannelBillItems: {
+        parameters: {
+            query?: {
+                reconcileStatus?: "MATCHED" | "AMOUNT_MISMATCH" | "LOCAL_MISSING" | "CHANNEL_MISSING";
+                /** @description 页码，从 1 开始。 */
+                page?: components["parameters"]["Page"];
+                /** @description 每页条目数，默认 20。 */
+                pageSize?: components["parameters"]["PageSize"];
+            };
+            header?: never;
+            path: {
+                batchNo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallChannelBillItemPage"];
                 };
             };
             default: components["responses"]["Error"];

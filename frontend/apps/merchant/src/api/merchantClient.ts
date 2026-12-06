@@ -92,6 +92,11 @@ export type WithdrawalLogView = MerchantSchemas['MallB2b2cWithdrawalLogView']
 export type WithdrawalDetailView = MerchantSchemas['MallB2b2cWithdrawalDetailView']
 export type WithdrawalPage = MerchantSchemas['MallB2b2cWithdrawalPage']
 export type ApplyWithdrawalRequest = MerchantSchemas['MallMerchantApplyWithdrawalRequest']
+export type PayoutChannelType = MerchantSchemas['MallB2b2cPayoutChannelType']
+export type PayoutAccountView = MerchantSchemas['MallB2b2cPayoutAccountView']
+export type PayoutAccountListResponse = MerchantSchemas['MallB2b2cPayoutAccountListResponse']
+export type CreatePayoutAccountRequest = MerchantSchemas['MallMerchantCreatePayoutAccountRequest']
+export type UpdatePayoutAccountRequest = MerchantSchemas['MallMerchantUpdatePayoutAccountRequest']
 export type RemarkRequest = MerchantSchemas['MallB2b2cRemarkRequest']
 export type DebtChangeType = MerchantSchemas['MallB2b2cDebtChangeType']
 export type MerchantDebtLogView = MerchantSchemas['MallB2b2cMerchantDebtLogView']
@@ -486,7 +491,39 @@ export function createMerchantApi(options: CreateMerchantApiOptions = {}) {
       )
     },
 
-    // Withdrawals (OWNER / FINANCE)
+    // Payout Accounts & Withdrawals (OWNER / FINANCE)
+    async listPayoutAccounts(): Promise<PayoutAccountView[]> {
+      const res = unwrapData(await client.GET('/api/v1/mall/merchant/payout-accounts'))
+      return res.items
+    },
+    async createPayoutAccount(body: CreatePayoutAccountRequest): Promise<PayoutAccountView> {
+      return unwrapData(await client.POST('/api/v1/mall/merchant/payout-accounts', { body }))
+    },
+    async updatePayoutAccount(
+      accountNo: string,
+      body: UpdatePayoutAccountRequest,
+    ): Promise<PayoutAccountView> {
+      return unwrapData(
+        await client.PUT('/api/v1/mall/merchant/payout-accounts/{accountNo}', {
+          params: { path: { accountNo } },
+          body,
+        }),
+      )
+    },
+    async disablePayoutAccount(accountNo: string): Promise<PayoutAccountView> {
+      return unwrapData(
+        await client.DELETE('/api/v1/mall/merchant/payout-accounts/{accountNo}', {
+          params: { path: { accountNo } },
+        }),
+      )
+    },
+    async setDefaultPayoutAccount(accountNo: string): Promise<PayoutAccountView> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/merchant/payout-accounts/{accountNo}/default', {
+          params: { path: { accountNo } },
+        }),
+      )
+    },
     async listWithdrawals(query?: {
       page?: number
       pageSize?: number

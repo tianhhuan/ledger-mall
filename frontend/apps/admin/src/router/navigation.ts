@@ -60,6 +60,15 @@ export const ADMIN_NAVIGATION: AdminNavGroup[] = [
         requiredPermission: 'mall:ops:read',
       },
       {
+        id: 'ops-payment-channels',
+        title: '支付通道与T+1对账',
+        path: '/ops/payment-channels',
+        routeName: 'ops-payment-channels',
+        icon: 'reconcile',
+        requiredModule: 'mall',
+        requiredPermission: 'mall:ops:read',
+      },
+      {
         id: 'members',
         title: '会员管理',
         path: '/members',

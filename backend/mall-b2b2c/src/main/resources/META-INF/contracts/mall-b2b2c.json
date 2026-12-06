@@ -1479,6 +1479,164 @@
         }
       }
     },
+    "/api/v1/mall/merchant/payout-accounts" : {
+      "get" : {
+        "operationId" : "mallMerchantListPayoutAccounts",
+        "x-extension" : true,
+        "security" : [ {
+          "merchantBearerAuth" : [ ]
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallB2b2cPayoutAccountListResponse"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      },
+      "post" : {
+        "operationId" : "mallMerchantCreatePayoutAccount",
+        "x-extension" : true,
+        "security" : [ {
+          "merchantBearerAuth" : [ ]
+        } ],
+        "requestBody" : {
+          "required" : true,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MallMerchantCreatePayoutAccountRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallB2b2cPayoutAccountView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/merchant/payout-accounts/{accountNo}" : {
+      "put" : {
+        "operationId" : "mallMerchantUpdatePayoutAccount",
+        "x-extension" : true,
+        "security" : [ {
+          "merchantBearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "accountNo",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 64
+          }
+        } ],
+        "requestBody" : {
+          "required" : true,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MallMerchantUpdatePayoutAccountRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallB2b2cPayoutAccountView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      },
+      "delete" : {
+        "operationId" : "mallMerchantDisablePayoutAccount",
+        "x-extension" : true,
+        "security" : [ {
+          "merchantBearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "accountNo",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 64
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallB2b2cPayoutAccountView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/merchant/payout-accounts/{accountNo}/default" : {
+      "post" : {
+        "operationId" : "mallMerchantSetDefaultPayoutAccount",
+        "x-extension" : true,
+        "security" : [ {
+          "merchantBearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "accountNo",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 64
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallB2b2cPayoutAccountView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/api/v1/mall/merchant/withdrawals" : {
       "post" : {
         "operationId" : "mallMerchantApplyWithdrawal",
@@ -1657,6 +1815,39 @@
             }
           }
         },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallB2b2cWithdrawalDetailView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/admin/withdrawals/{withdrawalNo}/sync-payout" : {
+      "post" : {
+        "operationId" : "mallAdminSyncWithdrawalPayout",
+        "x-extension" : true,
+        "x-permission" : "mall:settlement:payout",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "withdrawalNo",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 64
+          }
+        } ],
         "responses" : {
           "200" : {
             "content" : {
@@ -2038,7 +2229,7 @@
       },
       "MallB2b2cWithdrawalStatus" : {
         "type" : "string",
-        "enum" : [ "PENDING_APPROVAL", "PAYING", "PAID", "PAYOUT_FAILED", "REJECTED", "CANCELLED", "FAILED" ]
+        "enum" : [ "PENDING_APPROVAL", "PAYING", "WAIT_USER_CONFIRM", "PAID", "PAYOUT_FAILED", "REJECTED", "CANCELLED", "FAILED" ]
       },
       "MallB2b2cSubmitApplicationRequest" : {
         "type" : "object",
@@ -2774,6 +2965,10 @@
           "amountCents" : {
             "type" : [ "integer", "null" ],
             "minimum" : 1
+          },
+          "payoutAccountNo" : {
+            "type" : [ "string", "null" ],
+            "maxLength" : 64
           }
         }
       },
@@ -2811,6 +3006,10 @@
             "$ref" : "#/components/schemas/Id"
           },
           "settlementNo" : {
+            "type" : [ "string", "null" ],
+            "maxLength" : 64
+          },
+          "payoutAccountNo" : {
             "type" : [ "string", "null" ],
             "maxLength" : 64
           },
@@ -2853,6 +3052,10 @@
             "type" : [ "string", "null" ],
             "maxLength" : 128
           },
+          "payoutOutcomeStatus" : {
+            "type" : [ "string", "null" ],
+            "maxLength" : 24
+          },
           "payoutLedgerTxId" : {
             "type" : [ "string", "null" ],
             "maxLength" : 64
@@ -2872,6 +3075,10 @@
             "format" : "date-time"
           },
           "paidAt" : {
+            "type" : [ "string", "null" ],
+            "format" : "date-time"
+          },
+          "lastQueriedAt" : {
             "type" : [ "string", "null" ],
             "format" : "date-time"
           },
@@ -3290,6 +3497,134 @@
           },
           "idempotentReplay" : {
             "type" : "boolean"
+          }
+        }
+      },
+      "MallB2b2cPayoutChannelType" : {
+        "type" : "string",
+        "enum" : [ "BANK_CARD", "WECHAT_TRANSFER", "ALIPAY_TRANSFER" ]
+      },
+      "MallMerchantCreatePayoutAccountRequest" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "channelType", "accountName", "accountHolder", "accountIdentifier" ],
+        "properties" : {
+          "channelType" : {
+            "$ref" : "#/components/schemas/MallB2b2cPayoutChannelType"
+          },
+          "accountName" : {
+            "type" : "string",
+            "minLength" : 1,
+            "maxLength" : 128
+          },
+          "accountHolder" : {
+            "type" : "string",
+            "minLength" : 1,
+            "maxLength" : 128
+          },
+          "accountIdentifier" : {
+            "type" : "string",
+            "minLength" : 1,
+            "maxLength" : 256
+          },
+          "extraMeta" : {
+            "type" : [ "object", "null" ],
+            "additionalProperties" : true
+          },
+          "isDefault" : {
+            "type" : "boolean",
+            "default" : false
+          }
+        }
+      },
+      "MallMerchantUpdatePayoutAccountRequest" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "accountName", "accountHolder", "version" ],
+        "properties" : {
+          "accountName" : {
+            "type" : "string",
+            "minLength" : 1,
+            "maxLength" : 128
+          },
+          "accountHolder" : {
+            "type" : "string",
+            "minLength" : 1,
+            "maxLength" : 128
+          },
+          "accountIdentifier" : {
+            "type" : [ "string", "null" ],
+            "maxLength" : 256
+          },
+          "extraMeta" : {
+            "type" : [ "object", "null" ],
+            "additionalProperties" : true
+          },
+          "version" : {
+            "type" : "integer",
+            "minimum" : 1
+          }
+        }
+      },
+      "MallB2b2cPayoutAccountView" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "id", "accountNo", "merchantId", "channelType", "accountName", "accountHolder", "accountIdentifierMasked", "isDefault", "status", "version", "createdAt", "updatedAt" ],
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "accountNo" : {
+            "type" : "string"
+          },
+          "merchantId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "channelType" : {
+            "$ref" : "#/components/schemas/MallB2b2cPayoutChannelType"
+          },
+          "accountName" : {
+            "type" : "string"
+          },
+          "accountHolder" : {
+            "type" : "string"
+          },
+          "accountIdentifierMasked" : {
+            "type" : "string"
+          },
+          "extraMeta" : {
+            "type" : [ "object", "null" ],
+            "additionalProperties" : true
+          },
+          "isDefault" : {
+            "type" : "boolean"
+          },
+          "status" : {
+            "type" : "string",
+            "enum" : [ "ACTIVE", "DISABLED" ]
+          },
+          "version" : {
+            "type" : "integer",
+            "minimum" : 1
+          },
+          "createdAt" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          },
+          "updatedAt" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          }
+        }
+      },
+      "MallB2b2cPayoutAccountListResponse" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "items" ],
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/MallB2b2cPayoutAccountView"
+            }
           }
         }
       }

@@ -70,6 +70,16 @@ export const adminRoutes: RouteRecordRaw[] = [
         },
       },
       {
+        path: 'ops/payment-channels',
+        name: 'ops-payment-channels',
+        component: () => import('@/views/ops/PaymentChannelsView.vue'),
+        meta: {
+          title: '支付通道与 T+1 对账',
+          requiredModule: 'mall',
+          requiredPermission: 'mall:ops:read',
+        },
+      },
+      {
         path: 'members',
         name: 'members',
         component: () => import('@/views/members/MembersView.vue'),

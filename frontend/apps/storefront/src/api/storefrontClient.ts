@@ -45,6 +45,10 @@ export type OrderPromoAllocationView = MallSchemas['MallOrderPromoAllocationView
 export type OrderDetailView = MallSchemas['MallOrderDetailView']
 export type OrderPage = MallSchemas['MallOrderPage']
 export type PaymentCallbackResponse = MallSchemas['MallPaymentCallbackResponse']
+export type PaymentChannelView = MallSchemas['MallPublicPaymentChannelView']
+export type PaymentChannelListResponse = MallSchemas['MallPublicPaymentChannelListResponse']
+export type PayOrderDetailResponse = MallSchemas['MallPayOrderDetailResponse']
+export type PaymentTradeType = Exclude<MallSchemas['MallPlaceOrderRequest']['tradeType'], null | undefined>
 export type ShipmentDetailView = MallSchemas['MallShipmentDetailView']
 
 export type AfterSaleType = MallSchemas['MallAfterSaleType']
@@ -215,6 +219,17 @@ export function createStorefrontApi(options: CreateStorefrontApiOptions = {}) {
     },
 
     // Orders & Payments
+    async listPaymentChannels(): Promise<PaymentChannelView[]> {
+      const res = unwrapData(await client.GET('/api/v1/mall/payment-channels'))
+      return res.items
+    },
+    async getPayOrder(payOrderNo: string): Promise<PayOrderDetailResponse> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/pay-orders/{payOrderNo}', {
+          params: { path: { payOrderNo } },
+        }),
+      )
+    },
     async previewOrder(body: PreviewOrderRequest): Promise<OrderPreviewResponse> {
       return unwrapData(await client.POST('/api/v1/mall/orders/preview', { body }))
     },

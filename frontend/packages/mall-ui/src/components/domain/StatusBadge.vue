@@ -58,7 +58,25 @@ const STATUS_MAP: Record<string, StatusPreset> = {
   PAYOUT_PENDING: { label: '待打款', variant: 'warning' },
   PENDING_APPROVAL: { label: '待审核', variant: 'warning' },
   PAYING: { label: '打款处理中', variant: 'info' },
+  WAIT_USER_CONFIRM: { label: '待收款方确认', variant: 'warning' },
   PAYOUT_FAILED: { label: '打款通道失败', variant: 'danger' },
+
+  // Payment Channels, Callbacks & T+1 Reconciliation
+  SUCCEEDED: { label: '成功', variant: 'success' },
+  UNKNOWN: { label: '结果未知', variant: 'warning' },
+  UNPAID: { label: '待支付', variant: 'warning' },
+  MATCHED: { label: '账目一致', variant: 'success' },
+  RECONCILED: { label: '对账完成', variant: 'success' },
+  DISCREPANCY: { label: '存在差异', variant: 'danger' },
+  AMOUNT_MISMATCH: { label: '金额不符', variant: 'danger' },
+  LOCAL_MISSING: { label: '本地缺失', variant: 'warning' },
+  CHANNEL_MISSING: { label: '渠道缺失', variant: 'warning' },
+  VERIFIED: { label: '验签通过', variant: 'success' },
+  SIGNATURE_FAILED: { label: '验签失败', variant: 'danger' },
+  DECRYPT_FAILED: { label: '解密失败', variant: 'danger' },
+  PARSE_FAILED: { label: '解析失败', variant: 'danger' },
+  PROCESSED: { label: '已处理', variant: 'success' },
+  DUPLICATE_IGNORED: { label: '重复回调已忽略', variant: 'neutral' },
 
   // Merchant Debt
   ARBITRATION_ADVANCE: { label: '仲裁垫付欠款', variant: 'danger' },

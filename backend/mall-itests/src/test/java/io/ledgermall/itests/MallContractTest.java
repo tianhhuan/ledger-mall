@@ -81,7 +81,17 @@ final class MallContractTest {
             "mallAdminRetryAfterSaleRefund",
             // Phase 2B ops reconciliation (2 endpoints)
             "mallAdminListOpsReconcileLogs",
-            "mallAdminTriggerOpsReconcile");
+            "mallAdminTriggerOpsReconcile",
+            // Slice S1-A real payment channels, callbacks, compensation & T+1 bills (9 endpoints)
+            "mallListPaymentChannels",
+            "mallGetPayOrder",
+            "mallAdminListPaymentChannels",
+            "mallAdminUpdatePaymentChannel",
+            "mallAdminListPaymentCallbacks",
+            "mallAdminTriggerPaymentCompensate",
+            "mallAdminReconcileChannelBill",
+            "mallAdminListChannelBills",
+            "mallAdminListChannelBillItems");
 
     private static final Set<String> EXPECTED_B2C_OPERATIONS = Set.of(
             "mallB2cAdminListTiers",
@@ -148,7 +158,14 @@ final class MallContractTest {
             // Merchant clawback debt & offline repay (3 endpoints)
             "mallAdminGetMerchantDebt",
             "mallAdminRepayMerchantDebt",
-            "mallMerchantGetDebt");
+            "mallMerchantGetDebt",
+            // Slice S1-A merchant payout accounts & withdrawal payout sync (6 endpoints)
+            "mallMerchantListPayoutAccounts",
+            "mallMerchantCreatePayoutAccount",
+            "mallMerchantUpdatePayoutAccount",
+            "mallMerchantDisablePayoutAccount",
+            "mallMerchantSetDefaultPayoutAccount",
+            "mallAdminSyncWithdrawalPayout");
 
     @Test
     @SuppressWarnings("unchecked")
@@ -185,7 +202,7 @@ final class MallContractTest {
         List<Contract.Operation> mallOps = merged.operations().stream()
                 .filter(op -> op.extension() && op.path().startsWith("/api/v1/mall/"))
                 .toList();
-        assertEquals(68, mallOps.size());
+        assertEquals(77, mallOps.size());
         Set<String> expectedPathA = new java.util.HashSet<>(EXPECTED_OPERATIONS);
         expectedPathA.addAll(EXPECTED_B2C_OPERATIONS);
         assertEquals(expectedPathA, mallOps.stream().map(Contract.Operation::id).collect(Collectors.toSet()));
@@ -260,6 +277,17 @@ final class MallContractTest {
         assertSecured(byId.get("mallAdminRetryAfterSaleRefund"), "bearerAuth", "mall:after-sale:write");
         assertSecured(byId.get("mallAdminListOpsReconcileLogs"), "bearerAuth", "mall:ops:read");
         assertSecured(byId.get("mallAdminTriggerOpsReconcile"), "bearerAuth", "mall:ops:write");
+
+        // Slice S1-A payment channels & reconciliation (9 endpoints)
+        assertPublic(byId.get("mallListPaymentChannels"));
+        assertSecured(byId.get("mallGetPayOrder"), "mallBearerAuth", null);
+        assertSecured(byId.get("mallAdminListPaymentChannels"), "bearerAuth", "mall:ops:read");
+        assertSecured(byId.get("mallAdminUpdatePaymentChannel"), "bearerAuth", "mall:ops:write");
+        assertSecured(byId.get("mallAdminListPaymentCallbacks"), "bearerAuth", "mall:ops:read");
+        assertSecured(byId.get("mallAdminTriggerPaymentCompensate"), "bearerAuth", "mall:ops:write");
+        assertSecured(byId.get("mallAdminReconcileChannelBill"), "bearerAuth", "mall:ops:write");
+        assertSecured(byId.get("mallAdminListChannelBills"), "bearerAuth", "mall:ops:read");
+        assertSecured(byId.get("mallAdminListChannelBillItems"), "bearerAuth", "mall:ops:read");
 
         // Phase 2B Path A B2C loyalty routes (7 endpoints)
         assertSecured(byId.get("mallB2cAdminListTiers"), "bearerAuth", "mall:b2c-loyalty:read");
@@ -349,7 +377,7 @@ final class MallContractTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void pathBMallB2b2cYamlMatchesBundledJsonMergesAll115EndpointsAndAligns28Permissions(@TempDir Path tempDir)
+    void pathBMallB2b2cYamlMatchesBundledJsonMergesAll130EndpointsAndAligns28Permissions(@TempDir Path tempDir)
             throws Exception {
         Path root = repoRoot();
         Path coreYamlPath = root.resolve("contracts/mall-core.yaml");
@@ -373,7 +401,7 @@ final class MallContractTest {
         List<Contract.Operation> mallOps = mergedB2b2c.operations().stream()
                 .filter(op -> op.extension() && op.path().startsWith("/api/v1/mall/"))
                 .toList();
-        assertEquals(115, mallOps.size());
+        assertEquals(130, mallOps.size());
 
         Set<String> expectedAll = new java.util.HashSet<>(EXPECTED_OPERATIONS);
         expectedAll.addAll(EXPECTED_B2B2C_OPERATIONS);
@@ -438,6 +466,12 @@ final class MallContractTest {
         assertSecured(byId.get("mallAdminGetMerchantDebt"), "bearerAuth", "mall:settlement:read");
         assertSecured(byId.get("mallAdminRepayMerchantDebt"), "bearerAuth", "mall:settlement:payout");
         assertSecured(byId.get("mallMerchantGetDebt"), "merchantBearerAuth", null);
+        assertSecured(byId.get("mallMerchantListPayoutAccounts"), "merchantBearerAuth", null);
+        assertSecured(byId.get("mallMerchantCreatePayoutAccount"), "merchantBearerAuth", null);
+        assertSecured(byId.get("mallMerchantUpdatePayoutAccount"), "merchantBearerAuth", null);
+        assertSecured(byId.get("mallMerchantDisablePayoutAccount"), "merchantBearerAuth", null);
+        assertSecured(byId.get("mallMerchantSetDefaultPayoutAccount"), "merchantBearerAuth", null);
+        assertSecured(byId.get("mallAdminSyncWithdrawalPayout"), "bearerAuth", "mall:settlement:payout");
 
         Path mergedYamlOut = tempDir.resolve("merged-openapi-b2b2c.yaml");
         OpenApiTool.mergeYamlFromClasspath(mergedYamlOut, List.of(coreYamlPath, b2b2cYamlPath));

@@ -106,6 +106,14 @@ export const MERCHANT_NAVIGATION: MerchantNavGroup[] = [
         allowedRoles: ['OWNER', 'FINANCE'],
       },
       {
+        id: 'payout-accounts',
+        title: '多渠道收款账户',
+        path: '/payout-accounts',
+        routeName: 'payout-accounts',
+        icon: 'withdrawals',
+        allowedRoles: ['OWNER', 'FINANCE'],
+      },
+      {
         id: 'withdrawals',
         title: '提现与打款追踪',
         path: '/withdrawals',

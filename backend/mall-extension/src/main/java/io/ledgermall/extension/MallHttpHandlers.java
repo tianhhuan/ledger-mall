@@ -92,6 +92,8 @@ final class MallHttpHandlers {
     private final ShipmentService shipmentService;
     private final AfterSaleService afterSaleService;
     private final MallOpsReconcileService opsReconcileService;
+    private final MallChannelOpsService channelOpsService;
+    private final MallPaymentCompensatorService compensatorService;
     private final MallRealmAuthenticator authenticator;
 
     MallHttpHandlers(MemberService memberService,
@@ -105,6 +107,8 @@ final class MallHttpHandlers {
                      ShipmentService shipmentService,
                      AfterSaleService afterSaleService,
                      MallOpsReconcileService opsReconcileService,
+                     MallChannelOpsService channelOpsService,
+                     MallPaymentCompensatorService compensatorService,
                      MallRealmAuthenticator authenticator) {
         this.memberService = Objects.requireNonNull(memberService, "memberService");
         this.categoryService = Objects.requireNonNull(categoryService, "categoryService");
@@ -117,6 +121,8 @@ final class MallHttpHandlers {
         this.shipmentService = Objects.requireNonNull(shipmentService, "shipmentService");
         this.afterSaleService = Objects.requireNonNull(afterSaleService, "afterSaleService");
         this.opsReconcileService = Objects.requireNonNull(opsReconcileService, "opsReconcileService");
+        this.channelOpsService = Objects.requireNonNull(channelOpsService, "channelOpsService");
+        this.compensatorService = Objects.requireNonNull(compensatorService, "compensatorService");
         this.authenticator = Objects.requireNonNull(authenticator, "authenticator");
     }
 
@@ -185,7 +191,17 @@ final class MallHttpHandlers {
                 Map.entry("mallAdminRetryAfterSaleRefund", this::adminRetryAfterSaleRefund),
                 // Phase 2B ops reconciliation patrol
                 Map.entry("mallAdminListOpsReconcileLogs", this::adminListOpsReconcileLogs),
-                Map.entry("mallAdminTriggerOpsReconcile", this::adminTriggerOpsReconcile));
+                Map.entry("mallAdminTriggerOpsReconcile", this::adminTriggerOpsReconcile),
+                // Slice S1-A payment channels, cashier poll, callback audit & T+1 channel bills
+                Map.entry("mallListPaymentChannels", this::listPaymentChannels),
+                Map.entry("mallGetPayOrder", this::getPayOrder),
+                Map.entry("mallAdminListPaymentChannels", this::adminListPaymentChannels),
+                Map.entry("mallAdminUpdatePaymentChannel", this::adminUpdatePaymentChannel),
+                Map.entry("mallAdminListPaymentCallbacks", this::adminListPaymentCallbacks),
+                Map.entry("mallAdminTriggerPaymentCompensate", this::adminTriggerPaymentCompensate),
+                Map.entry("mallAdminReconcileChannelBill", this::adminReconcileChannelBill),
+                Map.entry("mallAdminListChannelBills", this::adminListChannelBills),
+                Map.entry("mallAdminListChannelBillItems", this::adminListChannelBillItems));
         return operations.entrySet().stream().collect(Collectors.toUnmodifiableMap(
                 Map.Entry::getKey,
                 entry -> ctx -> Future.succeededFuture(ctx)
@@ -557,6 +573,9 @@ final class MallHttpHandlers {
                 fromCart,
                 body.getString("couponNo"),
                 body.getString("payChannel"),
+                body.getString("tradeType"),
+                body.getString("openId"),
+                body.getString("returnUrl"),
                 body.getString("receiverName"),
                 body.getString("receiverMobile"),
                 body.getString("receiverAddress"),
@@ -906,6 +925,87 @@ final class MallHttpHandlers {
         return opsReconcileService.triggerManual().map(MallJson::reconcileLog);
     }
 
+    private Future<JsonObject> listPaymentChannels(RoutingContext ctx) {
+        return channelOpsService.listPublicChannels(MallScope.DEFAULT_TENANT)
+                .map(MallJson::publicPaymentChannelList);
+    }
+
+    private Future<JsonObject> getPayOrder(RoutingContext ctx) {
+        MallPrincipal principal = requireMallPrincipal(ctx);
+        String payOrderNo = ctx.pathParam("payOrderNo");
+        return orderService.getMemberPayOrder(memberScope(principal), principal.id(), payOrderNo)
+                .map(MallJson::payOrderDetail);
+    }
+
+    private Future<JsonObject> adminListPaymentChannels(RoutingContext ctx) {
+        requireAdminPrincipal(ctx);
+        return channelOpsService.listAdminChannels(MallScope.DEFAULT_TENANT)
+                .map(MallJson::adminPaymentChannelList);
+    }
+
+    private Future<JsonObject> adminUpdatePaymentChannel(RoutingContext ctx) {
+        AuthPrincipal principal = requireAdminPrincipal(ctx);
+        String channelCode = ctx.pathParam("channelCode");
+        JsonObject body = body(ctx);
+        boolean enabled = body.getBoolean("enabled");
+        String remark = body.getString("remark");
+        return channelOpsService.updateChannelEnabled(
+                MallScope.DEFAULT_TENANT, channelCode, enabled, remark, principal.id())
+                .map(MallJson::adminPaymentChannel);
+    }
+
+    private Future<JsonObject> adminListPaymentCallbacks(RoutingContext ctx) {
+        requireAdminPrincipal(ctx);
+        Map<String, Object> params = parameters(ctx);
+        int page = ((Number) params.getOrDefault("page", 1)).intValue();
+        int pageSize = ((Number) params.getOrDefault("pageSize", 20)).intValue();
+        String channelCode = (String) params.get("channelCode");
+        String verifyStatus = (String) params.get("verifyStatus");
+        String bizNo = (String) params.get("bizNo");
+        return channelOpsService.listCallbackLogs(
+                MallScope.DEFAULT_TENANT, channelCode, verifyStatus, bizNo, page, pageSize)
+                .map(MallJson::callbackLogPage);
+    }
+
+    private Future<JsonObject> adminTriggerPaymentCompensate(RoutingContext ctx) {
+        AuthPrincipal principal = requireAdminPrincipal(ctx);
+        return compensatorService.triggerManual(adminScope(principal))
+                .map(MallJson::compensateResult);
+    }
+
+    private Future<JsonObject> adminReconcileChannelBill(RoutingContext ctx) {
+        AuthPrincipal principal = requireAdminPrincipal(ctx);
+        JsonObject body = body(ctx);
+        return channelOpsService.reconcileChannelBill(
+                        adminScope(principal),
+                        body.getString("channelCode"),
+                        body.getString("billDate"),
+                        body.getString("billType"))
+                .map(MallJson::channelBillBatch);
+    }
+
+    private Future<JsonObject> adminListChannelBills(RoutingContext ctx) {
+        requireAdminPrincipal(ctx);
+        Map<String, Object> params = parameters(ctx);
+        int page = ((Number) params.getOrDefault("page", 1)).intValue();
+        int pageSize = ((Number) params.getOrDefault("pageSize", 20)).intValue();
+        String channelCode = (String) params.get("channelCode");
+        return channelOpsService.listBillBatches(MallScope.DEFAULT_TENANT, channelCode, page, pageSize)
+                .map(MallJson::channelBillBatchPage);
+    }
+
+    private Future<JsonObject> adminListChannelBillItems(RoutingContext ctx) {
+        requireAdminPrincipal(ctx);
+        String batchNo = ctx.pathParam("batchNo");
+        Map<String, Object> params = parameters(ctx);
+        int page = ((Number) params.getOrDefault("page", 1)).intValue();
+        int pageSize = ((Number) params.getOrDefault("pageSize", 20)).intValue();
+        String reconcileStatus = (String) params.get("reconcileStatus");
+        return channelOpsService.listBillItems(
+                MallScope.DEFAULT_TENANT, batchNo, reconcileStatus, page, pageSize)
+                .map(MallJson::channelBillItemPage);
+    }
+
     private static CreateSkuSpec parseSkuSpec(JsonObject obj) {
         JsonObject specObj = obj.getJsonObject("spec");
         Map<String, Object> specMap = specObj == null ? Map.of() : specObj.getMap();
@@ -1085,6 +1185,7 @@ final class MallHttpHandlers {
                         RESERVATION_DUPLICATE, OPTIMISTIC_LOCK_CONFLICT, COUPON_QUOTA_EXCEEDED,
                         COUPON_CLAIM_LIMIT_EXCEEDED, COUPON_NOT_AVAILABLE, COUPON_THRESHOLD_NOT_MET,
                         COUPON_MERCHANT_MISMATCH, PAY_ORDER_ALREADY_CLOSED, PAYMENT_AMOUNT_MISMATCH,
+                        PAYMENT_CHANNEL_DISABLED,
                         ORDER_STATE_CONFLICT, INSUFFICIENT_BALANCE,
                         SHIPPING_TEMPLATE_CODE_EXISTS, SHIPMENT_EXCEEDS_ORDER_QTY,
                         AFTER_SALE_EXCEEDS_REFUNDABLE, AFTER_SALE_STATE_CONFLICT,

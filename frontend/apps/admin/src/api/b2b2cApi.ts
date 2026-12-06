@@ -190,6 +190,13 @@ export function createB2b2cAdminApi(options?: CreateAdminApiOptions) {
         }),
       )
     },
+    async syncWithdrawalPayout(withdrawalNo: string): Promise<WithdrawalDetailView> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/admin/withdrawals/{withdrawalNo}/sync-payout', {
+          params: { path: { withdrawalNo } },
+        }),
+      )
+    },
     async rejectWithdrawal(withdrawalNo: string, body?: RemarkRequest): Promise<WithdrawalDetailView> {
       return unwrapData(
         await client.POST('/api/v1/mall/admin/withdrawals/{withdrawalNo}/reject', {

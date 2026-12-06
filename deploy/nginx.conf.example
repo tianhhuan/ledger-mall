@@ -44,9 +44,14 @@ server {
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
 
-        # 显式透传支付网关回调签名头，确保验签载荷与请求头无损抵达后端
+        # 显式透传支付网关及微信 Pay V3 / 支付宝回调签名头，确保验签载荷与请求头无损抵达后端
         proxy_set_header X-Mall-Signature $http_x_mall_signature;
         proxy_pass_header X-Mall-Signature;
+        proxy_set_header Wechatpay-Signature $http_wechatpay_signature;
+        proxy_set_header Wechatpay-Timestamp $http_wechatpay_timestamp;
+        proxy_set_header Wechatpay-Nonce $http_wechatpay_nonce;
+        proxy_set_header Wechatpay-Serial $http_wechatpay_serial;
+        proxy_pass_header Wechatpay-Signature;
 
         # 关闭缓冲延迟并设置合理超时
         proxy_buffering off;

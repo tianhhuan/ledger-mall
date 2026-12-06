@@ -1163,6 +1163,130 @@ paths:
         default:
           $ref: '#/components/responses/Error'
 
+  /api/v1/mall/merchant/payout-accounts:
+    get:
+      tags:
+        - MallB2b2cWithdrawals
+      operationId: mallMerchantListPayoutAccounts
+      summary: 商户端查询本店多渠道收款账户列表（OWNER/FINANCE）
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallB2b2cPayoutAccountListResponse'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      tags:
+        - MallB2b2cWithdrawals
+      operationId: mallMerchantCreatePayoutAccount
+      summary: 商户端新增多渠道收款账户（BANK_CARD / WECHAT_TRANSFER / ALIPAY_TRANSFER）
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallMerchantCreatePayoutAccountRequest'
+      responses:
+        '201':
+          description: 创建成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallB2b2cPayoutAccountView'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/merchant/payout-accounts/{accountNo}:
+    put:
+      tags:
+        - MallB2b2cWithdrawals
+      operationId: mallMerchantUpdatePayoutAccount
+      summary: 商户端更新收款账户信息（OWNER/FINANCE）
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - name: accountNo
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallMerchantUpdatePayoutAccountRequest'
+      responses:
+        '200':
+          description: 更新成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallB2b2cPayoutAccountView'
+        default:
+          $ref: '#/components/responses/Error'
+    delete:
+      tags:
+        - MallB2b2cWithdrawals
+      operationId: mallMerchantDisablePayoutAccount
+      summary: 商户端停用收款账户（OWNER/FINANCE）
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - name: accountNo
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 64
+      responses:
+        '200':
+          description: 已停用。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallB2b2cPayoutAccountView'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/merchant/payout-accounts/{accountNo}/default:
+    post:
+      tags:
+        - MallB2b2cWithdrawals
+      operationId: mallMerchantSetDefaultPayoutAccount
+      summary: 商户端设为默认收款账户（OWNER/FINANCE）
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - name: accountNo
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 64
+      responses:
+        '200':
+          description: 设置成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallB2b2cPayoutAccountView'
+        default:
+          $ref: '#/components/responses/Error'
+
   /api/v1/mall/merchant/withdrawals:
     post:
       tags:
@@ -1304,6 +1428,33 @@ paths:
       responses:
         '200':
           description: 打款完成（PAID）或通道失败保锁待处理（PAYOUT_FAILED）。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallB2b2cWithdrawalDetailView'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/admin/withdrawals/{withdrawalNo}/sync-payout:
+    post:
+      tags:
+        - MallB2b2cWithdrawals
+      operationId: mallAdminSyncWithdrawalPayout
+      summary: 平台使用原 payoutRequestNo 主动查询并收敛 PAYING/WAIT_USER_CONFIRM 提现打款结果
+      x-extension: true
+      x-permission: mall:settlement:payout
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: withdrawalNo
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 64
+      responses:
+        '200':
+          description: 查单同步完成。
           content:
             application/json:
               schema:
@@ -1613,6 +1764,7 @@ components:
       enum:
         - PENDING_APPROVAL
         - PAYING
+        - WAIT_USER_CONFIRM
         - PAID
         - PAYOUT_FAILED
         - REJECTED
@@ -2368,6 +2520,11 @@ components:
             - integer
             - 'null'
           minimum: 1
+        payoutAccountNo:
+          type:
+            - string
+            - 'null'
+          maxLength: 64
 
     MallB2b2cRemarkRequest:
       type: object
@@ -2417,6 +2574,11 @@ components:
             - string
             - 'null'
           maxLength: 64
+        payoutAccountNo:
+          type:
+            - string
+            - 'null'
+          maxLength: 64
         amountCents:
           type: integer
           minimum: 1
@@ -2454,6 +2616,11 @@ components:
             - string
             - 'null'
           maxLength: 128
+        payoutOutcomeStatus:
+          type:
+            - string
+            - 'null'
+          maxLength: 24
         payoutLedgerTxId:
           type:
             - string
@@ -2476,6 +2643,11 @@ components:
             - 'null'
           format: date-time
         paidAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        lastQueriedAt:
           type:
             - string
             - 'null'
@@ -2884,3 +3056,134 @@ components:
           $ref: '#/components/schemas/MallB2b2cMerchantDebtLogView'
         idempotentReplay:
           type: boolean
+
+    MallB2b2cPayoutChannelType:
+      type: string
+      enum:
+        - BANK_CARD
+        - WECHAT_TRANSFER
+        - ALIPAY_TRANSFER
+
+    MallMerchantCreatePayoutAccountRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - channelType
+        - accountName
+        - accountHolder
+        - accountIdentifier
+      properties:
+        channelType:
+          $ref: '#/components/schemas/MallB2b2cPayoutChannelType'
+        accountName:
+          type: string
+          minLength: 1
+          maxLength: 128
+        accountHolder:
+          type: string
+          minLength: 1
+          maxLength: 128
+        accountIdentifier:
+          type: string
+          minLength: 1
+          maxLength: 256
+        extraMeta:
+          type:
+            - object
+            - 'null'
+          additionalProperties: true
+        isDefault:
+          type: boolean
+          default: false
+
+    MallMerchantUpdatePayoutAccountRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - accountName
+        - accountHolder
+        - version
+      properties:
+        accountName:
+          type: string
+          minLength: 1
+          maxLength: 128
+        accountHolder:
+          type: string
+          minLength: 1
+          maxLength: 128
+        accountIdentifier:
+          type:
+            - string
+            - 'null'
+          maxLength: 256
+        extraMeta:
+          type:
+            - object
+            - 'null'
+          additionalProperties: true
+        version:
+          type: integer
+          minimum: 1
+
+    MallB2b2cPayoutAccountView:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - accountNo
+        - merchantId
+        - channelType
+        - accountName
+        - accountHolder
+        - accountIdentifierMasked
+        - isDefault
+        - status
+        - version
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        accountNo:
+          type: string
+        merchantId:
+          $ref: '#/components/schemas/Id'
+        channelType:
+          $ref: '#/components/schemas/MallB2b2cPayoutChannelType'
+        accountName:
+          type: string
+        accountHolder:
+          type: string
+        accountIdentifierMasked:
+          type: string
+        extraMeta:
+          type:
+            - object
+            - 'null'
+          additionalProperties: true
+        isDefault:
+          type: boolean
+        status:
+          type: string
+          enum:
+            - ACTIVE
+            - DISABLED
+        version:
+          type: integer
+          minimum: 1
+        createdAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+        updatedAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+
+    MallB2b2cPayoutAccountListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallB2b2cPayoutAccountView'

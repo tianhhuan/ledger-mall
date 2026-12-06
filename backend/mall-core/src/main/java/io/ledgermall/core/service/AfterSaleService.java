@@ -20,10 +20,12 @@ import io.ledgermall.core.spi.MallOutboxPort;
 import io.ledgermall.core.spi.MerchantDebtHook;
 import io.ledgermall.core.spi.MerchantScopePolicy;
 import io.ledgermall.core.spi.OrderLifecycleHook;
+import io.ledgermall.core.spi.PaymentGateway;
 import io.ledgermall.core.spi.PaymentGatewayRegistry;
 import io.ledgermall.core.spi.SettlementStrategy;
 import io.vertx.core.Future;
 import io.vertx.sqlclient.Pool;
+import java.util.List;
 
 public interface AfterSaleService {
     String TOPIC_MERCHANT_TIMEOUT = "mall.after_sale.merchant_timeout";
@@ -55,6 +57,13 @@ public interface AfterSaleService {
     Future<AfterSaleDetail> arbitrate(MallScope scope, String afterSaleNo, ArbitrateAfterSaleCommand command);
 
     Future<AfterSaleDetail> retryRefund(MallScope scope, String afterSaleNo);
+
+    Future<AfterSaleDetail> handleRefundCallback(MallScope scope, String channelCode,
+                                                 PaymentGateway.VerifiedRefundCallback verified);
+
+    Future<AfterSaleDetail> convergePendingRefund(MallScope scope, String afterSaleNo);
+
+    Future<List<AfterSale>> listPendingRefundAfterSales(MallScope scope, int limit);
 
     Future<Void> handleMerchantTimeout(MallScope scope, String afterSaleNo);
 

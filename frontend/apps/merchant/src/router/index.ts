@@ -132,6 +132,15 @@ export const merchantRoutes: RouteRecordRaw[] = [
         },
       },
       {
+        path: 'payout-accounts',
+        name: 'payout-accounts',
+        component: () => import('@/views/withdrawals/PayoutAccountsView.vue'),
+        meta: {
+          title: '多渠道收款账户管理',
+          allowedRoles: ['OWNER', 'FINANCE'],
+        },
+      },
+      {
         path: 'withdrawals',
         name: 'withdrawals',
         component: () => import('@/views/withdrawals/WithdrawalsView.vue'),

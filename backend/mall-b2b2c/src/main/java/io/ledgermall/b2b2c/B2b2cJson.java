@@ -280,6 +280,9 @@ final class B2b2cJson {
         if (wd.settlementNo() != null) {
             json.put("settlementNo", wd.settlementNo());
         }
+        if (wd.payoutAccountNo() != null) {
+            json.put("payoutAccountNo", wd.payoutAccountNo());
+        }
         if (wd.ledgerHoldId() != null) {
             json.put("ledgerHoldId", wd.ledgerHoldId());
         }
@@ -291,6 +294,9 @@ final class B2b2cJson {
         }
         if (wd.gatewayPayoutNo() != null) {
             json.put("gatewayPayoutNo", wd.gatewayPayoutNo());
+        }
+        if (wd.payoutOutcomeStatus() != null) {
+            json.put("payoutOutcomeStatus", wd.payoutOutcomeStatus());
         }
         if (wd.payoutLedgerTxId() != null) {
             json.put("payoutLedgerTxId", wd.payoutLedgerTxId());
@@ -307,7 +313,38 @@ final class B2b2cJson {
         if (wd.paidAt() != null) {
             json.put("paidAt", utc(wd.paidAt()));
         }
+        if (wd.lastQueriedAt() != null) {
+            json.put("lastQueriedAt", utc(wd.lastQueriedAt()));
+        }
         return json;
+    }
+
+    static JsonObject payoutAccount(MerchantPayoutAccount acc) {
+        var json = new JsonObject()
+                .put("id", Long.toUnsignedString(acc.id()))
+                .put("accountNo", acc.accountNo())
+                .put("merchantId", Long.toUnsignedString(acc.merchantId()))
+                .put("channelType", acc.channelType())
+                .put("accountName", acc.accountName())
+                .put("accountHolder", acc.accountHolder())
+                .put("accountIdentifierMasked", acc.accountIdentifierMasked())
+                .put("isDefault", acc.isDefault())
+                .put("status", acc.status())
+                .put("version", acc.version())
+                .put("createdAt", utc(acc.createdAt()))
+                .put("updatedAt", utc(acc.updatedAt()));
+        if (acc.extraMetaJson() != null && !acc.extraMetaJson().isBlank()) {
+            json.put("extraMeta", new JsonObject(acc.extraMetaJson()));
+        }
+        return json;
+    }
+
+    static JsonObject payoutAccountList(List<MerchantPayoutAccount> list) {
+        var items = new JsonArray();
+        for (MerchantPayoutAccount acc : list) {
+            items.add(payoutAccount(acc));
+        }
+        return new JsonObject().put("items", items);
     }
 
     static JsonObject withdrawalLog(WithdrawalLog log) {

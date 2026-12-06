@@ -45,7 +45,11 @@ import io.ledgermall.core.spi.MerchantScopePolicy;
 import io.ledgermall.core.spi.OrderLifecycleHook;
 import io.ledgermall.core.spi.OrderLifecycleHook.AfterSaleRefundEvent;
 import io.ledgermall.core.spi.PaymentGateway;
+import io.ledgermall.core.spi.PaymentGateway.GatewayRefundQueryRequest;
 import io.ledgermall.core.spi.PaymentGateway.GatewayRefundRequest;
+import io.ledgermall.core.spi.PaymentGateway.GatewayRefundResult;
+import io.ledgermall.core.spi.PaymentGateway.GatewayStatus;
+import io.ledgermall.core.spi.PaymentGateway.VerifiedRefundCallback;
 import io.ledgermall.core.spi.PaymentGatewayRegistry;
 import io.ledgermall.core.spi.SettlementStrategy;
 import io.ledgermall.core.spi.SettlementStrategy.SettlementEventType;
@@ -874,6 +878,116 @@ public final class DefaultAfterSaleService implements AfterSaleService {
     }
 
     @Override
+    public Future<AfterSaleDetail> handleRefundCallback(MallScope scope, String channelCode,
+                                                        VerifiedRefundCallback verified) {
+        return checked(() -> {
+            require(scope != null, "scope", "scope is required");
+            require(verified != null, "verified", "verified callback is required");
+            String tenantId = scope.tenantId();
+            return repository.findByRefundNoOrAfterSaleNo(
+                            pool, tenantId, verified.refundNo(), verified.afterSaleNo())
+                    .compose(as -> {
+                        if (as == null) {
+                            return Future.failedFuture(new MallException(
+                                    MallErrorCode.AFTER_SALE_NOT_FOUND, "afterSaleNo",
+                                    "After-sale not found for refund callback: "
+                                            + verified.refundNo() + "/" + verified.afterSaleNo()));
+                        }
+                        if (as.status() == AfterSaleStatus.REFUNDED) {
+                            return loadDetail(pool, tenantId, as, true);
+                        }
+                        if (as.status() != AfterSaleStatus.REFUNDING) {
+                            return Future.failedFuture(new MallException(
+                                    MallErrorCode.AFTER_SALE_STATE_CONFLICT, "status",
+                                    "Refund callback received in non-REFUNDING status: " + as.status()));
+                        }
+                        if (verified.status() == GatewayStatus.SUCCEEDED) {
+                            if (verified.refundAmountCents() != as.refundBuyerCents()) {
+                                return Future.failedFuture(new MallException(
+                                        MallErrorCode.PAYMENT_AMOUNT_MISMATCH, "refundAmountCents",
+                                        "Refund callback amount (" + verified.refundAmountCents()
+                                                + ") does not match after-sale refundBuyerCents ("
+                                                + as.refundBuyerCents() + ")"));
+                            }
+                            return convergeToRefundedStage3(scope, as, verified.gatewayRefundNo());
+                        }
+                        String detail = verified.status().name();
+                        String err = verified.status() == GatewayStatus.FAILED
+                                ? "Upstream refund failed in async callback" : null;
+                        return repository.updateRefundProgress(
+                                        pool, tenantId, as.id(), channelCode,
+                                        verified.gatewayRefundNo(), detail, err)
+                                .compose(ignored -> repository.findById(pool, tenantId, as.id()))
+                                .compose(updated -> loadDetail(pool, tenantId, updated, false));
+                    });
+        });
+    }
+
+    @Override
+    public Future<AfterSaleDetail> convergePendingRefund(MallScope scope, String afterSaleNo) {
+        return checked(() -> {
+            require(scope != null, "scope", "scope is required");
+            String normalizedNo = requireNonBlank(afterSaleNo, "afterSaleNo", 64);
+            String tenantId = scope.tenantId();
+            return repository.findByNo(pool, tenantId, normalizedNo).compose(as -> {
+                if (as == null) {
+                    return Future.failedFuture(new MallException(
+                            MallErrorCode.AFTER_SALE_NOT_FOUND, "afterSaleNo",
+                            "After-sale not found: " + normalizedNo));
+                }
+                if (as.status() != AfterSaleStatus.REFUNDING) {
+                    return loadDetail(pool, tenantId, as, false);
+                }
+                return orderRepository.findPayOrderByNo(pool, tenantId, as.payOrderNo()).compose(payOrder -> {
+                    if (payOrder == null) {
+                        return Future.failedFuture(new MallException(
+                                MallErrorCode.PAY_ORDER_NOT_FOUND, "payOrderNo",
+                                "PayOrder not found: " + as.payOrderNo()));
+                    }
+                    if (as.refundBuyerCents() <= 0L
+                            || DefaultOrderService.LEDGER_BALANCE_CHANNEL.equals(payOrder.payChannel())) {
+                        return convergeToRefundedStage3(scope, as, null);
+                    }
+                    if (DefaultOrderService.DEFAULT_PAY_CHANNEL.equals(payOrder.payChannel())) {
+                        return loadDetail(pool, tenantId, as, false);
+                    }
+                    PaymentGateway gateway = paymentGatewayRegistry.find(payOrder.payChannel()).orElse(null);
+                    if (gateway == null || !gateway.isConfigured()) {
+                        return loadDetail(pool, tenantId, as, false);
+                    }
+                    String refundNo = as.refundNo() != null ? as.refundNo() : "RF" + as.afterSaleNo();
+                    return gateway.queryRefund(scope, new GatewayRefundQueryRequest(
+                                    payOrder.payOrderNo(), payOrder.gatewayTradeNo(), refundNo,
+                                    as.afterSaleNo(), as.gatewayRefundNo()))
+                            .recover(cause -> Future.succeededFuture(new GatewayRefundResult(
+                                    refundNo, as.gatewayRefundNo(), GatewayStatus.UNKNOWN,
+                                    "QUERY_ERROR", cause.getMessage(), null)))
+                            .compose(res -> {
+                                if (res.status() == GatewayStatus.SUCCEEDED) {
+                                    return convergeToRefundedStage3(scope, as, res.gatewayRefundNo());
+                                }
+                                String reason = res.status() == GatewayStatus.SUCCEEDED ? null : res.failureReason();
+                                return repository.updateRefundProgress(
+                                                pool, tenantId, as.id(), payOrder.payChannel(),
+                                                res.gatewayRefundNo(), res.status().name(), reason)
+                                        .compose(ignored -> repository.findById(pool, tenantId, as.id()))
+                                        .compose(updated -> loadDetail(pool, tenantId, updated, false));
+                            });
+                });
+            });
+        });
+    }
+
+    @Override
+    public Future<List<AfterSale>> listPendingRefundAfterSales(MallScope scope, int limit) {
+        return checked(() -> {
+            require(scope != null, "scope", "scope is required");
+            int safeLimit = Math.max(1, Math.min(200, limit));
+            return repository.listPendingRefundAfterSales(pool, scope.tenantId(), safeLimit);
+        });
+    }
+
+    @Override
     public Future<Void> handleMerchantTimeout(MallScope scope, String afterSaleNo) {
         return checked(() -> {
             require(scope != null, "scope", "scope is required");
@@ -1038,10 +1152,29 @@ public final class DefaultAfterSaleService implements AfterSaleService {
                         boolean orderSettled = order.status() == OrderStatus.COMPLETED;
                         Future<Long> overrideCommFuture = computeOverrideCommission(
                                 pool, tenantId, as, order, orderSettled);
-                        Future<String> gatewayRefundFuture = callGatewayRefundIfNeeded(scope, as, payOrder);
+                        Future<GatewayRefundResult> gatewayRefundFuture = callGatewayRefundIfNeeded(scope, as, payOrder);
                         return Future.all(overrideCommFuture, gatewayRefundFuture).compose(stage2All -> {
                             Long overrideComm = stage2All.resultAt(0);
-                            String gatewayRefundNo = stage2All.resultAt(1);
+                            GatewayRefundResult refundRes = stage2All.resultAt(1);
+                            if (refundRes != null && refundRes.status() != GatewayStatus.SUCCEEDED) {
+                                String reason = refundRes.failureReason();
+                                String gwRefundNo = refundRes.gatewayRefundNo();
+                                return repository.updateRefundProgress(
+                                                pool, tenantId, as.id(), payOrder.payChannel(),
+                                                gwRefundNo, refundRes.status().name(), reason)
+                                        .compose(ignored -> {
+                                            if (refundRes.status() == GatewayStatus.FAILED) {
+                                                String msg = reason != null ? reason
+                                                        : "Gateway refund unsuccessful for " + refundRes.refundNo();
+                                                return Future.failedFuture(new MallException(
+                                                        MallErrorCode.PAYMENT_REFUND_FAILED, "refundNo", msg));
+                                            }
+                                            // PENDING or UNKNOWN: remain REFUNDING with clawback hold locked!
+                                            return repository.findById(pool, tenantId, as.id())
+                                                    .compose(updated -> loadDetail(pool, tenantId, updated, false));
+                                        });
+                            }
+                            String gatewayRefundNo = refundRes == null ? null : refundRes.gatewayRefundNo();
                             return prepareRefundSettlement(scope, as, order, payOrder, orderSettled, overrideComm)
                                     .compose(prep -> executeRefundStage3Tx(
                                             scope, afterSaleNo, orderSettled, gatewayRefundNo, prep));
@@ -1074,26 +1207,74 @@ public final class DefaultAfterSaleService implements AfterSaleService {
         });
     }
 
-    private Future<String> callGatewayRefundIfNeeded(MallScope scope, AfterSale as, PayOrder payOrder) {
+    private Future<AfterSaleDetail> convergeToRefundedStage3(MallScope scope, AfterSale as, String gatewayRefundNo) {
+        String tenantId = scope.tenantId();
+        return orderRepository.findOrderByNo(pool, tenantId, as.orderNo()).compose(order -> {
+            if (order == null) {
+                return Future.failedFuture(new MallException(
+                        MallErrorCode.ORDER_NOT_FOUND, "orderNo", "Order not found: " + as.orderNo()));
+            }
+            return orderRepository.findPayOrderByNo(pool, tenantId, as.payOrderNo()).compose(payOrder -> {
+                if (payOrder == null) {
+                    return Future.failedFuture(new MallException(
+                            MallErrorCode.PAY_ORDER_NOT_FOUND, "payOrderNo",
+                            "PayOrder not found: " + as.payOrderNo()));
+                }
+                boolean orderSettled = order.status() == OrderStatus.COMPLETED;
+                return computeOverrideCommission(pool, tenantId, as, order, orderSettled)
+                        .compose(overrideComm -> prepareRefundSettlement(
+                                scope, as, order, payOrder, orderSettled, overrideComm))
+                        .compose(prep -> executeRefundStage3Tx(
+                                scope, as.afterSaleNo(), orderSettled, gatewayRefundNo, prep));
+            });
+        });
+    }
+
+    private Future<GatewayRefundResult> callGatewayRefundIfNeeded(MallScope scope, AfterSale as, PayOrder payOrder) {
+        String refundNo = as.refundNo() != null ? as.refundNo() : "RF" + as.afterSaleNo();
         if (as.refundBuyerCents() <= 0L
                 || DefaultOrderService.LEDGER_BALANCE_CHANNEL.equals(payOrder.payChannel())) {
-            return Future.succeededFuture(null);
+            return Future.succeededFuture(new GatewayRefundResult(
+                    refundNo, null, GatewayStatus.SUCCEEDED, null, null, Instant.now()));
         }
         PaymentGateway gateway = paymentGatewayRegistry.require(payOrder.payChannel());
-        String refundNo = as.refundNo() != null ? as.refundNo() : "RF" + as.afterSaleNo();
+        if ("PENDING".equals(as.refundStatusDetail()) || "UNKNOWN".equals(as.refundStatusDetail())) {
+            return gateway.queryRefund(scope, new GatewayRefundQueryRequest(
+                            payOrder.payOrderNo(), payOrder.gatewayTradeNo(), refundNo,
+                            as.afterSaleNo(), as.gatewayRefundNo()))
+                    .compose(queryRes -> {
+                        if (queryRes.status() == GatewayStatus.SUCCEEDED
+                                || queryRes.status() == GatewayStatus.PENDING
+                                || queryRes.status() == GatewayStatus.UNKNOWN) {
+                            return Future.succeededFuture(queryRes);
+                        }
+                        // Query confirmed upstream has no record / failed -> safe to retry refund with same out_request_no
+                        return invokeGatewayRefund(scope, gateway, as, payOrder, refundNo);
+                    });
+        }
+        return invokeGatewayRefund(scope, gateway, as, payOrder, refundNo);
+    }
+
+    private Future<GatewayRefundResult> invokeGatewayRefund(MallScope scope, PaymentGateway gateway,
+                                                            AfterSale as, PayOrder payOrder, String refundNo) {
         return gateway.refund(scope, new GatewayRefundRequest(
                         payOrder.payOrderNo(), payOrder.gatewayTradeNo(), refundNo,
-                        as.refundBuyerCents(), as.reasonCode()))
-                .recover(cause -> Future.failedFuture(new MallException(
-                        MallErrorCode.PAYMENT_REFUND_FAILED, "refundNo",
-                        "Gateway refund failed for " + refundNo + ": " + cause.getMessage())))
-                .compose(res -> {
-                    if (res == null || !res.succeeded()) {
-                        return Future.failedFuture(new MallException(
-                                MallErrorCode.PAYMENT_REFUND_FAILED, "refundNo",
-                                "Gateway refund unsuccessful for " + refundNo));
+                        as.afterSaleNo(), as.refundBuyerCents(), payOrder.payAmountCents(),
+                        as.reasonCode()))
+                .recover(cause -> {
+                    if (cause instanceof MallException mall) {
+                        return Future.failedFuture(mall);
                     }
-                    return Future.succeededFuture(res.gatewayRefundNo());
+                    return Future.failedFuture(new MallException(
+                            MallErrorCode.PAYMENT_REFUND_FAILED, "refundNo",
+                            "Gateway refund failed for " + refundNo + ": " + cause.getMessage()));
+                })
+                .map(res -> {
+                    if (res == null) {
+                        return new GatewayRefundResult(refundNo, null, GatewayStatus.FAILED,
+                                "EMPTY_RESPONSE", "Empty gateway refund result", null);
+                    }
+                    return res;
                 });
     }
 

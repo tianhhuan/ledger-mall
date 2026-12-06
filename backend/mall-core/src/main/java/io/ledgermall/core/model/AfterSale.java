@@ -4,17 +4,42 @@ import java.time.Instant;
 import java.util.Objects;
 
 public record AfterSale(long id, String tenantId, String afterSaleNo, String idempotencyKey, String refundNo,
-                        long orderId, String orderNo, String payOrderNo, long memberId, long merchantId,
-                        AfterSaleType afterSaleType, AfterSaleStatus status, String reasonCode, String description,
-                        boolean orderSettledSnapshot, long refundGoodsCents, long refundShippingCents,
-                        long refundBuyerCents, long refundPlatformPromoCents, long refundMerchantPromoCents,
+                        String refundChannel, long orderId, String orderNo, String payOrderNo,
+                        long memberId, long merchantId, AfterSaleType afterSaleType, AfterSaleStatus status,
+                        String reasonCode, String description, boolean orderSettledSnapshot,
+                        long refundGoodsCents, long refundShippingCents, long refundBuyerCents,
+                        long refundPlatformPromoCents, long refundMerchantPromoCents,
                         long refundCommissionCents, long payableDeductCents, long receivableAdvanceCents,
                         boolean receivableAdvanceFlag, boolean restockOnRefund, String returnCarrierCode,
                         String returnTrackingNo, Instant returnShippedAt, Long merchantReviewedBy,
                         Instant merchantReviewedAt, String merchantReviewRemark, Instant merchantDeadlineAt,
                         Long arbitratedBy, Instant arbitratedAt, String arbitrationRemark,
-                        String gatewayRefundNo, Long refundLedgerTxId, Instant refundedAt,
+                        String gatewayRefundNo, String refundStatusDetail, String refundFailedReason,
+                        Instant lastRefundQueriedAt, Long refundLedgerTxId, Instant refundedAt,
                         long version, Instant createdAt, Instant updatedAt) {
+    public AfterSale(long id, String tenantId, String afterSaleNo, String idempotencyKey, String refundNo,
+                     long orderId, String orderNo, String payOrderNo, long memberId, long merchantId,
+                     AfterSaleType afterSaleType, AfterSaleStatus status, String reasonCode, String description,
+                     boolean orderSettledSnapshot, long refundGoodsCents, long refundShippingCents,
+                     long refundBuyerCents, long refundPlatformPromoCents, long refundMerchantPromoCents,
+                     long refundCommissionCents, long payableDeductCents, long receivableAdvanceCents,
+                     boolean receivableAdvanceFlag, boolean restockOnRefund, String returnCarrierCode,
+                     String returnTrackingNo, Instant returnShippedAt, Long merchantReviewedBy,
+                     Instant merchantReviewedAt, String merchantReviewRemark, Instant merchantDeadlineAt,
+                     Long arbitratedBy, Instant arbitratedAt, String arbitrationRemark,
+                     String gatewayRefundNo, Long refundLedgerTxId, Instant refundedAt,
+                     long version, Instant createdAt, Instant updatedAt) {
+        this(id, tenantId, afterSaleNo, idempotencyKey, refundNo, null, orderId, orderNo, payOrderNo,
+                memberId, merchantId, afterSaleType, status, reasonCode, description,
+                orderSettledSnapshot, refundGoodsCents, refundShippingCents, refundBuyerCents,
+                refundPlatformPromoCents, refundMerchantPromoCents, refundCommissionCents,
+                payableDeductCents, receivableAdvanceCents, receivableAdvanceFlag, restockOnRefund,
+                returnCarrierCode, returnTrackingNo, returnShippedAt, merchantReviewedBy,
+                merchantReviewedAt, merchantReviewRemark, merchantDeadlineAt, arbitratedBy,
+                arbitratedAt, arbitrationRemark, gatewayRefundNo, null, null, null,
+                refundLedgerTxId, refundedAt, version, createdAt, updatedAt);
+    }
+
     public AfterSale {
         Objects.requireNonNull(tenantId, "tenantId");
         Objects.requireNonNull(afterSaleNo, "afterSaleNo");

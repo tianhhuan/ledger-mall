@@ -868,6 +868,48 @@ paths:
                 $ref: '#/components/schemas/MallOrderDetailView'
         default:
           $ref: '#/components/responses/Error'
+  /api/v1/mall/payment-channels:
+    get:
+      tags:
+        - MallPayments
+      operationId: mallListPaymentChannels
+      summary: C端查询当前已启用且可用的支付渠道列表
+      x-extension: true
+      security: []
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallPublicPaymentChannelListResponse'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/pay-orders/{payOrderNo}:
+    get:
+      tags:
+        - MallPayments
+      operationId: mallGetPayOrder
+      summary: C端查询支付单详情与拉起参数（含状态轮询）
+      x-extension: true
+      security:
+      - mallBearerAuth: []
+      parameters:
+      - name: payOrderNo
+        in: path
+        required: true
+        schema:
+          type: string
+          maxLength: 64
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallPayOrderDetailResponse'
+        default:
+          $ref: '#/components/responses/Error'
   /api/v1/mall/pay-orders/{payOrderNo}/cancel:
     post:
       operationId: mallCancelPayOrder
@@ -1545,6 +1587,207 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MallOpsReconcileLogView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/payment-channels:
+    get:
+      tags:
+        - MallAdminOps
+      operationId: mallAdminListPaymentChannels
+      summary: B 端查询支付渠道配置、凭据就绪健康度与启停状态
+      x-extension: true
+      x-permission: mall:ops:read
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallAdminPaymentChannelListResponse'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/payment-channels/{channelCode}:
+    put:
+      tags:
+        - MallAdminOps
+      operationId: mallAdminUpdatePaymentChannel
+      summary: B 端更新支付渠道启停状态
+      x-extension: true
+      x-permission: mall:ops:write
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: channelCode
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 32
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallAdminUpdatePaymentChannelRequest'
+      responses:
+        '200':
+          description: 更新成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallAdminPaymentChannelView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/payment-callbacks:
+    get:
+      tags:
+        - MallAdminOps
+      operationId: mallAdminListPaymentCallbacks
+      summary: B 端分页查询支付/退款/打款回调审计与防重放日志
+      x-extension: true
+      x-permission: mall:ops:read
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: channelCode
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 32
+        - name: verifyStatus
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 24
+        - name: bizNo
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 64
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallPaymentCallbackLogPage'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/payment-compensate-now:
+    post:
+      tags:
+        - MallAdminOps
+      operationId: mallAdminTriggerPaymentCompensate
+      summary: B 端手动触发支付/退款/打款悬态主动查单补偿扫描
+      x-extension: true
+      x-permission: mall:ops:write
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 补偿扫描完成。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallPaymentCompensateResult'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/channel-bills/reconcile:
+    post:
+      tags:
+        - MallAdminOps
+      operationId: mallAdminReconcileChannelBill
+      summary: B 端下载并执行指定渠道与日期的 T+1 通道对账
+      x-extension: true
+      x-permission: mall:ops:write
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallChannelBillReconcileRequest'
+      responses:
+        '200':
+          description: 对账完成。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallChannelBillBatchView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/channel-bills:
+    get:
+      tags:
+        - MallAdminOps
+      operationId: mallAdminListChannelBills
+      summary: B 端分页查询 T+1 通道对账批次汇总
+      x-extension: true
+      x-permission: mall:ops:read
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: channelCode
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 32
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallChannelBillBatchPage'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/channel-bills/{batchNo}/items:
+    get:
+      tags:
+        - MallAdminOps
+      operationId: mallAdminListChannelBillItems
+      summary: B 端分页查询 T+1 通道对账明细与差异列表
+      x-extension: true
+      x-permission: mall:ops:read
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: batchNo
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 64
+        - name: reconcileStatus
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - MATCHED
+              - AMOUNT_MISMATCH
+              - LOCAL_MISSING
+              - CHANNEL_MISSING
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallChannelBillItemPage'
         default:
           $ref: '#/components/responses/Error'
 components:
@@ -3078,6 +3321,21 @@ components:
           - string
           - 'null'
           maxLength: 32
+        tradeType:
+          type:
+          - string
+          - 'null'
+          maxLength: 24
+        openId:
+          type:
+          - string
+          - 'null'
+          maxLength: 128
+        returnUrl:
+          type:
+          - string
+          - 'null'
+          maxLength: 512
         receiverName:
           type: string
           minLength: 1
@@ -3159,10 +3417,27 @@ components:
           minimum: 0
         payChannel:
           type: string
+        tradeType:
+          type:
+          - string
+          - 'null'
         gatewayTradeNo:
           type:
           - string
           - 'null'
+        gatewayOrderNo:
+          type:
+          - string
+          - 'null'
+        payUrl:
+          type:
+          - string
+          - 'null'
+        paymentParams:
+          type:
+          - object
+          - 'null'
+          additionalProperties: true
         ledgerHoldId:
           type:
           - string
@@ -3196,6 +3471,12 @@ components:
           type:
           - string
           - 'null'
+        lastQueriedAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          pattern: ^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$
         version:
           type: integer
           minimum: 1
@@ -4117,6 +4398,10 @@ components:
           type:
           - string
           - 'null'
+        refundChannel:
+          type:
+          - string
+          - 'null'
         orderId:
           $ref: '#/components/schemas/Id'
         orderNo:
@@ -4221,6 +4506,20 @@ components:
           type:
           - string
           - 'null'
+        refundStatusDetail:
+          type:
+          - string
+          - 'null'
+        refundFailedReason:
+          type:
+          - string
+          - 'null'
+        lastRefundQueriedAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          pattern: ^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$
         refundLedgerTxId:
           type:
           - string
@@ -4421,6 +4720,397 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/MallOpsReconcileLogView'
+        total:
+          type: integer
+          minimum: 0
+        page:
+          $ref: '#/components/schemas/PageNumber'
+        pageSize:
+          $ref: '#/components/schemas/PageSize'
+    MallPayOrderDetailResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - payOrder
+        - orders
+      properties:
+        payOrder:
+          $ref: '#/components/schemas/MallPayOrderView'
+        orders:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallOrderView'
+        paymentInitiation:
+          $ref: '#/components/schemas/MallPaymentInitiationView'
+    MallPublicPaymentChannelView:
+      type: object
+      additionalProperties: false
+      required:
+        - channelCode
+        - displayName
+        - enabled
+        - configured
+        - supportedTradeTypes
+      properties:
+        channelCode:
+          type: string
+        displayName:
+          type: string
+        enabled:
+          type: boolean
+        configured:
+          type: boolean
+        supportedTradeTypes:
+          type: array
+          items:
+            type: string
+    MallPublicPaymentChannelListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallPublicPaymentChannelView'
+    MallAdminPaymentChannelView:
+      type: object
+      additionalProperties: false
+      required:
+        - channelCode
+        - displayName
+        - enabled
+        - configured
+        - healthy
+        - supportedTradeTypes
+      properties:
+        channelCode:
+          type: string
+        displayName:
+          type: string
+        enabled:
+          type: boolean
+        configured:
+          type: boolean
+        healthy:
+          type: boolean
+        credentialMode:
+          type:
+            - string
+            - 'null'
+        supportedTradeTypes:
+          type: array
+          items:
+            type: string
+        remark:
+          type:
+            - string
+            - 'null'
+        updatedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+    MallAdminPaymentChannelListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallAdminPaymentChannelView'
+    MallAdminUpdatePaymentChannelRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - enabled
+      properties:
+        enabled:
+          type: boolean
+        remark:
+          type:
+            - string
+            - 'null'
+          maxLength: 255
+    MallPaymentCallbackLogView:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - callbackNo
+        - channelCode
+        - eventType
+        - verifyStatus
+        - processStatus
+        - receivedAt
+        - createdAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        callbackNo:
+          type: string
+        channelCode:
+          type: string
+        eventType:
+          type: string
+        eventId:
+          type:
+            - string
+            - 'null'
+        bizNo:
+          type:
+            - string
+            - 'null'
+        gatewayTradeNo:
+          type:
+            - string
+            - 'null'
+        verifyStatus:
+          type: string
+        processStatus:
+          type: string
+        errorMessage:
+          type:
+            - string
+            - 'null'
+        receivedAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+        processedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        createdAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+    MallPaymentCallbackLogPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - total
+        - page
+        - pageSize
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallPaymentCallbackLogView'
+        total:
+          type: integer
+          minimum: 0
+        page:
+          $ref: '#/components/schemas/PageNumber'
+        pageSize:
+          $ref: '#/components/schemas/PageSize'
+    MallPaymentCompensateResult:
+      type: object
+      additionalProperties: false
+      required:
+        - checkedUnpaidCount
+        - recoveredPaidCount
+        - closedTimeoutCount
+        - checkedRefundingCount
+        - convergedRefundCount
+        - checkedPayoutCount
+        - convergedPayoutCount
+      properties:
+        checkedUnpaidCount:
+          type: integer
+          minimum: 0
+        recoveredPaidCount:
+          type: integer
+          minimum: 0
+        closedTimeoutCount:
+          type: integer
+          minimum: 0
+        checkedRefundingCount:
+          type: integer
+          minimum: 0
+        convergedRefundCount:
+          type: integer
+          minimum: 0
+        checkedPayoutCount:
+          type: integer
+          minimum: 0
+        convergedPayoutCount:
+          type: integer
+          minimum: 0
+    MallChannelBillReconcileRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - channelCode
+        - billDate
+      properties:
+        channelCode:
+          type: string
+          maxLength: 32
+        billDate:
+          type: string
+          pattern: ^\d{4}-\d{2}-\d{2}$
+        billType:
+          type: string
+          enum:
+            - ALL
+            - TRADE
+            - REFUND
+          default: ALL
+    MallChannelBillBatchView:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - batchNo
+        - channelCode
+        - billDate
+        - billType
+        - status
+        - channelTradeCount
+        - channelPaidTotalCents
+        - channelRefundTotalCents
+        - channelFeeTotalCents
+        - ledgerClearingTotalCents
+        - ledgerRefundTotalCents
+        - matchedCount
+        - discrepancyCount
+        - reconciledAt
+        - createdAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        batchNo:
+          type: string
+        channelCode:
+          type: string
+        billDate:
+          type: string
+        billType:
+          type: string
+        status:
+          type: string
+        channelTradeCount:
+          type: integer
+          minimum: 0
+        channelPaidTotalCents:
+          type: integer
+          minimum: 0
+        channelRefundTotalCents:
+          type: integer
+          minimum: 0
+        channelFeeTotalCents:
+          type: integer
+          minimum: 0
+        ledgerClearingTotalCents:
+          type: integer
+          minimum: 0
+        ledgerRefundTotalCents:
+          type: integer
+          minimum: 0
+        matchedCount:
+          type: integer
+          minimum: 0
+        discrepancyCount:
+          type: integer
+          minimum: 0
+        errorMessage:
+          type:
+            - string
+            - 'null'
+        reconciledAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+        createdAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+    MallChannelBillBatchPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - total
+        - page
+        - pageSize
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallChannelBillBatchView'
+        total:
+          type: integer
+          minimum: 0
+        page:
+          $ref: '#/components/schemas/PageNumber'
+        pageSize:
+          $ref: '#/components/schemas/PageSize'
+    MallChannelBillItemView:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - batchNo
+        - channelCode
+        - billDate
+        - tradeType
+        - channelAmountCents
+        - channelFeeCents
+        - localAmountCents
+        - reconcileStatus
+        - createdAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        batchNo:
+          type: string
+        channelCode:
+          type: string
+        billDate:
+          type: string
+        tradeType:
+          type: string
+        bizNo:
+          type:
+            - string
+            - 'null'
+        gatewayTradeNo:
+          type:
+            - string
+            - 'null'
+        channelAmountCents:
+          type: integer
+          minimum: 0
+        channelFeeCents:
+          type: integer
+          minimum: 0
+        localAmountCents:
+          type: integer
+          minimum: 0
+        reconcileStatus:
+          type: string
+        discrepancyReason:
+          type:
+            - string
+            - 'null'
+        tradeTime:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        createdAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+    MallChannelBillItemPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - total
+        - page
+        - pageSize
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallChannelBillItemView'
         total:
           type: integer
           minimum: 0

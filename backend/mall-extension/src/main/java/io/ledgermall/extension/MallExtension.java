@@ -7,6 +7,11 @@ import io.adminplatform.api.OutboxPublishRequest;
 import io.adminplatform.infra.BizIdGenerator;
 import io.adminplatform.persistence.OutboxRepository;
 import io.ledger.core.LedgerFacade;
+import io.ledgermall.channels.AlipayRsa2Gateway;
+import io.ledgermall.channels.PaymentChannelConfigLoader;
+import io.ledgermall.channels.PaymentChannelConfigLoader.AlipayConfig;
+import io.ledgermall.channels.PaymentChannelConfigLoader.WechatPayConfig;
+import io.ledgermall.channels.WechatPayV3Gateway;
 import io.ledgermall.core.internal.DefaultOrderService;
 import io.ledgermall.core.internal.DefaultShipmentService;
 import io.ledgermall.core.service.AfterSaleService;
@@ -29,11 +34,13 @@ import io.ledgermall.core.spi.OrderLifecycleHook;
 import io.ledgermall.core.spi.OrderSplitStrategy;
 import io.ledgermall.core.spi.PasswordHasher;
 import io.ledgermall.core.spi.PaymentGatewayRegistry;
+import io.ledgermall.core.spi.PayoutCompensatorHook;
 import io.ledgermall.core.spi.PromoAllocationStrategy;
 import io.ledgermall.core.spi.SettlementStrategy;
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 import io.vertx.core.json.JsonObject;
+import io.vertx.ext.web.Router;
 import io.vertx.ext.web.RoutingContext;
 import io.vertx.redis.client.Redis;
 import io.vertx.sqlclient.Pool;
@@ -62,9 +69,14 @@ public final class MallExtension implements AdminExtension {
     private static final String OPS_RECONCILE_ENABLED_KEY = "APP_MODULE_MALL_OPS_RECONCILE_ENABLED";
     private static final String OPS_RECONCILE_INTERVAL_SECONDS_KEY =
             "APP_MODULE_MALL_OPS_RECONCILE_INTERVAL_SECONDS";
+    private static final String PAYMENT_COMPENSATE_ENABLED_KEY = "APP_MODULE_MALL_PAYMENT_COMPENSATE_ENABLED";
+    private static final String PAYMENT_COMPENSATE_INTERVAL_SECONDS_KEY =
+            "APP_MODULE_MALL_PAYMENT_COMPENSATE_INTERVAL_SECONDS";
 
     private MallHttpHandlers httpHandlers;
     private MallOpsReconcileService opsReconcileService;
+    private MallPaymentCompensatorService compensatorService;
+    private MallWebhookRoutes webhookRoutes;
 
     @Override
     public ModuleDescriptor descriptor() {
@@ -113,7 +125,14 @@ public final class MallExtension implements AdminExtension {
 
         String paymentSecret = resolveSetting(context, PAYMENT_SECRET_KEY);
         var mockGateway = new MockPaymentGateway(paymentSecret);
-        PaymentGatewayRegistry paymentGatewayRegistry = PaymentGatewayRegistry.of(List.of(mockGateway));
+        WechatPayConfig wechatConfig = PaymentChannelConfigLoader.loadWechatConfig(k -> resolveSetting(context, k));
+        AlipayConfig alipayConfig = PaymentChannelConfigLoader.loadAlipayConfig(k -> resolveSetting(context, k));
+        context.registerService(WechatPayConfig.class, wechatConfig);
+        context.registerService(AlipayConfig.class, alipayConfig);
+        var wechatGateway = new WechatPayV3Gateway(vertx, wechatConfig);
+        var alipayGateway = new AlipayRsa2Gateway(vertx, alipayConfig);
+        PaymentGatewayRegistry paymentGatewayRegistry = PaymentGatewayRegistry.of(
+                List.of(mockGateway, wechatGateway, alipayGateway));
         context.registerService(PaymentGatewayRegistry.class, paymentGatewayRegistry);
 
         String mallJwtSecret = resolveSetting(context, MALL_JWT_SECRET_KEY);
@@ -199,10 +218,16 @@ public final class MallExtension implements AdminExtension {
                 vertx, pool, redis, redisPrefix, ledgerPort, idGenerator,
                 effectiveLedgerCode, reconcileEnabled, reconcileIntervalSeconds);
         context.registerService(MallOpsReconcileService.class, reconcileService);
+
+        var channelOpsService = new MallChannelOpsService(pool, paymentGatewayRegistry, ledgerPort, idGenerator);
+        context.registerService(MallChannelOpsService.class, channelOpsService);
     }
 
     @Override
     public void initialize(ExtensionContext context) {
+        Vertx vertx = context.requireService(Vertx.class);
+        Redis redis = context.requireService(Redis.class);
+        String redisPrefix = context.setting(REDIS_PREFIX_KEY).orElse("admin-platform:");
         MallRealmAuthenticator authenticator = context.requireService(MallRealmAuthenticator.class);
         MerchantScopePolicy scopePolicy = context.requireService(MerchantScopePolicy.class);
         MemberService memberService = context.requireService(MemberService.class);
@@ -215,6 +240,9 @@ public final class MallExtension implements AdminExtension {
         ShippingTemplateService shippingTemplateService = context.requireService(ShippingTemplateService.class);
         ShipmentService shipmentService = context.requireService(ShipmentService.class);
         AfterSaleService afterSaleService = context.requireService(AfterSaleService.class);
+        PaymentGatewayRegistry paymentGatewayRegistry = context.requireService(PaymentGatewayRegistry.class);
+        AlipayConfig alipayConfig = context.requireService(AlipayConfig.class);
+        MallChannelOpsService channelOpsService = context.requireService(MallChannelOpsService.class);
         this.opsReconcileService = context.requireService(MallOpsReconcileService.class);
 
         context.registerOutboxHandler(DefaultOrderService.TOPIC_ORDER_TIMEOUT_CLOSE,
@@ -226,17 +254,41 @@ public final class MallExtension implements AdminExtension {
 
         opsReconcileService.start();
 
+        PayoutCompensatorHook payoutCompensatorHook = context.getService(PayoutCompensatorHook.class)
+                .orElse(PayoutCompensatorHook.NOOP);
+        boolean compensateEnabled = parseBooleanSetting(context, PAYMENT_COMPENSATE_ENABLED_KEY, true);
+        long compensateIntervalSeconds = parsePositiveLongSetting(
+                context, PAYMENT_COMPENSATE_INTERVAL_SECONDS_KEY, 60L);
+        this.compensatorService = new MallPaymentCompensatorService(
+                vertx, redis, redisPrefix, orderService, afterSaleService, payoutCompensatorHook,
+                compensateEnabled, compensateIntervalSeconds);
+        context.registerService(MallPaymentCompensatorService.class, compensatorService);
+        compensatorService.start();
+
+        this.webhookRoutes = new MallWebhookRoutes(
+                paymentGatewayRegistry, alipayConfig, orderService, afterSaleService, channelOpsService);
+
         this.httpHandlers = new MallHttpHandlers(
                 memberService, categoryService, productService, inventoryService,
                 cartService, couponService, orderService,
                 shippingTemplateService, shipmentService, afterSaleService,
-                opsReconcileService, authenticator);
+                opsReconcileService, channelOpsService, compensatorService, authenticator);
         LOG.info("MallExtension initialized with scopePolicy={} and {} contract handlers",
                 scopePolicy.getClass().getSimpleName(), httpHandlers.handlers().size());
     }
 
     @Override
+    public void registerRootRoutes(Router rootRouter, ExtensionContext ctx) {
+        if (webhookRoutes != null) {
+            webhookRoutes.register(rootRouter);
+        }
+    }
+
+    @Override
     public Future<Void> stop() {
+        if (compensatorService != null) {
+            compensatorService.stop();
+        }
         if (opsReconcileService != null) {
             opsReconcileService.stop();
         }

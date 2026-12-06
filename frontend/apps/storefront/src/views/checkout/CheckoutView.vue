@@ -20,7 +20,12 @@ import {
   Skeleton,
   toast,
 } from '@ledgermall/ui'
-import type { OrderPreviewResponse, UserCouponView } from '@/api/storefrontClient'
+import type {
+  OrderPreviewResponse,
+  PaymentChannelView,
+  PaymentTradeType,
+  UserCouponView,
+} from '@/api/storefrontClient'
 import { getStorefrontApi, useMemberAuthStore } from '@/stores/auth'
 import { useCartStore } from '@/stores/cart'
 import { usePaySessionStore } from '@/stores/paySession'
@@ -40,10 +45,30 @@ const errorMessage = ref('')
 const submitError = ref('')
 
 const availableCoupons = shallowRef<UserCouponView[]>([])
+const availableChannels = shallowRef<PaymentChannelView[]>([])
 const selectedCouponNo = ref<string>('')
-const payChannel = ref<'MOCK_GATEWAY' | 'LEDGER_BALANCE'>('MOCK_GATEWAY')
+const payChannel = ref<string>('MOCK_GATEWAY')
+const tradeType = ref<PaymentTradeType>('NATIVE')
+const openId = ref('')
 const preview = shallowRef<OrderPreviewResponse | null>(null)
 const orderIdempotencyKey = ref(createIdempotencyKey('ord'))
+
+const selectedChannelMeta = computed(() =>
+  availableChannels.value.find((ch) => ch.channelCode === payChannel.value),
+)
+const supportedTradeTypes = computed<PaymentTradeType[]>(() => {
+  const list = selectedChannelMeta.value?.supportedTradeTypes
+  if (list && list.length > 0) return list as PaymentTradeType[]
+  if (payChannel.value === 'WECHAT_PAY') return ['NATIVE', 'H5', 'JSAPI']
+  if (payChannel.value === 'ALIPAY') return ['QR', 'PC', 'WAP']
+  return []
+})
+const needsTradeType = computed(
+  () => payChannel.value === 'WECHAT_PAY' || payChannel.value === 'ALIPAY',
+)
+const needsOpenId = computed(
+  () => payChannel.value === 'WECHAT_PAY' && tradeType.value === 'JSAPI',
+)
 
 const addressForm = reactive({
   province: '浙江省',
@@ -122,16 +147,28 @@ async function initCheckout() {
   errorMessage.value = ''
   loadSavedAddress()
   try {
-    const [coupons] = await Promise.all([
+    const [coupons, channels] = await Promise.all([
       api.listMyCoupons('AVAILABLE').catch(() => [] as UserCouponView[]),
+      api.listPaymentChannels().catch(() => [] as PaymentChannelView[]),
       cart.fetchCart().catch(() => null),
     ])
     availableCoupons.value = coupons
+    availableChannels.value = channels.filter((ch) => ch.enabled)
     await runPreview()
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '加载结算信息失败'
   } finally {
     loading.value = false
+  }
+}
+
+function handleChannelChange(nextCode: string | number) {
+  const code = String(nextCode)
+  payChannel.value = code
+  if (code === 'WECHAT_PAY') {
+    tradeType.value = 'NATIVE'
+  } else if (code === 'ALIPAY') {
+    tradeType.value = 'QR'
   }
 }
 
@@ -157,11 +194,18 @@ async function handlePlaceOrder() {
   saveAddress()
 
   try {
+    const originUrl =
+      typeof window !== 'undefined' && window.location?.origin
+        ? `${window.location.origin}/pay`
+        : null
     const placed = await api.placeOrder({
       idempotencyKey: orderIdempotencyKey.value,
       fromCart: true,
       couponNo: selectedCouponNo.value || null,
       payChannel: payChannel.value,
+      ...(needsTradeType.value ? { tradeType: tradeType.value } : {}),
+      ...(needsOpenId.value && openId.value.trim() ? { openId: openId.value.trim() } : {}),
+      ...(needsTradeType.value && originUrl ? { returnUrl: originUrl } : {}),
       receiverName: addressForm.receiverName.trim(),
       receiverMobile: addressForm.receiverMobile.trim(),
       receiverAddress: fullReceiverAddress.value,
@@ -373,12 +417,61 @@ onMounted(() => {
               </label>
               <Select
                 id="checkout-pay-channel"
-                v-model="payChannel"
+                :model-value="payChannel"
                 data-testid="checkout-pay-channel"
+                @update:model-value="handleChannelChange"
               >
-                <option value="MOCK_GATEWAY">MOCK_GATEWAY · 在线网关支付</option>
-                <option value="LEDGER_BALANCE">LEDGER_BALANCE · 会员账本余额</option>
+                <template v-if="availableChannels.length > 0">
+                  <option
+                    v-for="ch in availableChannels"
+                    :key="ch.channelCode"
+                    :value="ch.channelCode"
+                    :disabled="
+                      (ch.channelCode === 'WECHAT_PAY' || ch.channelCode === 'ALIPAY') &&
+                      !ch.configured
+                    "
+                  >
+                    {{ ch.channelCode }} · {{ ch.displayName
+                    }}{{
+                      (ch.channelCode === 'WECHAT_PAY' || ch.channelCode === 'ALIPAY') &&
+                      !ch.configured
+                        ? '（未配置密钥）'
+                        : ''
+                    }}
+                  </option>
+                </template>
+                <template v-else>
+                  <option value="MOCK_GATEWAY">MOCK_GATEWAY · 在线网关支付</option>
+                  <option value="LEDGER_BALANCE">LEDGER_BALANCE · 会员账本余额</option>
+                </template>
               </Select>
+            </div>
+
+            <div v-if="needsTradeType" class="space-y-1.5">
+              <label for="checkout-trade-type" class="block text-xs font-medium text-foreground">
+                支付方式 ({{ payChannel }})
+              </label>
+              <Select
+                id="checkout-trade-type"
+                v-model="tradeType"
+                data-testid="checkout-trade-type"
+              >
+                <option v-for="tt in supportedTradeTypes" :key="tt" :value="tt">
+                  {{ tt }}
+                </option>
+              </Select>
+            </div>
+
+            <div v-if="needsOpenId" class="space-y-1.5">
+              <label for="checkout-openid" class="block text-xs font-medium text-foreground">
+                微信 OpenID (JSAPI 必填)
+              </label>
+              <Input
+                id="checkout-openid"
+                v-model="openId"
+                placeholder="例如 oBuyerOpenId001"
+                data-testid="checkout-openid"
+              />
             </div>
 
             <div class="space-y-2 border-t border-border pt-3 text-xs tabular-nums">

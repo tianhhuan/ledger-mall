@@ -25,7 +25,7 @@ import static io.ledgermall.core.internal.MallSql.*;
 
 final class AfterSaleRepository {
     private static final String AFTER_SALE_COLUMNS = """
-            id, tenant_id, after_sale_no, idempotency_key, refund_no, order_id, order_no,
+            id, tenant_id, after_sale_no, idempotency_key, refund_no, refund_channel, order_id, order_no,
             pay_order_no, member_id, merchant_id, after_sale_type, status, reason_code, description,
             order_settled_snapshot, refund_goods_cents, refund_shipping_cents, refund_buyer_cents,
             refund_platform_promo_cents, refund_merchant_promo_cents, refund_commission_cents,
@@ -33,6 +33,7 @@ final class AfterSaleRepository {
             restock_on_refund, return_carrier_code, return_tracking_no, return_shipped_at,
             merchant_reviewed_by, merchant_reviewed_at, merchant_review_remark, merchant_deadline_at,
             arbitrated_by, arbitrated_at, arbitration_remark, gateway_refund_no,
+            refund_status_detail, refund_failed_reason, last_refund_queried_at,
             refund_ledger_tx_id, refunded_at, version, created_at, updated_at
             """;
 
@@ -170,6 +171,44 @@ final class AfterSaleRepository {
                 tenantId, afterSaleNo).map(row -> row == null ? null : mapAfterSale(row));
     }
 
+    Future<AfterSale> findByRefundNoOrAfterSaleNo(SqlClient client, String tenantId,
+                                                  String refundNo, String afterSaleNo) {
+        if (refundNo != null && !refundNo.isBlank()) {
+            return first(client, "SELECT " + AFTER_SALE_COLUMNS
+                            + " FROM mall_after_sale WHERE tenant_id = ? AND (refund_no = ? OR after_sale_no = ?) LIMIT 1",
+                    tenantId, refundNo, afterSaleNo == null ? refundNo : afterSaleNo)
+                    .map(row -> row == null ? null : mapAfterSale(row));
+        }
+        return findByNo(client, tenantId, afterSaleNo);
+    }
+
+    Future<List<AfterSale>> listPendingRefundAfterSales(SqlClient client, String tenantId, int limit) {
+        return query(client, "SELECT " + AFTER_SALE_COLUMNS + """
+                FROM mall_after_sale
+                WHERE tenant_id = ? AND status = 'REFUNDING'
+                ORDER BY updated_at ASC, id ASC
+                LIMIT ?
+                """, tenantId, limit).map(rs -> rows(rs, AfterSaleRepository::mapAfterSale));
+    }
+
+    Future<Void> updateRefundProgress(SqlClient client, String tenantId, long afterSaleId,
+                                      String refundChannel, String gatewayRefundNo,
+                                      String statusDetail, String failedReason) {
+        String truncatedReason = failedReason == null ? null
+                : (failedReason.length() <= 500 ? failedReason : failedReason.substring(0, 500));
+        return query(client, """
+                UPDATE mall_after_sale
+                SET refund_channel = COALESCE(?, refund_channel),
+                    gateway_refund_no = COALESCE(?, gateway_refund_no),
+                    refund_status_detail = ?,
+                    refund_failed_reason = ?,
+                    last_refund_queried_at = UTC_TIMESTAMP(3),
+                    updated_at = UTC_TIMESTAMP(3)
+                WHERE tenant_id = ? AND id = ?
+                """, refundChannel, gatewayRefundNo, statusDetail, truncatedReason,
+                tenantId, afterSaleId).mapEmpty();
+    }
+
     Future<AfterSale> lockByNo(SqlConnection conn, String tenantId, String afterSaleNo) {
         return first(conn, "SELECT " + AFTER_SALE_COLUMNS
                         + " FROM mall_after_sale WHERE tenant_id = ? AND after_sale_no = ? FOR UPDATE",
@@ -276,7 +315,9 @@ final class AfterSaleRepository {
                 SET status = 'REFUNDED',
                     order_settled_snapshot = ?,
                     refund_commission_cents = ?,
-                    gateway_refund_no = ?,
+                    gateway_refund_no = COALESCE(?, gateway_refund_no),
+                    refund_status_detail = 'SUCCEEDED',
+                    refund_failed_reason = NULL,
                     refund_ledger_tx_id = ?,
                     refunded_at = UTC_TIMESTAMP(3),
                     version = version + 1,
@@ -352,6 +393,7 @@ final class AfterSaleRepository {
                 row.getString("after_sale_no"),
                 row.getString("idempotency_key"),
                 row.getString("refund_no"),
+                row.getString("refund_channel"),
                 row.getLong("order_id"),
                 row.getString("order_no"),
                 row.getString("pay_order_no"),
@@ -383,6 +425,9 @@ final class AfterSaleRepository {
                 instant(row, "arbitrated_at"),
                 row.getString("arbitration_remark"),
                 row.getString("gateway_refund_no"),
+                row.getString("refund_status_detail"),
+                row.getString("refund_failed_reason"),
+                instant(row, "last_refund_queried_at"),
                 row.getLong("refund_ledger_tx_id"),
                 instant(row, "refunded_at"),
                 row.getLong("version"),

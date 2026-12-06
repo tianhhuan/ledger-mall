@@ -14,6 +14,10 @@ import java.util.Optional;
 public interface PaymentGatewayRegistry {
     Optional<PaymentGateway> find(String channelCode);
 
+    default List<PaymentGateway> listAll() {
+        return List.of();
+    }
+
     default PaymentGateway require(String channelCode) {
         if (channelCode == null || channelCode.isBlank()) {
             throw new MallException(MallErrorCode.PAYMENT_CHANNEL_NOT_FOUND, "channel", "Payment channel is required");
@@ -34,6 +38,17 @@ public interface PaymentGatewayRegistry {
             }
         }
         Map<String, PaymentGateway> immutable = Map.copyOf(map);
-        return channelCode -> channelCode == null ? Optional.empty() : Optional.ofNullable(immutable.get(channelCode));
+        List<PaymentGateway> all = List.copyOf(map.values());
+        return new PaymentGatewayRegistry() {
+            @Override
+            public Optional<PaymentGateway> find(String channelCode) {
+                return channelCode == null ? Optional.empty() : Optional.ofNullable(immutable.get(channelCode));
+            }
+
+            @Override
+            public List<PaymentGateway> listAll() {
+                return all;
+            }
+        };
     }
 }

@@ -32,8 +32,9 @@ final class OrderRepository {
             id, tenant_id, pay_order_no, idempotency_key, member_id, currency,
             goods_amount_cents, shipping_amount_cents, total_discount_cents,
             platform_discount_cents, merchant_discount_cents, pay_amount_cents,
-            pay_channel, gateway_trade_no, ledger_hold_id, ledger_tx_id, coupon_no,
-            status, expires_at, paid_at, closed_at, close_reason,
+            pay_channel, trade_type, gateway_trade_no, gateway_order_no, pay_url, payment_params_json,
+            ledger_hold_id, ledger_tx_id, coupon_no,
+            status, expires_at, paid_at, closed_at, close_reason, last_queried_at,
             version, created_at, updated_at
             """;
 
@@ -127,20 +128,62 @@ final class OrderRepository {
                                     long memberId, String currency, long goodsAmountCents,
                                     long shippingAmountCents, long totalDiscountCents,
                                     long platformDiscountCents, long merchantDiscountCents,
-                                    long payAmountCents, String payChannel, String couponNo, Instant expiresAt) {
+                                    long payAmountCents, String payChannel, String tradeType,
+                                    String couponNo, Instant expiresAt) {
         var now = now();
         return query(conn, """
                 INSERT INTO mall_pay_order
                     (tenant_id, pay_order_no, idempotency_key, member_id, currency,
                      goods_amount_cents, shipping_amount_cents, total_discount_cents,
                      platform_discount_cents, merchant_discount_cents, pay_amount_cents,
-                     pay_channel, coupon_no, status, expires_at, version, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'UNPAID', ?, 1, ?, ?)
+                     pay_channel, trade_type, coupon_no, status, expires_at, version, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'UNPAID', ?, 1, ?, ?)
                 """, tenantId, payOrderNo, idempotencyKey, memberId, currency,
                 goodsAmountCents, shippingAmountCents, totalDiscountCents,
                 platformDiscountCents, merchantDiscountCents, payAmountCents,
-                payChannel, couponNo, utc(expiresAt), now, now)
+                payChannel, tradeType, couponNo, utc(expiresAt), now, now)
                 .compose(res -> findPayOrderById(conn, tenantId, insertedId(res)));
+    }
+
+    Future<Boolean> isPaymentChannelEnabled(SqlClient client, String tenantId, String channelCode) {
+        return first(client, """
+                SELECT enabled FROM mall_payment_channel_config
+                WHERE tenant_id = ? AND channel_code = ?
+                """, tenantId, channelCode)
+                .map(row -> row == null || row.getInteger("enabled") != 0);
+    }
+
+    Future<Void> updatePayOrderInitiation(SqlClient client, String tenantId, long payOrderId,
+                                          String gatewayOrderNo, String payUrl,
+                                          Map<String, Object> paymentParams) {
+        String paramsJson = paymentParams == null || paymentParams.isEmpty() ? null : encodeJson(paymentParams);
+        return query(client, """
+                UPDATE mall_pay_order
+                SET gateway_order_no = COALESCE(gateway_order_no, ?),
+                    pay_url = COALESCE(pay_url, ?),
+                    payment_params_json = COALESCE(payment_params_json, ?),
+                    updated_at = UTC_TIMESTAMP(3)
+                WHERE tenant_id = ? AND id = ?
+                """, gatewayOrderNo, payUrl, paramsJson, tenantId, payOrderId).mapEmpty();
+    }
+
+    Future<List<PayOrder>> listExpiredUnpaidExternalPayOrders(SqlClient client, String tenantId, int limit) {
+        return query(client, "SELECT " + PAY_ORDER_COLUMNS + """
+                FROM mall_pay_order
+                WHERE tenant_id = ? AND status = 'UNPAID'
+                  AND pay_channel NOT IN ('LEDGER_BALANCE', 'MOCK_GATEWAY')
+                  AND expires_at <= UTC_TIMESTAMP(3)
+                ORDER BY expires_at ASC, id ASC
+                LIMIT ?
+                """, tenantId, limit).map(rs -> rows(rs, OrderRepository::mapPayOrder));
+    }
+
+    Future<Void> touchPayOrderLastQueried(SqlClient client, String tenantId, long payOrderId) {
+        return query(client, """
+                UPDATE mall_pay_order
+                SET last_queried_at = UTC_TIMESTAMP(3), updated_at = UTC_TIMESTAMP(3)
+                WHERE tenant_id = ? AND id = ?
+                """, tenantId, payOrderId).mapEmpty();
     }
 
     Future<PayOrder> findPayOrderById(SqlClient client, String tenantId, long id) {
@@ -598,7 +641,11 @@ final class OrderRepository {
                 row.getLong("merchant_discount_cents"),
                 row.getLong("pay_amount_cents"),
                 row.getString("pay_channel"),
+                row.getString("trade_type"),
                 row.getString("gateway_trade_no"),
+                row.getString("gateway_order_no"),
+                row.getString("pay_url"),
+                row.getValue("payment_params_json") == null ? null : jsonMap(row, "payment_params_json"),
                 row.getString("ledger_hold_id"),
                 row.getLong("ledger_tx_id"),
                 row.getString("coupon_no"),
@@ -607,6 +654,7 @@ final class OrderRepository {
                 instant(row, "paid_at"),
                 instant(row, "closed_at"),
                 row.getString("close_reason"),
+                instant(row, "last_queried_at"),
                 row.getLong("version"),
                 instant(row, "created_at"),
                 instant(row, "updated_at"));

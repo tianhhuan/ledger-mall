@@ -52,6 +52,7 @@ import {
 } from '@ledgermall/ui'
 import type {
   MerchantDebtLogView,
+  PayoutAccountView,
   SettlementDetailView,
   WithdrawalDetailView,
   WithdrawalStatus,
@@ -69,6 +70,7 @@ const page = ref(1)
 const pageSize = 20
 
 const confirmedSettlements = shallowRef<SettlementDetailView[]>([])
+const activePayoutAccounts = shallowRef<PayoutAccountView[]>([])
 const debtBalanceCents = ref(0)
 const debtLogs = shallowRef<MerchantDebtLogView[]>([])
 const canReadDebt = computed(
@@ -90,6 +92,7 @@ const applyReplayNotice = ref('')
 const applyAmountValid = ref(true)
 const applyForm = reactive({
   settlementNo: '',
+  payoutAccountNo: '',
   amountCents: null as number | null,
   idempotencyKey: createIdempotencyKey('wd'),
 })
@@ -110,7 +113,7 @@ async function fetchAll() {
   loading.value = true
   errorMessage.value = ''
   try {
-    const [wdPage, settlePage, , debtSummary] = await Promise.all([
+    const [wdPage, settlePage, , debtSummary, payoutAccounts] = await Promise.all([
       api.listWithdrawals({
         page: page.value,
         pageSize,
@@ -119,12 +122,16 @@ async function fetchAll() {
       api.listSettlements({ page: 1, pageSize: 50, status: 'CONFIRMED' }),
       auth.refreshMe(),
       canReadDebt.value ? api.getDebt({ page: 1, pageSize: 10 }) : Promise.resolve(null),
+      typeof api.listPayoutAccounts === 'function'
+        ? api.listPayoutAccounts().catch(() => [] as PayoutAccountView[])
+        : Promise.resolve([] as PayoutAccountView[]),
     ])
     list.value = wdPage.items
     total.value = wdPage.total
     confirmedSettlements.value = settlePage.items.filter(
       (item) => !item.settlement.withdrawalNo && item.settlement.netSettlementCents > 0,
     )
+    activePayoutAccounts.value = payoutAccounts.filter((acc) => acc.status === 'ACTIVE')
     if (debtSummary) {
       debtBalanceCents.value = debtSummary.debtBalanceCents
       debtLogs.value = debtSummary.logs.items
@@ -145,6 +152,9 @@ function openApplyModal() {
   applyError.value = ''
   applyReplayNotice.value = ''
   applyForm.settlementNo = ''
+  const defaultAcc =
+    activePayoutAccounts.value.find((acc) => acc.isDefault) ?? activePayoutAccounts.value[0]
+  applyForm.payoutAccountNo = defaultAcc ? defaultAcc.accountNo : ''
   applyForm.amountCents = null
   applyForm.idempotencyKey = createIdempotencyKey('wd')
   applyOpen.value = true
@@ -181,6 +191,9 @@ async function handleApplyWithdrawal() {
   try {
     const created = await api.applyWithdrawal({
       idempotencyKey: applyForm.idempotencyKey,
+      ...(applyForm.payoutAccountNo.trim()
+        ? { payoutAccountNo: applyForm.payoutAccountNo.trim() }
+        : {}),
       ...(settleNo
         ? { settlementNo: settleNo }
         : { amountCents: applyForm.amountCents }),
@@ -385,6 +398,7 @@ onMounted(() => {
             { label: '全部提现状态', value: '' },
             { label: '待审核 (PENDING_APPROVAL)', value: 'PENDING_APPROVAL' },
             { label: '打款处理中 (PAYING)', value: 'PAYING' },
+            { label: '待收款确认 (WAIT_USER_CONFIRM)', value: 'WAIT_USER_CONFIRM' },
             { label: '已打款完成 (PAID)', value: 'PAID' },
             { label: '打款通道失败 (PAYOUT_FAILED)', value: 'PAYOUT_FAILED' },
             { label: '已撤回 (CANCELLED)', value: 'CANCELLED' },
@@ -505,6 +519,24 @@ onMounted(() => {
             <MoneyText :cents="balance?.availableBalanceCents ?? 0" tone="positive" class="font-semibold" />
             · 收款账户：
             <span class="font-mono">{{ auth.merchant?.settlementBankAccountMasked || '—' }}</span>
+          </div>
+
+          <div v-if="activePayoutAccounts.length > 0" class="space-y-1.5">
+            <label for="wd-payout-account-select" class="text-xs font-medium text-foreground">
+              打款收款账户（多渠道）
+            </label>
+            <Select
+              id="wd-payout-account-select"
+              v-model="applyForm.payoutAccountNo"
+              data-testid="wd-payout-account-select"
+              :options="[
+                { label: '使用默认入驻银行卡', value: '' },
+                ...activePayoutAccounts.map((acc) => ({
+                  label: `${acc.channelType} · ${acc.accountName} (${acc.accountIdentifierMasked})${acc.isDefault ? ' [默认]' : ''}`,
+                  value: acc.accountNo,
+                })),
+              ]"
+            />
           </div>
 
           <div class="space-y-1.5">
