@@ -4,10 +4,15 @@ import io.ledgermall.b2b2c.B2b2cMerchantDebtService.MerchantDebtLog;
 import io.ledgermall.b2b2c.B2b2cMerchantDebtService.MerchantDebtSummary;
 import io.ledgermall.b2b2c.B2b2cMerchantDebtService.RepayDebtResult;
 import io.ledgermall.b2b2c.MerchantApplication.ApplicationResult;
+import io.ledgermall.b2b2c.MerchantDepositService.DepositLog;
+import io.ledgermall.b2b2c.MerchantDepositService.DepositOperateResult;
+import io.ledgermall.b2b2c.MerchantDepositService.DepositSummary;
 import io.ledgermall.b2b2c.MerchantPortalAuthService.LoginResult;
 import io.ledgermall.b2b2c.MerchantPortalAuthService.MeResult;
 import io.ledgermall.b2b2c.MerchantSettlement.SettlementDetail;
 import io.ledgermall.b2b2c.MerchantSettlement.SettlementItem;
+import io.ledgermall.b2b2c.MerchantShopCategoryService.ShopCategory;
+import io.ledgermall.b2b2c.MerchantShopCategoryService.ShopCategoryTreeNode;
 import io.ledgermall.b2b2c.MerchantWithdrawal.WithdrawalDetail;
 import io.ledgermall.b2b2c.MerchantWithdrawal.WithdrawalLog;
 import io.ledgermall.core.model.AdjustInventoryResult;
@@ -149,8 +154,15 @@ final class B2b2cJson {
         if (m.profileVersion() != null) {
             json.put("profileVersion", m.profileVersion());
         }
+        json.put("productAuditExempt", m.productAuditExempt());
+        if (m.settlementDelayDays() != null) {
+            json.put("settlementDelayDays", m.settlementDelayDays());
+        }
         if (m.settlementBalance() != null) {
             json.put("settlementBalance", ledgerBalance(m.settlementBalance()));
+        }
+        if (m.depositBalance() != null) {
+            json.put("depositBalance", ledgerBalance(m.depositBalance()));
         }
         return json;
     }
@@ -412,6 +424,7 @@ final class B2b2cJson {
         if (spu.auditedAt() != null) json.put("auditedAt", utc(spu.auditedAt()));
         if (spu.shippingTemplateId() != null) json.put("shippingTemplateId", Long.toUnsignedString(spu.shippingTemplateId()));
         if (spu.attributes() != null) json.put("attributes", new JsonObject(spu.attributes()));
+        json.put("guarantees", MallCoreJson.guaranteeList(spu.guarantees()));
         return json;
     }
 
@@ -911,6 +924,77 @@ final class B2b2cJson {
 
     static JsonObject logisticsTracks(LogisticsTrackingResult res) {
         return MallCoreJson.logisticsTracks(res);
+    }
+
+    static JsonObject depositLog(DepositLog log) {
+        return new JsonObject()
+                .put("id", Long.toUnsignedString(log.id()))
+                .put("merchantId", Long.toUnsignedString(log.merchantId()))
+                .put("changeType", log.changeType())
+                .put("deltaCents", log.deltaCents())
+                .put("balanceAfterCents", log.balanceAfterCents())
+                .put("ledgerTxId", log.ledgerTxId() == null ? null : Long.toUnsignedString(log.ledgerTxId()))
+                .put("idempotencyKey", log.idempotencyKey())
+                .put("operatorId", log.operatorId() == null ? null : Long.toUnsignedString(log.operatorId()))
+                .put("remark", log.remark())
+                .put("createdAt", utc(log.createdAt()));
+    }
+
+    static JsonObject depositSummary(DepositSummary summary) {
+        return new JsonObject()
+                .put("merchantId", Long.toUnsignedString(summary.merchantId()))
+                .put("depositBalanceCents", summary.depositBalanceCents())
+                .put("logs", page(summary.logs(), B2b2cJson::depositLog));
+    }
+
+    static JsonObject depositOperateResult(DepositOperateResult res) {
+        return new JsonObject()
+                .put("merchantId", Long.toUnsignedString(res.merchantId()))
+                .put("changeType", res.changeType())
+                .put("amountCents", res.amountCents())
+                .put("depositBalanceAfterCents", res.depositBalanceAfterCents())
+                .put("ledgerTxId", res.ledgerTxId() == null ? null : Long.toUnsignedString(res.ledgerTxId()))
+                .put("idempotentReplay", res.idempotentReplay());
+    }
+
+    static JsonObject shopCategory(ShopCategory c) {
+        return new JsonObject()
+                .put("id", Long.toUnsignedString(c.id()))
+                .put("merchantId", Long.toUnsignedString(c.merchantId()))
+                .put("parentId", Long.toUnsignedString(c.parentId()))
+                .put("name", c.name())
+                .put("level", c.level())
+                .put("sortOrder", c.sortOrder())
+                .put("status", c.status())
+                .put("version", c.version())
+                .put("createdAt", utc(c.createdAt()))
+                .put("updatedAt", utc(c.updatedAt()));
+    }
+
+    static JsonObject shopCategoryNode(ShopCategoryTreeNode node) {
+        var children = new JsonArray();
+        for (ShopCategoryTreeNode child : node.children()) {
+            children.add(shopCategoryNode(child));
+        }
+        ShopCategory c = node.category();
+        return new JsonObject()
+                .put("id", Long.toUnsignedString(c.id()))
+                .put("merchantId", Long.toUnsignedString(c.merchantId()))
+                .put("parentId", Long.toUnsignedString(c.parentId()))
+                .put("name", c.name())
+                .put("level", c.level())
+                .put("sortOrder", c.sortOrder())
+                .put("status", c.status())
+                .put("version", c.version())
+                .put("children", children);
+    }
+
+    static JsonObject shopCategoryTree(List<ShopCategoryTreeNode> nodes) {
+        var items = new JsonArray();
+        for (ShopCategoryTreeNode node : nodes) {
+            items.add(shopCategoryNode(node));
+        }
+        return new JsonObject().put("items", items);
     }
 
     private static <T> JsonObject page(PageResult<T> page, Function<T, JsonObject> mapper) {

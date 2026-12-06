@@ -330,13 +330,14 @@ public final class MerchantOnboardingService {
                                                p.contact_name, p.contact_mobile, p.settlement_bank_name,
                                                p.settlement_bank_account_holder, p.settlement_bank_account_masked,
                                                p.default_commission_bps, p.min_withdraw_cents,
+                                               p.product_audit_exempt, p.settlement_delay_days,
                                                p.version AS profile_version
                                         FROM mall_merchant m
                                         LEFT JOIN mall_merchant_profile p
                                                ON p.tenant_id = m.tenant_id AND p.merchant_id = m.id
                                         """ + where + " ORDER BY m.id DESC LIMIT ? OFFSET ?", listArgs)
                                 .map(rs -> new PageResult<>(
-                                        rows(rs, row -> mapMerchantView(row, null)),
+                                        rows(rs, row -> mapMerchantView(row, null, null)),
                                         total, page, pageSize));
                     });
         });
@@ -351,9 +352,12 @@ public final class MerchantOnboardingService {
                     return Future.failedFuture(new B2b2cException(
                             B2b2cErrorCode.MERCHANT_NOT_FOUND, "merchantId", "Merchant not found: " + merchantId));
                 }
-                return ledgerPort.getAccountBalance(scope,
-                                new AccountSpec("MERCHANT_SETTLEMENT_PAYABLE", merchantId, "CNY"))
-                        .map(balance -> mapMerchantView(row, balance));
+                return Future.all(
+                                ledgerPort.getAccountBalance(scope,
+                                        new AccountSpec("MERCHANT_SETTLEMENT_PAYABLE", merchantId, "CNY")),
+                                ledgerPort.getAccountBalance(scope,
+                                        new AccountSpec("MERCHANT_DEPOSIT", merchantId, "CNY")))
+                        .map(all -> mapMerchantView(row, all.resultAt(0), all.resultAt(1)));
             });
         });
     }
@@ -391,11 +395,14 @@ public final class MerchantOnboardingService {
                                     B2b2cErrorCode.MERCHANT_NOT_FOUND, "merchantId",
                                     "Merchant not found: " + merchantId));
                         }
-                        return query(conn, """
+                        Future<Void> closeGuard = !"CLOSED".equals(merchantStatus)
+                                ? Future.succeededFuture()
+                                : verifyMerchantClosePreconditions(conn, scope, tenantId, merchantId);
+                        return closeGuard.compose(ignored -> query(conn, """
                                         UPDATE mall_merchant
                                         SET status = ?, version = version + 1
                                         WHERE tenant_id = ? AND id = ?
-                                        """, merchantStatus, tenantId, merchantId)
+                                        """, merchantStatus, tenantId, merchantId))
                                 .compose(ignored -> query(conn, """
                                         UPDATE mall_merchant_profile
                                         SET operate_status = ?, version = version + 1
@@ -405,6 +412,88 @@ public final class MerchantOnboardingService {
                     .compose(ignored -> "ACTIVE".equals(merchantStatus)
                             ? authenticator.unfreezeMerchant(merchantId)
                             : authenticator.freezeMerchant(merchantId))
+                    .compose(ignored -> getMerchantDetail(scope, merchantId));
+        });
+    }
+
+    private Future<Void> verifyMerchantClosePreconditions(io.vertx.sqlclient.SqlConnection conn, MallScope scope,
+                                                        String tenantId, long merchantId) {
+        return first(conn, """
+                        SELECT COUNT(*) AS cnt
+                        FROM mall_order
+                        WHERE tenant_id = ? AND merchant_id = ?
+                          AND status IN ('PENDING_PAYMENT', 'PAID', 'PARTIALLY_SHIPPED', 'SHIPPED')
+                        """, tenantId, merchantId)
+                .compose(orderCnt -> {
+                    long inFlightOrders = orderCnt == null ? 0L : orderCnt.getLong("cnt");
+                    if (inFlightOrders > 0L) {
+                        return Future.failedFuture(new B2b2cException(
+                                B2b2cErrorCode.MERCHANT_CLOSE_BLOCKED, "status",
+                                "Cannot close merchant with " + inFlightOrders + " in-flight order(s)"));
+                    }
+                    return first(conn, """
+                            SELECT COUNT(*) AS cnt
+                            FROM mall_after_sale
+                            WHERE tenant_id = ? AND merchant_id = ?
+                              AND status NOT IN ('REFUNDED', 'CLOSED_REJECTED', 'CANCELLED')
+                            """, tenantId, merchantId);
+                })
+                .compose(asCnt -> {
+                    long openAfterSales = asCnt == null ? 0L : asCnt.getLong("cnt");
+                    if (openAfterSales > 0L) {
+                        return Future.failedFuture(new B2b2cException(
+                                B2b2cErrorCode.MERCHANT_CLOSE_BLOCKED, "status",
+                                "Cannot close merchant with " + openAfterSales + " unresolved after-sale(s)"));
+                    }
+                    return ledgerPort.getAccountBalanceWithConnection(
+                            conn, scope, new AccountSpec("MERCHANT_CLAWBACK_RECEIVABLE", merchantId, "CNY"));
+                })
+                .compose(debtBal -> {
+                    long debt = Math.max(0L, debtBal.totalBalanceCents());
+                    if (debt > 0L) {
+                        return Future.failedFuture(new B2b2cException(
+                                B2b2cErrorCode.MERCHANT_DEBT_OUTSTANDING, "status",
+                                "Cannot close merchant with outstanding clawback debt: " + debt + " cents"));
+                    }
+                    return Future.succeededFuture();
+                });
+    }
+
+    public Future<MerchantView> updateMerchantGovernance(MallScope scope, long merchantId,
+                                                         boolean productAuditExempt, Integer settlementDelayDays,
+                                                         long expectedVersion) {
+        return checked(() -> {
+            require(scope != null && scope.isAdminPlatform(), "scope", "Admin scope is required");
+            require(merchantId > 0, "merchantId", "merchantId must be positive");
+            if (settlementDelayDays != null) {
+                require(settlementDelayDays >= 0 && settlementDelayDays <= 90,
+                        "settlementDelayDays", "settlementDelayDays must be between 0 and 90");
+            }
+            require(expectedVersion >= 1, "version", "version must be >= 1");
+            String tenantId = scope.tenantId();
+            return pool.withTransaction(conn -> first(conn,
+                            "SELECT merchant_id FROM mall_merchant_profile WHERE tenant_id = ? AND merchant_id = ? FOR UPDATE",
+                            tenantId, merchantId)
+                    .compose(existing -> {
+                        if (existing == null) {
+                            return Future.failedFuture(new B2b2cException(
+                                    B2b2cErrorCode.MERCHANT_NOT_FOUND, "merchantId",
+                                    "Merchant profile not found: " + merchantId));
+                        }
+                        return query(conn, """
+                                        UPDATE mall_merchant_profile
+                                        SET product_audit_exempt = ?, settlement_delay_days = ?, version = version + 1
+                                        WHERE tenant_id = ? AND merchant_id = ? AND version = ?
+                                        """, productAuditExempt ? 1 : 0, settlementDelayDays,
+                                tenantId, merchantId, expectedVersion)
+                                .map(res -> {
+                                    if (res.rowCount() == 0) {
+                                        throw new B2b2cException(B2b2cErrorCode.OPTIMISTIC_LOCK_CONFLICT, "version",
+                                                "Merchant profile version mismatch");
+                                    }
+                                    return null;
+                                });
+                    }))
                     .compose(ignored -> getMerchantDetail(scope, merchantId));
         });
     }
@@ -452,6 +541,7 @@ public final class MerchantOnboardingService {
                        p.contact_name, p.contact_mobile, p.settlement_bank_name,
                        p.settlement_bank_account_holder, p.settlement_bank_account_masked,
                        p.default_commission_bps, p.min_withdraw_cents,
+                       p.product_audit_exempt, p.settlement_delay_days,
                        p.version AS profile_version
                 FROM mall_merchant m
                 LEFT JOIN mall_merchant_profile p
@@ -460,7 +550,10 @@ public final class MerchantOnboardingService {
                 """, tenantId, merchantId);
     }
 
-    static MerchantView mapMerchantView(Row row, LedgerAccountBalance balance) {
+    static MerchantView mapMerchantView(Row row, LedgerAccountBalance settlementBalance,
+                                        LedgerAccountBalance depositBalance) {
+        Integer exemptVal = row.getInteger("product_audit_exempt");
+        boolean exempt = exemptVal != null && exemptVal != 0;
         return new MerchantView(
                 row.getLong("id"),
                 row.getString("tenant_id"),
@@ -479,10 +572,13 @@ public final class MerchantOnboardingService {
                 row.getInteger("default_commission_bps"),
                 row.getLong("min_withdraw_cents"),
                 row.getLong("profile_version"),
+                exempt,
+                row.getInteger("settlement_delay_days"),
                 row.getLong("version"),
                 instant(row, "created_at"),
                 instant(row, "updated_at"),
-                balance);
+                settlementBalance,
+                depositBalance);
     }
 
     private static Future<MerchantApplication> findApplicationById(SqlClient client, String tenantId, long id) {

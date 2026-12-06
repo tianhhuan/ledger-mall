@@ -25,10 +25,13 @@ public record MerchantView(
         Integer defaultCommissionBps,
         Long minWithdrawCents,
         Long profileVersion,
+        boolean productAuditExempt,
+        Integer settlementDelayDays,
         long version,
         Instant createdAt,
         Instant updatedAt,
-        LedgerAccountBalance settlementBalance) {
+        LedgerAccountBalance settlementBalance,
+        LedgerAccountBalance depositBalance) {
     public MerchantView {
         Objects.requireNonNull(tenantId, "tenantId");
         Objects.requireNonNull(merchantCode, "merchantCode");
@@ -37,5 +40,34 @@ public record MerchantView(
         Objects.requireNonNull(status, "status");
         Objects.requireNonNull(createdAt, "createdAt");
         Objects.requireNonNull(updatedAt, "updatedAt");
+    }
+
+    public MerchantView(
+            long merchantId,
+            String tenantId,
+            String merchantCode,
+            String merchantName,
+            String merchantType,
+            String status,
+            String operateStatus,
+            String applicationNo,
+            String businessLicenseNo,
+            String contactName,
+            String contactMobile,
+            String settlementBankName,
+            String settlementBankAccountHolder,
+            String settlementBankAccountMasked,
+            Integer defaultCommissionBps,
+            Long minWithdrawCents,
+            Long profileVersion,
+            long version,
+            Instant createdAt,
+            Instant updatedAt,
+            LedgerAccountBalance settlementBalance) {
+        this(merchantId, tenantId, merchantCode, merchantName, merchantType, status, operateStatus,
+                applicationNo, businessLicenseNo, contactName, contactMobile, settlementBankName,
+                settlementBankAccountHolder, settlementBankAccountMasked, defaultCommissionBps,
+                minWithdrawCents, profileVersion, false, null, version, createdAt, updatedAt,
+                settlementBalance, null);
     }
 }

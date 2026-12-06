@@ -115,9 +115,30 @@ public interface OrderService {
                                BizIdGenerator idGenerator,
                                OrderLifecycleHook lifecycleHook,
                                MerchantDebtHook merchantDebtHook) {
+        return create(pool, inventoryService, scopePolicy, governancePolicy,
+                orderSplitStrategy, promoAllocationStrategy, settlementStrategy,
+                paymentGatewayRegistry, ledgerPort, outboxPort, idGenerator, lifecycleHook,
+                merchantDebtHook, DefaultOrderService.DEFAULT_AUTO_REVIEW_SECONDS);
+    }
+
+    static OrderService create(Pool pool,
+                               InventoryService inventoryService,
+                               MerchantScopePolicy scopePolicy,
+                               GovernancePolicy governancePolicy,
+                               OrderSplitStrategy orderSplitStrategy,
+                               PromoAllocationStrategy promoAllocationStrategy,
+                               SettlementStrategy settlementStrategy,
+                               PaymentGatewayRegistry paymentGatewayRegistry,
+                               MallLedgerPort ledgerPort,
+                               MallOutboxPort outboxPort,
+                               BizIdGenerator idGenerator,
+                               OrderLifecycleHook lifecycleHook,
+                               MerchantDebtHook merchantDebtHook,
+                               long autoReviewSeconds) {
         return new DefaultOrderService(
                 pool, inventoryService, scopePolicy, governancePolicy,
                 orderSplitStrategy, promoAllocationStrategy, settlementStrategy,
-                paymentGatewayRegistry, ledgerPort, outboxPort, idGenerator, lifecycleHook, merchantDebtHook);
+                paymentGatewayRegistry, ledgerPort, outboxPort, idGenerator, lifecycleHook,
+                merchantDebtHook, autoReviewSeconds);
     }
 }

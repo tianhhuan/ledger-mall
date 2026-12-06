@@ -1,23 +1,34 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, shallowRef, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import { ArrowLeft, Check, Heart, Minus, Package, Plus, ShoppingCart, Store } from '@lucide/vue'
+import { ArrowLeft, Check, Heart, MessageSquareText, Minus, Package, Plus, ShieldCheck, ShoppingCart, Star, Store } from '@lucide/vue'
 import { ApiError } from '@ledgermall/api'
 import {
   Badge,
   Button,
   Card,
   CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+  EmptyState,
   ErrorState,
   IdempotentButton,
   MoneyText,
+  Pagination,
   Skeleton,
   SkuSpecMatrix,
+  UtcDateTime,
   cn,
   extractSpecDimensions,
   toast,
 } from '@ledgermall/ui'
-import type { StoreSkuView, StoreSpuDetailView } from '@/api/storefrontClient'
+import type {
+  ProductReviewView,
+  ReviewSummaryView,
+  StoreSkuView,
+  StoreSpuDetailView,
+} from '@/api/storefrontClient'
 import { getStorefrontApi, useMemberAuthStore } from '@/stores/auth'
 import { useCartStore } from '@/stores/cart'
 
@@ -35,6 +46,13 @@ const selectedSkuId = ref<string>('')
 const quantity = ref(1)
 const favorited = ref(false)
 const favoriteBusy = ref(false)
+
+const reviewsLoading = ref(false)
+const reviewSummary = shallowRef<ReviewSummaryView | null>(null)
+const reviews = shallowRef<ProductReviewView[]>([])
+const reviewTotal = ref(0)
+const reviewPage = ref(1)
+const reviewRatingFilter = ref<number | undefined>(undefined)
 
 const specDimensions = computed(() => extractSpecDimensions(detail.value?.skus ?? []))
 const selectedSku = computed<StoreSkuView | null>(() => {
@@ -89,15 +107,47 @@ async function fetchDetail() {
       } catch {
         favorited.value = false
       }
-    } else {
+      } else {
       favorited.value = false
     }
+    reviewPage.value = 1
+    reviewRatingFilter.value = undefined
+    void fetchReviews()
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '加载商品详情失败'
   } finally {
     loading.value = false
   }
 }
+
+async function fetchReviews() {
+  if (!spuId.value) return
+  reviewsLoading.value = true
+  try {
+    const res = await api.listSpuReviews(spuId.value, {
+      rating: reviewRatingFilter.value,
+      page: reviewPage.value,
+      pageSize: 10,
+    })
+    reviewSummary.value = res.summary
+    reviews.value = res.items
+    reviewTotal.value = res.total
+  } catch {
+    reviews.value = []
+  } finally {
+    reviewsLoading.value = false
+  }
+}
+
+function setRatingFilter(rating: number | undefined) {
+  reviewRatingFilter.value = rating
+  reviewPage.value = 1
+  void fetchReviews()
+}
+
+watch(reviewPage, () => {
+  void fetchReviews()
+})
 
 async function handleToggleFavorite() {
   if (!detail.value) return
@@ -237,6 +287,21 @@ onMounted(() => {
             <p v-if="detail.spu.subtitle" class="text-sm text-muted-foreground">
               {{ detail.spu.subtitle }}
             </p>
+            <div
+              v-if="(detail.spu.guarantees ?? []).length > 0"
+              data-testid="detail-guarantees"
+              class="flex flex-wrap gap-1.5 pt-1"
+            >
+              <Badge
+                v-for="g in detail.spu.guarantees ?? []"
+                :key="g.id"
+                variant="info"
+                class="inline-flex items-center gap-1"
+              >
+                <ShieldCheck class="size-3" />
+                <span>{{ g.name }}</span>
+              </Badge>
+            </div>
           </div>
 
           <!-- Selected SKU Price & Stock -->
@@ -366,5 +431,101 @@ onMounted(() => {
         </CardContent>
       </Card>
     </div>
+
+    <!-- Product Reviews Section -->
+    <Card v-if="detail" class="rounded-2xl border border-border shadow-panel" data-testid="detail-reviews-section">
+      <CardHeader class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <CardTitle class="flex items-center gap-2 text-base">
+            <MessageSquareText class="size-4 text-primary" />
+            <span>商品评价 ({{ reviewSummary?.totalCount ?? 0 }})</span>
+          </CardTitle>
+          <CardDescription>
+            支持同订单多规格 SKU 独立评价 · 好评率
+            {{
+              reviewSummary && reviewSummary.totalCount > 0
+                ? `${Math.round((reviewSummary.positiveCount * 100) / reviewSummary.totalCount)}%`
+                : '—'
+            }}
+            · 平均评分
+            {{
+              reviewSummary && reviewSummary.totalCount > 0
+                ? (reviewSummary.avgRatingTimes100 / 100).toFixed(1)
+                : '5.0'
+            }}
+          </CardDescription>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <Button
+            type="button"
+            size="sm"
+            :variant="reviewRatingFilter === undefined ? 'default' : 'outline'"
+            @click="setRatingFilter(undefined)"
+          >
+            全部 ({{ reviewSummary?.totalCount ?? 0 }})
+          </Button>
+          <Button
+            v-for="star in [5, 4, 3, 2, 1]"
+            :key="star"
+            type="button"
+            size="sm"
+            :variant="reviewRatingFilter === star ? 'default' : 'outline'"
+            @click="setRatingFilter(star)"
+          >
+            {{ star }} 星
+          </Button>
+        </div>
+      </CardHeader>
+      <CardContent class="space-y-4">
+        <Skeleton v-if="reviewsLoading" class="h-24 w-full" />
+        <EmptyState
+          v-else-if="reviews.length === 0"
+          title="暂无符合条件的商品评价"
+          description="购买并确认收货后可发表商品图文评价，超时未评系统将自动给出默认五星评价。"
+        />
+        <div v-else class="space-y-3">
+          <div
+            v-for="rev in reviews"
+            :key="rev.id"
+            :data-testid="`review-item-${rev.id}`"
+            class="space-y-2 rounded-xl border border-border bg-muted/20 p-4"
+          >
+            <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="font-semibold text-foreground">{{ rev.memberNickname }}</span>
+                <Badge variant="outline" class="text-[10px]">{{ rev.skuName }}</Badge>
+                <Badge v-if="rev.isAuto" variant="neutral" class="text-[10px]">默认好评</Badge>
+              </div>
+              <div class="flex items-center gap-2">
+                <span class="inline-flex items-center gap-0.5 text-amber-500">
+                  <Star v-for="n in rev.rating" :key="n" class="size-3.5 fill-current" />
+                </span>
+                <UtcDateTime :value="rev.createdAt" class="text-muted-foreground" />
+              </div>
+            </div>
+            <p class="text-sm text-foreground">{{ rev.content || '买家未填写文字评价。' }}</p>
+            <div v-if="(rev.images ?? []).length > 0" class="flex flex-wrap gap-2">
+              <a
+                v-for="(imgUrl, idx) in rev.images ?? []"
+                :key="idx"
+                :href="imgUrl"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="block size-16 overflow-hidden rounded-lg border border-border bg-muted"
+              >
+                <img :src="imgUrl" :alt="`评价图片 ${idx + 1}`" class="h-full w-full object-cover">
+              </a>
+            </div>
+            <div
+              v-if="rev.merchantReply"
+              class="rounded-lg border border-border bg-card px-3 py-2 text-xs text-muted-foreground"
+            >
+              <span class="font-semibold text-foreground">商家回复：</span>{{ rev.merchantReply }}
+            </div>
+          </div>
+          <Pagination v-model:page="reviewPage" :total="reviewTotal" :page-size="10" />
+        </div>
+      </CardContent>
+    </Card>
   </div>
 </template>

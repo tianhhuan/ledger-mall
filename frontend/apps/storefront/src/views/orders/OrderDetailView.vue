@@ -59,6 +59,8 @@ import type {
   AfterSaleView,
   LogisticsTrackResponse,
   OrderDetailView,
+  OrderItemView,
+  ProductReviewView,
   ShipmentDetailView,
 } from '@/api/storefrontClient'
 import { getStorefrontApi, useMemberAuthStore } from '@/stores/auth'
@@ -76,6 +78,16 @@ const errorMessage = ref('')
 const detail = shallowRef<OrderDetailView | null>(null)
 const shipments = shallowRef<ShipmentDetailView[]>([])
 const afterSales = shallowRef<AfterSaleView[]>([])
+const myOrderReviews = shallowRef<ProductReviewView[]>([])
+
+// Product review dialog
+const reviewDialogOpen = ref(false)
+const reviewTargetItem = shallowRef<OrderItemView | null>(null)
+const reviewError = ref('')
+const reviewRating = ref<string>('5')
+const reviewContent = ref('')
+const reviewImagesText = ref('')
+const reviewAnonymous = ref(false)
 
 const confirmReceiptOpen = ref(false)
 const cancelOrderOpen = ref(false)
@@ -176,19 +188,69 @@ function itemTitleById(orderItemId: string): string {
   return found ? `${found.spuTitle} · ${found.skuName}` : `明细 #${orderItemId}`
 }
 
+const reviewByItemId = computed<Record<string, ProductReviewView>>(() => {
+  const map: Record<string, ProductReviewView> = {}
+  for (const r of myOrderReviews.value) {
+    map[r.orderItemId] = r
+  }
+  return map
+})
+
+function openReviewDialog(item: OrderItemView) {
+  reviewTargetItem.value = item
+  reviewError.value = ''
+  reviewRating.value = '5'
+  reviewContent.value = ''
+  reviewImagesText.value = ''
+  reviewAnonymous.value = false
+  reviewDialogOpen.value = true
+}
+
+async function handleSubmitReview() {
+  if (!reviewTargetItem.value || !orderNo.value) return
+  reviewError.value = ''
+  const images = reviewImagesText.value
+    .split(/[\n,]/)
+    .map((u) => u.trim())
+    .filter((u) => u.length > 0)
+    .slice(0, 9)
+  try {
+    await api.createOrderReview(orderNo.value, {
+      orderItemId: reviewTargetItem.value.id,
+      rating: Number(reviewRating.value) || 5,
+      content: reviewContent.value.trim() || null,
+      images: images.length > 0 ? images : null,
+      isAnonymous: reviewAnonymous.value,
+    })
+    toast.success('商品评价提交成功')
+    reviewDialogOpen.value = false
+    await fetchAll()
+  } catch (error) {
+    if (error instanceof ApiError) {
+      reviewError.value = `${error.errorCode ? `[${error.errorCode}] ` : ''}${error.message}`
+      return
+    }
+    reviewError.value = error instanceof Error ? error.message : '提交商品评价失败'
+  }
+}
+
 async function fetchAll() {
   if (!orderNo.value) return
   loading.value = true
   errorMessage.value = ''
   try {
-    const [orderRes, shipRes, asRes] = await Promise.all([
+    const [orderRes, shipRes, asRes, revRes] = await Promise.all([
       api.getMyOrder(orderNo.value),
       api.listMyOrderShipments(orderNo.value),
       api.listMyAfterSales({ orderNo: orderNo.value, page: 1, pageSize: 50 }),
+      api.listMyReviews({ orderNo: orderNo.value, page: 1, pageSize: 50 }).catch(() => ({
+        items: [] as ProductReviewView[],
+      })),
     ])
     detail.value = orderRes
     shipments.value = shipRes
     afterSales.value = asRes.items
+    myOrderReviews.value = revRes.items
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '加载订单详情失败'
   } finally {
@@ -489,6 +551,7 @@ onMounted(() => {
                 <TableHead class="text-right">已退</TableHead>
                 <TableHead class="text-right">优惠分摊</TableHead>
                 <TableHead class="text-right">应付小计</TableHead>
+                <TableHead v-if="order?.status === 'COMPLETED'" class="text-right">商品评价</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -503,6 +566,24 @@ onMounted(() => {
                 <TableCell class="text-right tabular-nums">{{ item.refundedQty }}</TableCell>
                 <TableCell class="text-right"><MoneyText :cents="item.totalDiscountCents" tone="positive" /></TableCell>
                 <TableCell class="text-right"><MoneyText :cents="item.payableAmountCents" class="font-semibold" /></TableCell>
+                <TableCell v-if="order?.status === 'COMPLETED'" class="text-right">
+                  <template v-if="reviewByItemId[item.id]">
+                    <Badge variant="info" :data-testid="`item-reviewed-${item.id}`">
+                      已评 {{ reviewByItemId[item.id]!.rating }} 星{{ reviewByItemId[item.id]!.isAuto ? ' · 自动' : '' }}
+                    </Badge>
+                  </template>
+                  <Button
+                    v-else-if="item.quantity > item.refundedQty"
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    :data-testid="`open-review-${item.id}`"
+                    @click="openReviewDialog(item)"
+                  >
+                    评价商品
+                  </Button>
+                  <span v-else class="text-xs text-muted-foreground">已全额退</span>
+                </TableCell>
               </TableRow>
             </TableBody>
           </Table>
@@ -585,7 +666,10 @@ onMounted(() => {
                       Redis 缓存命中
                     </Badge>
                   </div>
-                  <UtcDateTime :value="trackByShipment[parcel.shipment.shipmentNo]!.queriedAt" />
+                  <UtcDateTime
+                    v-if="trackByShipment[parcel.shipment.shipmentNo]!.deliveredAt"
+                    :value="trackByShipment[parcel.shipment.shipmentNo]!.deliveredAt"
+                  />
                 </div>
                 <ol class="space-y-1.5 border-l-2 border-primary/30 pl-3">
                   <li
@@ -595,7 +679,7 @@ onMounted(() => {
                   >
                     <p class="font-medium text-foreground">{{ node.context }}</p>
                     <p class="text-[11px] text-muted-foreground">
-                      {{ node.ftime }}<span v-if="node.status"> · {{ node.status }}</span>
+                      {{ node.occurredAt }}<span v-if="node.statusCode"> · {{ node.statusCode }}</span>
                     </p>
                   </li>
                 </ol>
@@ -921,5 +1005,57 @@ onMounted(() => {
         </DrawerBody>
       </DrawerContent>
     </Drawer>
+
+    <!-- Product Review Dialog -->
+    <Dialog v-model:open="reviewDialogOpen">
+      <DialogContent class="max-w-md">
+        <DialogHeader>
+          <DialogTitle>发表商品评价</DialogTitle>
+          <DialogDescription>
+            {{ reviewTargetItem ? `${reviewTargetItem.spuTitle} · ${reviewTargetItem.skuName}` : '' }}
+          </DialogDescription>
+        </DialogHeader>
+        <div class="space-y-4">
+          <div class="space-y-1.5">
+            <label class="block text-xs font-medium text-foreground">综合评分</label>
+            <Select v-model="reviewRating" data-testid="review-rating-select">
+              <option value="5">5 星 · 非常满意</option>
+              <option value="4">4 星 · 满意</option>
+              <option value="3">3 星 · 一般</option>
+              <option value="2">2 星 · 不太满意</option>
+              <option value="1">1 星 · 非常不满意</option>
+            </Select>
+          </div>
+          <div class="space-y-1.5">
+            <label class="block text-xs font-medium text-foreground">评价内容（选填）</label>
+            <Textarea
+              v-model="reviewContent"
+              :rows="3"
+              placeholder="分享商品品质、规格或使用体验..."
+              data-testid="review-content-input"
+            />
+          </div>
+          <div class="space-y-1.5">
+            <label class="block text-xs font-medium text-foreground">图片 URL（每行或逗号分隔，选填）</label>
+            <Input
+              v-model="reviewImagesText"
+              placeholder="https://example.com/photo1.jpg"
+              data-testid="review-images-input"
+            />
+          </div>
+          <label class="flex items-center gap-2 text-xs text-foreground">
+            <input v-model="reviewAnonymous" type="checkbox" data-testid="review-anonymous-checkbox">
+            <span>匿名发表评价（隐藏真实会员昵称）</span>
+          </label>
+          <p v-if="reviewError" role="alert" class="text-xs text-danger">{{ reviewError }}</p>
+        </div>
+        <DialogFooter>
+          <Button type="button" variant="outline" @click="reviewDialogOpen = false">取消</Button>
+          <IdempotentButton :action="handleSubmitReview" data-testid="submit-review-btn">
+            提交评价
+          </IdempotentButton>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   </div>
 </template>

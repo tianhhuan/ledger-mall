@@ -5,16 +5,20 @@ import io.ledgermall.b2b2c.MerchantSettlement.SettlementDetail;
 import io.ledgermall.b2b2c.MerchantSettlement.SettlementItem;
 import io.ledgermall.core.model.MallScope;
 import io.ledgermall.core.model.PageResult;
+import io.ledgermall.core.service.MallCsvStream;
 import io.ledgermall.core.spi.MallLedgerPort;
 import io.ledgermall.core.spi.MallLedgerPort.AccountSpec;
 import io.vertx.core.Future;
+import io.vertx.core.http.HttpServerResponse;
 import io.vertx.sqlclient.Pool;
 import io.vertx.sqlclient.Row;
+import io.vertx.sqlclient.RowSet;
 import io.vertx.sqlclient.SqlClient;
 import io.vertx.sqlclient.SqlConnection;
 import io.vertx.sqlclient.Tuple;
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -28,14 +32,32 @@ import static io.ledgermall.b2b2c.B2b2cSql.*;
  * Service generating and confirming merchant settlement statements aligned with Caliber B ledger postings.
  */
 public final class MerchantSettlementService {
+    private static final String SETTLEMENT_CSV_HEADER = MallCsvStream.row(
+            "settlement_no", "merchant_id", "status",
+            "period_start", "period_end", "order_count", "after_sale_count",
+            "gross_order_amount_cents", "commission_cents", "refund_clawback_cents",
+            "debt_advance_cents", "debt_offset_cents", "net_settlement_cents", "net_settlement_yuan",
+            "ledger_balance_snapshot_cents", "debt_balance_snapshot_cents",
+            "withdrawal_no", "confirmed_at", "paid_at", "created_at");
+
     private final Pool pool;
     private final MallLedgerPort ledgerPort;
     private final BizIdGenerator idGenerator;
+    private final int defaultSettlementDelayDays;
 
     public MerchantSettlementService(Pool pool, MallLedgerPort ledgerPort, BizIdGenerator idGenerator) {
+        this(pool, ledgerPort, idGenerator, 0);
+    }
+
+    public MerchantSettlementService(Pool pool, MallLedgerPort ledgerPort, BizIdGenerator idGenerator,
+                                     int defaultSettlementDelayDays) {
         this.pool = Objects.requireNonNull(pool, "pool");
         this.ledgerPort = Objects.requireNonNull(ledgerPort, "ledgerPort");
         this.idGenerator = Objects.requireNonNull(idGenerator, "idGenerator");
+        if (defaultSettlementDelayDays < 0 || defaultSettlementDelayDays > 90) {
+            throw new IllegalArgumentException("defaultSettlementDelayDays must be between 0 and 90");
+        }
+        this.defaultSettlementDelayDays = defaultSettlementDelayDays;
     }
 
     public Future<SettlementDetail> generateSettlement(MallScope scope, long merchantId,
@@ -50,53 +72,73 @@ public final class MerchantSettlementService {
             LocalDateTime startUtc = utc(periodStart);
             LocalDateTime endUtc = utc(periodEnd);
 
-            return first(pool, "SELECT id FROM mall_merchant WHERE tenant_id = ? AND id = ?", tenantId, merchantId)
+            return first(pool, """
+                            SELECT m.id, p.settlement_delay_days
+                            FROM mall_merchant m
+                            LEFT JOIN mall_merchant_profile p
+                                   ON p.tenant_id = m.tenant_id AND p.merchant_id = m.id
+                            WHERE m.tenant_id = ? AND m.id = ?
+                            """, tenantId, merchantId)
                     .compose(mRow -> {
                         if (mRow == null) {
                             return Future.failedFuture(new B2b2cException(
                                     B2b2cErrorCode.MERCHANT_NOT_FOUND, "merchantId",
                                     "Merchant not found: " + merchantId));
                         }
+                        Integer merchantDelay = mRow.getInteger("settlement_delay_days");
+                        int effectiveDelayDays = merchantDelay != null ? merchantDelay : defaultSettlementDelayDays;
+                        Instant effectiveOrderEnd = periodEnd;
+                        if (effectiveDelayDays > 0) {
+                            Instant cutoff = Instant.now().minus(effectiveDelayDays, ChronoUnit.DAYS);
+                            if (cutoff.isBefore(effectiveOrderEnd)) {
+                                effectiveOrderEnd = cutoff;
+                            }
+                        }
+                        Instant finalOrderEnd = effectiveOrderEnd;
                         return Future.all(
-                                ledgerPort.getAccountBalance(scope,
-                                        new AccountSpec("MERCHANT_SETTLEMENT_PAYABLE", merchantId, "CNY")),
-                                ledgerPort.getAccountBalance(scope,
-                                        new AccountSpec("MERCHANT_CLAWBACK_RECEIVABLE", merchantId, "CNY")));
-                    })
-                    .compose(balAll -> {
-                        long snapshotCents = ((MallLedgerPort.LedgerAccountBalance) balAll.resultAt(0))
-                                .totalBalanceCents();
-                        long debtSnapshotCents = Math.max(0L,
-                                ((MallLedgerPort.LedgerAccountBalance) balAll.resultAt(1)).totalBalanceCents());
-                        String settlementNo = idGenerator.nextId("STL");
+                                        ledgerPort.getAccountBalance(scope,
+                                                new AccountSpec("MERCHANT_SETTLEMENT_PAYABLE", merchantId, "CNY")),
+                                        ledgerPort.getAccountBalance(scope,
+                                                new AccountSpec("MERCHANT_CLAWBACK_RECEIVABLE", merchantId, "CNY")))
+                                .compose(balAll -> {
+                                    long snapshotCents = ((MallLedgerPort.LedgerAccountBalance) balAll.resultAt(0))
+                                            .totalBalanceCents();
+                                    long debtSnapshotCents = Math.max(0L,
+                                            ((MallLedgerPort.LedgerAccountBalance) balAll.resultAt(1)).totalBalanceCents());
+                                    String settlementNo = idGenerator.nextId("STL");
 
-                        return pool.withTransaction(conn -> query(conn, """
-                                        SELECT o.order_no, o.payable_amount_cents, o.settled_platform_promo_cents,
-                                               o.settled_commission_cents, o.completed_at,
-                                               COALESCE((
-                                                   SELECT SUM(a.refund_buyer_cents)
-                                                   FROM mall_after_sale a
-                                                   WHERE a.tenant_id = o.tenant_id
-                                                     AND a.order_no = o.order_no
-                                                     AND a.status = 'REFUNDED'
-                                                     AND a.order_settled_snapshot = 0
-                                               ), 0) AS pre_complete_refund_buyer
-                                        FROM mall_order o
-                                        WHERE o.tenant_id = ?
-                                          AND o.merchant_id = ?
-                                          AND o.status = 'COMPLETED'
-                                          AND o.completed_at >= ?
-                                          AND o.completed_at < ?
-                                          AND NOT EXISTS (
-                                              SELECT 1 FROM mall_merchant_settlement_item si
-                                              WHERE si.tenant_id = o.tenant_id
-                                                AND si.item_type = 'ORDER'
-                                                AND si.biz_no = o.order_no
-                                                AND si.active_flag = 1
-                                          )
-                                        ORDER BY o.id ASC
-                                        """, tenantId, merchantId, startUtc, endUtc)
-                                .compose(orderRows -> query(conn, """
+                                    return pool.withTransaction(conn -> {
+                                        Future<List<Row>> orderRowsFut = !finalOrderEnd.isAfter(periodStart)
+                                                ? Future.succeededFuture(List.of())
+                                                : query(conn, """
+                                                        SELECT o.order_no, o.payable_amount_cents, o.settled_platform_promo_cents,
+                                                               o.settled_commission_cents, o.completed_at,
+                                                               COALESCE((
+                                                                   SELECT SUM(a.refund_buyer_cents)
+                                                                   FROM mall_after_sale a
+                                                                   WHERE a.tenant_id = o.tenant_id
+                                                                     AND a.order_no = o.order_no
+                                                                     AND a.status = 'REFUNDED'
+                                                                     AND a.order_settled_snapshot = 0
+                                                               ), 0) AS pre_complete_refund_buyer
+                                                        FROM mall_order o
+                                                        WHERE o.tenant_id = ?
+                                                          AND o.merchant_id = ?
+                                                          AND o.status = 'COMPLETED'
+                                                          AND o.completed_at >= ?
+                                                          AND o.completed_at < ?
+                                                          AND NOT EXISTS (
+                                                              SELECT 1 FROM mall_merchant_settlement_item si
+                                                              WHERE si.tenant_id = o.tenant_id
+                                                                AND si.item_type = 'ORDER'
+                                                                AND si.biz_no = o.order_no
+                                                                AND si.active_flag = 1
+                                                          )
+                                                        ORDER BY o.id ASC
+                                                        """, tenantId, merchantId, startUtc, utc(finalOrderEnd))
+                                                        .map(MerchantSettlementService::toRowList);
+
+                                        return orderRowsFut.compose(orderRows -> query(conn, """
                                                 SELECT a.after_sale_no, a.order_no, a.refund_buyer_cents,
                                                        a.refund_platform_promo_cents, a.refund_commission_cents,
                                                        a.receivable_advance_cents, a.receivable_advance_flag,
@@ -232,9 +274,124 @@ public final class MerchantSettlementService {
                                                                         })
                                                                         .compose(ignored -> loadDetail(conn, tenantId, settlementId));
                                                             }));
-                                        })));
+                                        }));
+                                    });
+                                });
                     });
         });
+    }
+
+    public Future<SettlementDetail> cancelSettlement(MallScope scope, String settlementNo) {
+        return checked(() -> {
+            require(scope != null && scope.isAdminPlatform(), "scope", "Admin scope is required");
+            String normalizedNo = requireNonBlank(settlementNo, "settlementNo", 64);
+            String tenantId = scope.tenantId();
+            return pool.withTransaction(conn -> first(conn,
+                            "SELECT * FROM mall_merchant_settlement WHERE tenant_id = ? AND settlement_no = ? FOR UPDATE",
+                            tenantId, normalizedNo)
+                    .compose(row -> {
+                        if (row == null) {
+                            return Future.failedFuture(new B2b2cException(
+                                    B2b2cErrorCode.SETTLEMENT_NOT_FOUND, "settlementNo",
+                                    "Settlement not found: " + normalizedNo));
+                        }
+                        String status = row.getString("status");
+                        if (!"GENERATED".equals(status) && !"CONFIRMED".equals(status)) {
+                            return Future.failedFuture(new B2b2cException(
+                                    B2b2cErrorCode.SETTLEMENT_STATE_CONFLICT, "status",
+                                    "Settlement cannot be cancelled in status: " + status));
+                        }
+                        long id = row.getLong("id");
+                        return query(conn, """
+                                        UPDATE mall_merchant_settlement
+                                        SET status = 'CANCELLED', version = version + 1, updated_at = ?
+                                        WHERE tenant_id = ? AND id = ?
+                                        """, now(), tenantId, id)
+                                .compose(ignored -> query(conn, """
+                                        UPDATE mall_merchant_settlement_item
+                                        SET active_flag = NULL
+                                        WHERE tenant_id = ? AND settlement_id = ?
+                                        """, tenantId, id))
+                                .compose(ignored -> loadDetail(conn, tenantId, id));
+                    }));
+        });
+    }
+
+    public Future<Void> exportSettlementsCsv(MallScope scope, Long merchantId, String status,
+                                             Instant from, Instant to, boolean bom,
+                                             HttpServerResponse response) {
+        return checked(() -> {
+            require(scope != null, "scope", "scope is required");
+            require(response != null, "response", "response is required");
+            if (from != null && to != null) {
+                require(to.isAfter(from), "to", "to must be after from");
+            }
+            String normStatus = normalizeOptional(status, "status", 24);
+            var where = new StringBuilder("WHERE tenant_id = ?");
+            var args = new ArrayList<Object>();
+            args.add(scope.tenantId());
+            if (merchantId != null) {
+                where.append(" AND merchant_id = ?");
+                args.add(merchantId);
+            }
+            if (normStatus != null) {
+                where.append(" AND status = ?");
+                args.add(normStatus);
+            }
+            if (from != null) {
+                where.append(" AND created_at >= ?");
+                args.add(utc(from));
+            }
+            if (to != null) {
+                where.append(" AND created_at < ?");
+                args.add(utc(to));
+            }
+            String sql = """
+                    SELECT settlement_no, merchant_id, status, period_start, period_end,
+                           order_count, after_sale_count, gross_order_amount_cents, commission_cents,
+                           refund_clawback_cents, debt_advance_cents, debt_offset_cents,
+                           net_settlement_cents, ledger_balance_snapshot_cents, debt_balance_snapshot_cents,
+                           withdrawal_no, confirmed_at, paid_at, created_at
+                    FROM mall_merchant_settlement
+                    """ + where + " ORDER BY id DESC";
+            String scopeTag = merchantId == null ? "all" : "m" + merchantId;
+            String filename = "mall-settlements-" + scopeTag + "-" + MallCsvStream.todaySuffix() + ".csv";
+            return MallCsvStream.stream(pool, sql, Tuple.from(args), filename, SETTLEMENT_CSV_HEADER, bom,
+                    response, MerchantSettlementService::formatSettlementCsvRow);
+        });
+    }
+
+    private static String formatSettlementCsvRow(Row row) {
+        long net = row.getLong("net_settlement_cents");
+        return MallCsvStream.row(
+                MallCsvStream.text(row.getString("settlement_no")),
+                Long.toUnsignedString(row.getLong("merchant_id")),
+                MallCsvStream.text(row.getString("status")),
+                MallCsvStream.utcCell(row, "period_start"),
+                MallCsvStream.utcCell(row, "period_end"),
+                Integer.toString(row.getInteger("order_count")),
+                Integer.toString(row.getInteger("after_sale_count")),
+                MallCsvStream.cents(row.getLong("gross_order_amount_cents")),
+                MallCsvStream.cents(row.getLong("commission_cents")),
+                MallCsvStream.cents(row.getLong("refund_clawback_cents")),
+                MallCsvStream.cents(row.getLong("debt_advance_cents")),
+                MallCsvStream.cents(row.getLong("debt_offset_cents")),
+                MallCsvStream.cents(net),
+                MallCsvStream.yuan(net),
+                MallCsvStream.cents(row.getLong("ledger_balance_snapshot_cents")),
+                MallCsvStream.cents(row.getLong("debt_balance_snapshot_cents")),
+                MallCsvStream.text(row.getString("withdrawal_no")),
+                MallCsvStream.utcCell(row, "confirmed_at"),
+                MallCsvStream.utcCell(row, "paid_at"),
+                MallCsvStream.utcCell(row, "created_at"));
+    }
+
+    private static List<Row> toRowList(RowSet<Row> rs) {
+        var list = new ArrayList<Row>(rs.size());
+        for (Row row : rs) {
+            list.add(row);
+        }
+        return list;
     }
 
     public Future<SettlementDetail> confirmSettlement(MallScope scope, MerchantPrincipal actor, String settlementNo) {

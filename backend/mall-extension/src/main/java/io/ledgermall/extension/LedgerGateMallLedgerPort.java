@@ -481,11 +481,17 @@ public final class LedgerGateMallLedgerPort implements MallLedgerPort {
             case "MERCHANT_CLAWBACK_RECEIVABLE" -> new AccountDefinition(
                     code, "Merchant Clawback Receivable #" + ownerId,
                     AccountType.ASSET, Direction.DEBIT, OverdraftPolicy.FORBID, "MERCHANT", Long.toString(ownerId));
+            case "MERCHANT_DEPOSIT" -> new AccountDefinition(
+                    code, "Merchant Security Deposit #" + ownerId,
+                    AccountType.LIABILITY, Direction.CREDIT, OverdraftPolicy.FORBID, "MERCHANT", Long.toString(ownerId));
             case "SELF_OPERATED_REVENUE" -> new AccountDefinition(
                     code, "Self-Operated Revenue #" + ownerId,
                     AccountType.REVENUE, Direction.CREDIT, OverdraftPolicy.FORBID, "PLATFORM", Long.toString(ownerId));
             case "PLATFORM_COMMISSION_REVENUE" -> new AccountDefinition(
                     code, "Platform Commission Revenue #" + ownerId,
+                    AccountType.REVENUE, Direction.CREDIT, OverdraftPolicy.FORBID, "PLATFORM", Long.toString(ownerId));
+            case "PLATFORM_PENALTY_REVENUE" -> new AccountDefinition(
+                    code, "Platform Penalty Revenue #" + ownerId,
                     AccountType.REVENUE, Direction.CREDIT, OverdraftPolicy.FORBID, "PLATFORM", Long.toString(ownerId));
             case "PLATFORM_PROMO_EXPENSE" -> new AccountDefinition(
                     code, "Platform Promo Expense #" + ownerId,

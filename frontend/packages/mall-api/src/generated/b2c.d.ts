@@ -3503,6 +3503,228 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mall/orders/{orderNo}/reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** C 端会员对已完成订单的指定商品明细发表评价（支持图文与多 SKU 分别评价） */
+        post: operations["mallCreateOrderReview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/reviews/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** C 端会员分页查询我的历史评价 */
+        get: operations["mallListMyReviews"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/spus/{id}/reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** C 端公开分页查询 SPU 商品评价列表与评分汇总 */
+        get: operations["mallListStoreSpuReviews"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** B 端分页查询商品评价 */
+        get: operations["mallAdminListReviews"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/reviews/{reviewNo}/reply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** B 端平台回复商品评价 */
+        post: operations["mallAdminReplyReview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/reviews/{reviewNo}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** B 端更新商品评价展示状态 */
+        post: operations["mallAdminUpdateReviewStatus"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/guarantees": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** C 端查询启用中的平台标准保障服务字典 */
+        get: operations["mallListStoreGuarantees"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/guarantees": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** B 端查询保障服务字典列表 */
+        get: operations["mallAdminListGuarantees"];
+        put?: never;
+        /** B 端创建保障服务定义 */
+        post: operations["mallAdminCreateGuarantee"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/guarantees/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** B 端更新保障服务定义 */
+        put: operations["mallAdminUpdateGuarantee"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/spus/{id}/guarantees": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** B 端配置 SPU 关联保障服务标签 */
+        put: operations["mallAdminBindSpuGuarantees"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/analytics/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** B 端财务级经营看板聚合（支付 GMV / 退款总额 / 净成交额 / 剔除未支付与已关闭的订单趋势） */
+        get: operations["mallAdminGetFinancialOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/analytics/product-sales": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** B 端商品销售额排行（基于 mall_order_item 实付分摊额） */
+        get: operations["mallAdminListProductSales"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/orders/export.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** B 端流式导出订单明细 CSV */
+        get: operations["mallAdminExportOrdersCsv"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mall/admin/b2c/tiers": {
         parameters: {
             query?: never;
@@ -5818,6 +6040,7 @@ export interface components {
             attributes?: {
                 [key: string]: unknown;
             } | null;
+            guaranteeIds?: components["schemas"]["Id"][] | null;
             skus: components["schemas"]["MallSkuCreateRequest"][];
         };
         MallSpuUpdateRequest: {
@@ -5830,6 +6053,7 @@ export interface components {
             attributes?: {
                 [key: string]: unknown;
             } | null;
+            guaranteeIds?: components["schemas"]["Id"][] | null;
             version: number;
         };
         MallSpuAuditRequest: {
@@ -5864,6 +6088,7 @@ export interface components {
             attributes?: {
                 [key: string]: unknown;
             } | null;
+            guarantees?: components["schemas"]["MallGuaranteeServiceView"][];
             version: number;
             createdAt: components["schemas"]["UtcTimestamp"];
             updatedAt: components["schemas"]["UtcTimestamp"];
@@ -6830,6 +7055,134 @@ export interface components {
         MallFavoriteStatusView: {
             spuId: components["schemas"]["Id"];
             favorited: boolean;
+        };
+        /** @enum {string} */
+        MallGuaranteeServiceStatus: "ACTIVE" | "DISABLED";
+        MallGuaranteeServiceView: {
+            id: components["schemas"]["Id"];
+            serviceCode: string;
+            name: string;
+            description?: string | null;
+            icon?: string | null;
+            sortOrder: number;
+            status: components["schemas"]["MallGuaranteeServiceStatus"];
+            version: number;
+        };
+        MallGuaranteeServiceListResponse: {
+            items: components["schemas"]["MallGuaranteeServiceView"][];
+        };
+        MallGuaranteeServiceCreateRequest: {
+            serviceCode: string;
+            name: string;
+            description?: string | null;
+            icon?: string | null;
+            /** @default 0 */
+            sortOrder?: number;
+        };
+        MallGuaranteeServiceUpdateRequest: {
+            name: string;
+            description?: string | null;
+            icon?: string | null;
+            sortOrder: number;
+            status: components["schemas"]["MallGuaranteeServiceStatus"];
+            version: number;
+        };
+        MallBindSpuGuaranteesRequest: {
+            guaranteeIds: components["schemas"]["Id"][];
+        };
+        /** @enum {string} */
+        MallReviewStatus: "PUBLISHED" | "HIDDEN";
+        MallCreateOrderReviewRequest: {
+            orderItemId: components["schemas"]["Id"];
+            rating: number;
+            content?: string | null;
+            images?: string[] | null;
+            /** @default false */
+            isAnonymous?: boolean;
+        };
+        MallReplyReviewRequest: {
+            reply: string;
+        };
+        MallUpdateReviewStatusRequest: {
+            status: components["schemas"]["MallReviewStatus"];
+        };
+        MallProductReviewView: {
+            id: components["schemas"]["Id"];
+            reviewNo: string;
+            orderId: components["schemas"]["Id"];
+            orderNo: string;
+            orderItemId: components["schemas"]["Id"];
+            memberId: components["schemas"]["Id"];
+            memberNickname: string;
+            memberAvatarUrl?: string | null;
+            merchantId: components["schemas"]["Id"];
+            spuId: components["schemas"]["Id"];
+            spuTitle?: string | null;
+            skuId: components["schemas"]["Id"];
+            skuName: string;
+            rating: number;
+            content: string;
+            images: string[];
+            isAnonymous: boolean;
+            isAuto: boolean;
+            status: components["schemas"]["MallReviewStatus"];
+            merchantReply?: string | null;
+            /** Format: date-time */
+            repliedAt?: string | null;
+            version: number;
+            createdAt: components["schemas"]["UtcTimestamp"];
+            updatedAt: components["schemas"]["UtcTimestamp"];
+        };
+        MallReviewSummaryView: {
+            totalCount: number;
+            avgRatingTimes100: number;
+            positiveCount: number;
+        };
+        MallProductReviewPage: {
+            items: components["schemas"]["MallProductReviewView"][];
+            total: number;
+            page: components["schemas"]["PageNumber"];
+            pageSize: components["schemas"]["PageSize"];
+        };
+        MallStoreProductReviewPage: {
+            summary: components["schemas"]["MallReviewSummaryView"];
+            items: components["schemas"]["MallProductReviewView"][];
+            total: number;
+            page: components["schemas"]["PageNumber"];
+            pageSize: components["schemas"]["PageSize"];
+        };
+        MallFinancialOverviewTrendPoint: {
+            date: string;
+            paidGmvCents: number;
+            refundTotalCents: number;
+            netTurnoverCents: number;
+            orderCount: number;
+        };
+        MallFinancialOverviewView: {
+            from: components["schemas"]["UtcTimestamp"];
+            to: components["schemas"]["UtcTimestamp"];
+            merchantId?: string | null;
+            paidGmvCents: number;
+            refundTotalCents: number;
+            netTurnoverCents: number;
+            paidOrderCount: number;
+            itemPayableAmountCents: number;
+            trend: components["schemas"]["MallFinancialOverviewTrendPoint"][];
+        };
+        MallProductSalesRankItem: {
+            spuId: components["schemas"]["Id"];
+            spuTitle: string;
+            soldQty: number;
+            refundedQty: number;
+            payableAmountCents: number;
+            refundedAmountCents: number;
+            netSalesCents: number;
+        };
+        MallProductSalesRankResponse: {
+            from: components["schemas"]["UtcTimestamp"];
+            to: components["schemas"]["UtcTimestamp"];
+            merchantId?: string | null;
+            items: components["schemas"]["MallProductSalesRankItem"][];
         };
         /** @enum {string} */
         MallB2cTierStatus: "ACTIVE" | "DISABLED";
@@ -14208,6 +14561,374 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MallChannelBillItemPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallCreateOrderReview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderNo: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallCreateOrderReviewRequest"];
+            };
+        };
+        responses: {
+            /** @description 评价成功。 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallProductReviewView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallListMyReviews: {
+        parameters: {
+            query?: {
+                orderNo?: string;
+                /** @description 页码，从 1 开始。 */
+                page?: components["parameters"]["Page"];
+                /** @description 每页条目数，默认 20。 */
+                pageSize?: components["parameters"]["PageSize"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallProductReviewPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallListStoreSpuReviews: {
+        parameters: {
+            query?: {
+                rating?: number;
+                /** @description 页码，从 1 开始。 */
+                page?: components["parameters"]["Page"];
+                /** @description 每页条目数，默认 20。 */
+                pageSize?: components["parameters"]["PageSize"];
+            };
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallStoreProductReviewPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminListReviews: {
+        parameters: {
+            query?: {
+                spuId?: components["schemas"]["Id"];
+                merchantId?: components["schemas"]["Id"];
+                status?: components["schemas"]["MallReviewStatus"];
+                /** @description 页码，从 1 开始。 */
+                page?: components["parameters"]["Page"];
+                /** @description 每页条目数，默认 20。 */
+                pageSize?: components["parameters"]["PageSize"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallProductReviewPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminReplyReview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                reviewNo: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallReplyReviewRequest"];
+            };
+        };
+        responses: {
+            /** @description 回复成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallProductReviewView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminUpdateReviewStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                reviewNo: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallUpdateReviewStatusRequest"];
+            };
+        };
+        responses: {
+            /** @description 更新成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallProductReviewView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallListStoreGuarantees: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallGuaranteeServiceListResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminListGuarantees: {
+        parameters: {
+            query?: {
+                status?: components["schemas"]["MallGuaranteeServiceStatus"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallGuaranteeServiceListResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminCreateGuarantee: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallGuaranteeServiceCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description 创建成功。 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallGuaranteeServiceView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminUpdateGuarantee: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallGuaranteeServiceUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description 更新成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallGuaranteeServiceView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminBindSpuGuarantees: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallBindSpuGuaranteesRequest"];
+            };
+        };
+        responses: {
+            /** @description 绑定成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallSpuDetailView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminGetFinancialOverview: {
+        parameters: {
+            query?: {
+                from?: components["schemas"]["UtcTimestamp"];
+                to?: components["schemas"]["UtcTimestamp"];
+                merchantId?: components["schemas"]["Id"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallFinancialOverviewView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminListProductSales: {
+        parameters: {
+            query?: {
+                from?: components["schemas"]["UtcTimestamp"];
+                to?: components["schemas"]["UtcTimestamp"];
+                merchantId?: components["schemas"]["Id"];
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallProductSalesRankResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminExportOrdersCsv: {
+        parameters: {
+            query?: {
+                status?: components["schemas"]["MallOrderStatus"];
+                merchantId?: components["schemas"]["Id"];
+                from?: components["schemas"]["UtcTimestamp"];
+                to?: components["schemas"]["UtcTimestamp"];
+                bom?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description UTF-8 CSV 流式导出。 */
+            200: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
                 };
             };
             default: components["responses"]["Error"];

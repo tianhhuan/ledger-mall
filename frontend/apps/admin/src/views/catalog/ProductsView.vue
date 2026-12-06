@@ -56,9 +56,11 @@ import type {
   AdminSkuView,
   AuditStatus,
   CategoryView,
+  GuaranteeServiceView,
   InventoryLogView,
   InventoryView,
   ItemType,
+  ProductReviewView,
   SaleStatus,
   ShippingTemplateDetailView,
   SpuDetailView,
@@ -103,6 +105,14 @@ const canWrite = computed(() => auth.hasPermission('mall:product:write'))
 const canAudit = computed(() => auth.hasPermission('mall:product:audit'))
 const canReadInventory = computed(() => auth.hasPermission('mall:inventory:read'))
 const canWriteInventory = computed(() => auth.hasPermission('mall:inventory:write'))
+const canReadGuarantees = computed(() => auth.hasPermission('mall:guarantee:read'))
+const canReadReviews = computed(() => auth.hasPermission('mall:review:read'))
+const canWriteReviews = computed(() => auth.hasPermission('mall:review:write'))
+
+const guaranteeOptions = shallowRef<GuaranteeServiceView[]>([])
+const selectedGuaranteeIds = ref<string[]>([])
+const spuReviews = shallowRef<ProductReviewView[]>([])
+const reviewReplyDrafts = reactive<Record<string, string>>({})
 
 const categoryMap = computed(() => new Map(categories.value.map((c) => [c.id, c])))
 
@@ -441,13 +451,78 @@ async function handleAuditSubmit() {
   }
 }
 
+async function loadGuaranteeOptions() {
+  if (!canReadGuarantees.value) return
+  try {
+    guaranteeOptions.value = await api.listGuarantees({ status: 'ACTIVE' })
+  } catch {
+    guaranteeOptions.value = []
+  }
+}
+
+async function loadSpuReviews(spuId: string) {
+  if (!canReadReviews.value) {
+    spuReviews.value = []
+    return
+  }
+  try {
+    const res = await api.listReviews({ spuId, page: 1, pageSize: 20 })
+    spuReviews.value = res.items
+  } catch {
+    spuReviews.value = []
+  }
+}
+
+async function handleBindGuarantees() {
+  if (!spuDetail.value) return
+  try {
+    const updated = await api.bindSpuGuarantees(spuDetail.value.spu.id, selectedGuaranteeIds.value)
+    spuDetail.value = updated
+    toast.success('商品保障服务标签已更新')
+    await fetchSpus()
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : '绑定保障服务失败')
+  }
+}
+
+async function handleReplyReview(reviewNo: string) {
+  const reply = (reviewReplyDrafts[reviewNo] ?? '').trim()
+  if (!reply) {
+    toast.error('请输入回复内容')
+    return
+  }
+  try {
+    await api.replyReview(reviewNo, reply)
+    toast.success('评价回复已提交')
+    if (spuDetail.value) {
+      await loadSpuReviews(spuDetail.value.spu.id)
+    }
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : '回复评价失败')
+  }
+}
+
+async function handleToggleReviewStatus(review: ProductReviewView) {
+  const nextStatus = review.status === 'PUBLISHED' ? 'HIDDEN' : 'PUBLISHED'
+  try {
+    await api.updateReviewStatus(review.reviewNo, nextStatus)
+    toast.success(nextStatus === 'HIDDEN' ? '评价已隐藏' : '评价已恢复展示')
+    if (spuDetail.value) {
+      await loadSpuReviews(spuDetail.value.spu.id)
+    }
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : '更新评价状态失败')
+  }
+}
+
 async function openSpuDetail(spu: SpuView) {
   detailOpen.value = true
   selectedSku.value = null
   inventoryView.value = null
   inventoryLogs.value = []
+  spuReviews.value = []
   addSkuOpen.value = false
-  await loadSpuDetail(spu.id)
+  await Promise.all([loadGuaranteeOptions(), loadSpuDetail(spu.id), loadSpuReviews(spu.id)])
 }
 
 async function loadSpuDetail(spuId: string) {
@@ -455,6 +530,7 @@ async function loadSpuDetail(spuId: string) {
   try {
     const detail = await api.getSpu(spuId)
     spuDetail.value = detail
+    selectedGuaranteeIds.value = (detail.spu.guarantees ?? []).map((g) => g.id)
     if (detail.skus.length > 0 && canReadInventory.value) {
       const targetSku =
         (selectedSku.value && detail.skus.find((s) => s.id === selectedSku.value?.id)) ||
@@ -1260,6 +1336,85 @@ onMounted(async () => {
                   :disabled="inventoryLoading"
                   @change="loadInventoryState"
                 />
+              </div>
+            </div>
+
+            <!-- S2 Guarantee Badges Binding -->
+            <div v-if="guaranteeOptions.length > 0 || (spuDetail.spu.guarantees?.length ?? 0) > 0" class="space-y-3 rounded-xl border border-border bg-card p-4">
+              <div class="flex items-center justify-between gap-2">
+                <p class="text-xs font-semibold text-foreground">保障服务标签</p>
+                <Button
+                  v-if="canWrite && guaranteeOptions.length > 0"
+                  type="button"
+                  size="sm"
+                  data-testid="admin-bind-guarantees-btn"
+                  @click="handleBindGuarantees"
+                >
+                  保存保障标签
+                </Button>
+              </div>
+              <div v-if="canWrite && guaranteeOptions.length > 0" class="flex flex-wrap gap-3">
+                <label
+                  v-for="g in guaranteeOptions"
+                  :key="g.id"
+                  class="flex items-center gap-1.5 text-xs text-foreground cursor-pointer"
+                >
+                  <input
+                    v-model="selectedGuaranteeIds"
+                    type="checkbox"
+                    :value="g.id"
+                    class="size-3.5 rounded border-border"
+                  />
+                  <span>{{ g.name }}</span>
+                </label>
+              </div>
+              <div v-else class="flex flex-wrap gap-1.5">
+                <Badge v-for="g in spuDetail.spu.guarantees ?? []" :key="g.id" variant="info">
+                  {{ g.name }}
+                </Badge>
+              </div>
+            </div>
+
+            <!-- S2 Product Reviews Moderation & Reply -->
+            <div v-if="canReadReviews" class="space-y-3 rounded-xl border border-border bg-card p-4">
+              <p class="text-xs font-semibold text-foreground">商品评价管理（{{ spuReviews.length }} 条）</p>
+              <div v-if="spuReviews.length === 0" class="text-xs text-muted-foreground">暂无商品评价</div>
+              <div v-else class="space-y-2.5">
+                <div
+                  v-for="rev in spuReviews"
+                  :key="rev.reviewNo"
+                  class="space-y-2 rounded-lg border border-border p-3 text-xs"
+                >
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex items-center gap-2">
+                      <span class="font-medium text-foreground">{{ rev.memberNickname }}</span>
+                      <Badge variant="outline">{{ rev.rating }} ★</Badge>
+                      <Badge v-if="rev.isAuto" variant="neutral">系统默认</Badge>
+                      <StatusBadge :status="rev.status" />
+                    </div>
+                    <Button
+                      v-if="canWriteReviews"
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      @click="handleToggleReviewStatus(rev)"
+                    >
+                      {{ rev.status === 'PUBLISHED' ? '隐藏评价' : '恢复展示' }}
+                    </Button>
+                  </div>
+                  <p class="text-foreground">{{ rev.content || '（未填写文字内容）' }}</p>
+                  <p v-if="rev.merchantReply" class="rounded bg-muted/50 px-2.5 py-1.5 text-muted-foreground">
+                    回复：{{ rev.merchantReply }}
+                  </p>
+                  <div v-else-if="canWriteReviews" class="flex items-center gap-2">
+                    <Input
+                      v-model="reviewReplyDrafts[rev.reviewNo]"
+                      placeholder="输入平台/商家回复"
+                      class="h-8 text-xs"
+                    />
+                    <Button type="button" size="sm" @click="handleReplyReview(rev.reviewNo)">回复</Button>
+                  </div>
+                </div>
               </div>
             </div>
           </template>

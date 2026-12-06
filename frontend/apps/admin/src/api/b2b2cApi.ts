@@ -1,5 +1,6 @@
 import {
   createRealmClient,
+  downloadCsvWithAuth,
   unwrapData,
   type B2b2cComponents,
   type B2b2cPaths,
@@ -34,6 +35,12 @@ export type MerchantDebtLogView = B2b2cSchemas['MallB2b2cMerchantDebtLogView']
 export type MerchantDebtSummaryView = B2b2cSchemas['MallB2b2cMerchantDebtSummaryView']
 export type RepayDebtRequest = B2b2cSchemas['MallB2b2cRepayDebtRequest']
 export type RepayDebtResponse = B2b2cSchemas['MallB2b2cRepayDebtResponse']
+export type UpdateMerchantGovernanceRequest = B2b2cSchemas['MallB2b2cUpdateMerchantGovernanceRequest']
+export type DepositChangeType = B2b2cSchemas['MallB2b2cDepositChangeType']
+export type MerchantDepositOperateRequest = B2b2cSchemas['MallB2b2cMerchantDepositOperateRequest']
+export type MerchantDepositOperateResponse = B2b2cSchemas['MallB2b2cMerchantDepositOperateResponse']
+export type MerchantDepositSummaryView = B2b2cSchemas['MallB2b2cMerchantDepositSummaryView']
+export type MerchantDepositLogView = B2b2cSchemas['MallB2b2cMerchantDepositLogView']
 
 export function createB2b2cAdminApi(options?: CreateAdminApiOptions) {
   const resolved = options ?? getAdminApi().clientOptions
@@ -225,6 +232,68 @@ export function createB2b2cAdminApi(options?: CreateAdminApiOptions) {
           body,
         }),
       )
+    },
+    async updateMerchantGovernance(
+      merchantId: string,
+      body: UpdateMerchantGovernanceRequest,
+    ): Promise<MerchantView> {
+      return unwrapData(
+        await client.PUT('/api/v1/mall/admin/merchants/{merchantId}/governance', {
+          params: { path: { merchantId } },
+          body,
+        }),
+      )
+    },
+    async getMerchantDeposit(
+      merchantId: string,
+      query?: { page?: number; pageSize?: number },
+    ): Promise<MerchantDepositSummaryView> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/admin/merchants/{merchantId}/deposit', {
+          params: { path: { merchantId }, query },
+        }),
+      )
+    },
+    async operateMerchantDeposit(
+      merchantId: string,
+      body: MerchantDepositOperateRequest,
+    ): Promise<MerchantDepositOperateResponse> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/admin/merchants/{merchantId}/deposit', {
+          params: { path: { merchantId } },
+          body,
+        }),
+      )
+    },
+    async cancelSettlement(settlementNo: string): Promise<SettlementDetailView> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/admin/settlements/{settlementNo}/cancel', {
+          params: { path: { settlementNo } },
+        }),
+      )
+    },
+    async exportSettlementsCsv(query?: {
+      merchantId?: string
+      status?: SettlementStatus
+      from?: string
+      to?: string
+      bom?: boolean
+    }) {
+      const qs = new URLSearchParams()
+      if (query?.merchantId) qs.set('merchantId', query.merchantId)
+      if (query?.status) qs.set('status', query.status)
+      if (query?.from) qs.set('from', query.from)
+      if (query?.to) qs.set('to', query.to)
+      if (query?.bom !== undefined) qs.set('bom', String(query.bom))
+      const suffix = qs.toString()
+      const base = resolved.baseUrl ?? ''
+      const url = `${base}/api/v1/mall/admin/settlements/export.csv${suffix ? `?${suffix}` : ''}`
+      return downloadCsvWithAuth({
+        url,
+        tokenStore,
+        fetch: resolved.fetch,
+        defaultFilename: 'mall-settlements.csv',
+      })
     },
   }
 }

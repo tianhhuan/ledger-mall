@@ -27,6 +27,7 @@ import {
   EmptyState,
   ErrorState,
   IdempotentButton,
+  Input,
   MoneyInput,
   MoneyText,
   Pagination,
@@ -51,7 +52,9 @@ import {
   createB2b2cAdminApi,
   type ApplicationStatus,
   type ApplicationView,
+  type DepositChangeType,
   type MerchantDebtSummaryView,
+  type MerchantDepositSummaryView,
   type MerchantView,
 } from '@/api/b2b2cApi'
 import { useAuthStore } from '@/stores/auth'
@@ -99,7 +102,22 @@ const commissionBpsInput = ref<number | null>(500)
 const minWithdrawCentsInput = ref<number | null>(10000)
 const merchantActionError = ref('')
 const statusConfirmOpen = ref(false)
-const targetStatus = ref<'FROZEN' | 'ACTIVE'>('FROZEN')
+const targetStatus = ref<'FROZEN' | 'ACTIVE' | 'CLOSED'>('FROZEN')
+
+// Governance (audit exempt & T+N settlement delay)
+const auditExemptInput = ref(false)
+const settlementDelayInput = ref('')
+const governanceError = ref('')
+
+// Merchant Deposit
+const merchantDeposit = shallowRef<MerchantDepositSummaryView | null>(null)
+const depositOpen = ref(false)
+const depositAction = ref<DepositChangeType>('PAY')
+const depositAmountCents = ref<number | null>(null)
+const depositAmountValid = ref(true)
+const depositRemark = ref('')
+const depositIdempotencyKey = ref(createIdempotencyKey('dep'))
+const depositError = ref('')
 
 // Merchant Clawback Debt & Offline Repay
 const merchantDebt = shallowRef<MerchantDebtSummaryView | null>(null)
@@ -203,17 +221,26 @@ async function openMerchantDrawer(merchant: MerchantView) {
   merchantDetailLoading.value = true
   merchantActionError.value = ''
   merchantDebt.value = null
+  merchantDeposit.value = null
+  governanceError.value = ''
   try {
-    const [fresh, debtSummary] = await Promise.all([
+    const [fresh, debtSummary, depositSummary] = await Promise.all([
       b2b2cApi.getMerchant(merchant.merchantId),
       canReadSettlement.value
         ? b2b2cApi.getMerchantDebt(merchant.merchantId, { page: 1, pageSize: 10 })
         : Promise.resolve(null),
+      b2b2cApi.getMerchantDeposit(merchant.merchantId, { page: 1, pageSize: 10 }).catch(() => null),
     ])
     selectedMerchant.value = fresh
     merchantDebt.value = debtSummary
+    merchantDeposit.value = depositSummary
     commissionBpsInput.value = fresh.defaultCommissionBps ?? 500
     minWithdrawCentsInput.value = fresh.minWithdrawCents ?? 10000
+    auditExemptInput.value = Boolean(fresh.productAuditExempt)
+    settlementDelayInput.value =
+      fresh.settlementDelayDays !== null && fresh.settlementDelayDays !== undefined
+        ? String(fresh.settlementDelayDays)
+        : ''
   } catch (error) {
     toast.error(error instanceof Error ? error.message : '加载商户详情失败')
   } finally {
@@ -300,23 +327,108 @@ async function handleUpdateCommission() {
   }
 }
 
-function promptMerchantStatus(next: 'FROZEN' | 'ACTIVE') {
+function openDepositModal(action: DepositChangeType) {
+  depositAction.value = action
+  depositAmountCents.value = null
+  depositRemark.value = ''
+  depositIdempotencyKey.value = createIdempotencyKey('dep')
+  depositError.value = ''
+  depositOpen.value = true
+}
+
+async function handleOperateDeposit() {
+  if (!selectedMerchant.value) return
+  depositError.value = ''
+  if (!depositAmountValid.value || depositAmountCents.value === null || depositAmountCents.value <= 0) {
+    depositError.value = '请输入有效的保证金金额（大于 0）'
+    return
+  }
+  try {
+    const res = await b2b2cApi.operateMerchantDeposit(selectedMerchant.value.merchantId, {
+      idempotencyKey: depositIdempotencyKey.value,
+      action: depositAction.value,
+      amountCents: depositAmountCents.value,
+      remark: depositRemark.value.trim() || null,
+    })
+    toast.success(
+      res.idempotentReplay
+        ? `保证金操作幂等重放（余额 ${(res.depositBalanceAfterCents / 100).toFixed(2)} 元）`
+        : `保证金${depositAction.value === 'PAY' ? '缴纳' : depositAction.value === 'REFUND' ? '退还' : '扣罚'}成功`,
+    )
+    depositOpen.value = false
+    const [fresh, dep] = await Promise.all([
+      b2b2cApi.getMerchant(selectedMerchant.value.merchantId),
+      b2b2cApi.getMerchantDeposit(selectedMerchant.value.merchantId, { page: 1, pageSize: 10 }),
+    ])
+    selectedMerchant.value = fresh
+    merchantDeposit.value = dep
+    await fetchMerchants()
+  } catch (error) {
+    if (error instanceof ApiError) {
+      depositError.value = `${error.errorCode ? `[${error.errorCode}] ` : ''}${error.message}`
+      return
+    }
+    depositError.value = error instanceof Error ? error.message : '操作保证金失败'
+  }
+}
+
+async function handleUpdateGovernance() {
+  if (!selectedMerchant.value) return
+  governanceError.value = ''
+  const rawDelay = settlementDelayInput.value.trim()
+  let parsedDelay: number | null = null
+  if (rawDelay !== '') {
+    const n = Number.parseInt(rawDelay, 10)
+    if (!Number.isFinite(n) || n < 0 || n > 90) {
+      governanceError.value = 'T+N 结算延迟天数需在 0 ~ 90 之间（留空则使用平台默认）'
+      return
+    }
+    parsedDelay = n
+  }
+  try {
+    const updated = await b2b2cApi.updateMerchantGovernance(selectedMerchant.value.merchantId, {
+      productAuditExempt: auditExemptInput.value,
+      settlementDelayDays: parsedDelay,
+      version: selectedMerchant.value.profileVersion ?? selectedMerchant.value.version,
+    })
+    selectedMerchant.value = updated
+    toast.success('商户治理配置已更新')
+    await fetchMerchants()
+  } catch (error) {
+    if (error instanceof ApiError) {
+      governanceError.value = `${error.errorCode ? `[${error.errorCode}] ` : ''}${error.message}`
+      return
+    }
+    governanceError.value = error instanceof Error ? error.message : '更新治理配置失败'
+  }
+}
+
+function promptMerchantStatus(next: 'FROZEN' | 'ACTIVE' | 'CLOSED') {
   targetStatus.value = next
   statusConfirmOpen.value = true
 }
 
 async function executeMerchantStatus() {
   if (!selectedMerchant.value) return
-  const updated = await b2b2cApi.updateMerchantStatus(selectedMerchant.value.merchantId, {
-    status: targetStatus.value,
-  })
-  selectedMerchant.value = updated
-  toast.success(
-    targetStatus.value === 'FROZEN'
-      ? `商户「${updated.merchantName}」已冻结，在线令牌已即时失效`
-      : `商户「${updated.merchantName}」已解冻恢复营业`,
-  )
-  await fetchMerchants()
+  try {
+    const updated = await b2b2cApi.updateMerchantStatus(selectedMerchant.value.merchantId, {
+      status: targetStatus.value,
+    })
+    selectedMerchant.value = updated
+    toast.success(
+      targetStatus.value === 'FROZEN'
+        ? `商户「${updated.merchantName}」已冻结，在线令牌已即时失效`
+        : targetStatus.value === 'CLOSED'
+          ? `商户「${updated.merchantName}」已完成清退闭店`
+          : `商户「${updated.merchantName}」已解冻恢复营业`,
+    )
+    await fetchMerchants()
+  } catch (error) {
+    if (error instanceof ApiError) {
+      throw new Error(`${error.errorCode ? `[${error.errorCode}] ` : ''}${error.message}`)
+    }
+    throw error
+  }
 }
 
 onMounted(() => {
@@ -701,6 +813,16 @@ onMounted(() => {
                   <Unlock class="size-3.5" />
                   解冻商户
                 </Button>
+                <Button
+                  v-if="selectedMerchant.status !== 'CLOSED'"
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  data-testid="close-merchant-btn"
+                  @click="promptMerchantStatus('CLOSED')"
+                >
+                  闭店清退
+                </Button>
               </div>
             </div>
 
@@ -812,6 +934,106 @@ onMounted(() => {
                 </IdempotentButton>
               </div>
             </div>
+
+            <!-- S2 Governance Config: Audit Exempt & T+N Settlement Delay -->
+            <div v-if="canWrite" data-testid="merchant-governance-section" class="space-y-3 rounded-xl border border-border bg-card p-4">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-semibold text-foreground">单店治理开关与 T+N 延迟结转</span>
+                <Badge v-if="selectedMerchant.productAuditExempt" variant="info">商品免审已开启</Badge>
+              </div>
+              <label class="flex items-center gap-2 text-xs text-foreground cursor-pointer">
+                <input
+                  v-model="auditExemptInput"
+                  type="checkbox"
+                  class="size-4 rounded border-border"
+                  data-testid="merchant-audit-exempt-checkbox"
+                />
+                <span>开启单店商品免审（product_audit_exempt：发布即自动上架）</span>
+              </label>
+              <div class="space-y-1">
+                <label class="text-xs font-medium text-foreground">结算延迟天数 T+N (0~90天，留空使用平台默认)</label>
+                <Input
+                  v-model="settlementDelayInput"
+                  type="number"
+                  min="0"
+                  max="90"
+                  placeholder="例如 7"
+                  data-testid="merchant-settlement-delay-input"
+                />
+              </div>
+              <p
+                v-if="governanceError"
+                role="alert"
+                class="rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-xs text-danger"
+              >
+                {{ governanceError }}
+              </p>
+              <div class="flex justify-end">
+                <IdempotentButton size="sm" data-testid="save-merchant-governance-btn" :action="handleUpdateGovernance">
+                  保存治理配置
+                </IdempotentButton>
+              </div>
+            </div>
+
+            <!-- S2 Merchant Security Deposit (MERCHANT_DEPOSIT) -->
+            <div v-if="merchantDeposit" data-testid="merchant-deposit-section" class="space-y-3 rounded-xl border border-border bg-card p-4">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p class="text-xs font-semibold text-foreground">商户保证金（MERCHANT_DEPOSIT）</p>
+                  <p class="mt-0.5 text-[11px] text-muted-foreground">
+                    独立负债科目复式记账闭环，支持缴纳、退还与违约扣罚。
+                  </p>
+                </div>
+                <div v-if="canWrite" class="flex flex-wrap items-center gap-1.5">
+                  <Button type="button" size="sm" variant="outline" data-testid="deposit-pay-btn" @click="openDepositModal('PAY')">
+                    缴纳
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    :disabled="merchantDeposit.depositBalanceCents <= 0"
+                    data-testid="deposit-refund-btn"
+                    @click="openDepositModal('REFUND')"
+                  >
+                    退还
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="destructive"
+                    :disabled="merchantDeposit.depositBalanceCents <= 0"
+                    data-testid="deposit-forfeit-btn"
+                    @click="openDepositModal('FORFEIT')"
+                  >
+                    扣罚
+                  </Button>
+                </div>
+              </div>
+              <div class="flex items-center justify-between rounded-lg border border-border bg-muted/30 px-3.5 py-2.5 text-xs">
+                <span class="text-muted-foreground">当前保证金余额</span>
+                <span class="text-base font-semibold" data-testid="admin-merchant-deposit-balance">
+                  <MoneyText :cents="merchantDeposit.depositBalanceCents" tone="positive" />
+                </span>
+              </div>
+              <div v-if="(merchantDeposit.logs?.items?.length ?? 0) > 0" class="space-y-1.5">
+                <div
+                  v-for="log in merchantDeposit.logs.items"
+                  :key="log.id"
+                  class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border px-3 py-2 text-xs"
+                >
+                  <div class="flex items-center gap-2">
+                    <StatusBadge :status="log.changeType" />
+                    <span class="text-muted-foreground">{{ log.remark || log.idempotencyKey }}</span>
+                  </div>
+                  <div class="flex items-center gap-3">
+                    <MoneyText :cents="log.deltaCents" show-plus tone="auto" />
+                    <span class="text-muted-foreground">余额 <MoneyText :cents="log.balanceAfterCents" /></span>
+                    <UtcDateTime :value="log.createdAt" class="text-muted-foreground" />
+                  </div>
+                </div>
+              </div>
+            </div>
           </template>
         </DrawerBody>
       </DrawerContent>
@@ -831,16 +1053,56 @@ onMounted(() => {
 
     <ConfirmDialog
       v-model:open="statusConfirmOpen"
-      :title="targetStatus === 'FROZEN' ? '确认冻结该商户？' : '确认解冻该商户？'"
+      :title="targetStatus === 'FROZEN' ? '确认冻结该商户？' : targetStatus === 'CLOSED' ? '确认闭店清退该商户？' : '确认解冻该商户？'"
       :description="
         targetStatus === 'FROZEN'
           ? '警告：冻结商户将立即踢出该商户全部在线操作员（Redis 会话瞬时失效），并拦截所有新下单与提现申请！'
-          : '解冻后商户操作员可重新登录，恢复正常接单与提现。'
+          : targetStatus === 'CLOSED'
+            ? '清退前置校验：必须无在途订单、无未结售后、且追偿欠款（MERCHANT_CLAWBACK_RECEIVABLE）为 0。'
+            : '解冻后商户操作员可重新登录，恢复正常接单与提现。'
       "
-      :tone="targetStatus === 'FROZEN' ? 'danger' : 'default'"
-      :confirm-text="targetStatus === 'FROZEN' ? '确认立即冻结' : '确认解冻'"
+      :tone="targetStatus === 'ACTIVE' ? 'default' : 'danger'"
+      :confirm-text="targetStatus === 'FROZEN' ? '确认立即冻结' : targetStatus === 'CLOSED' ? '确认闭店清退' : '确认解冻'"
       :on-confirm="executeMerchantStatus"
     />
+
+    <!-- Deposit Operation Modal -->
+    <Dialog v-model:open="depositOpen">
+      <DialogContent class="max-w-md">
+        <DialogHeader>
+          <DialogTitle>
+            {{ depositAction === 'PAY' ? '缴纳商户保证金' : depositAction === 'REFUND' ? '退还商户保证金' : '扣罚商户保证金' }}
+          </DialogTitle>
+          <DialogDescription>
+            执行复式记账操作（MERCHANT_DEPOSIT），相同幂等键可安全重试。
+          </DialogDescription>
+        </DialogHeader>
+        <div class="space-y-4 py-1">
+          <div class="space-y-1.5">
+            <label class="text-xs font-medium text-foreground">金额（元）</label>
+            <MoneyInput
+              v-model="depositAmountCents"
+              :min-cents="1"
+              data-testid="deposit-amount-input"
+              @update:valid="depositAmountValid = $event"
+            />
+          </div>
+          <div class="space-y-1.5">
+            <label class="text-xs font-medium text-foreground">备注（可选）</label>
+            <Textarea v-model="depositRemark" placeholder="输入保证金业务说明" data-testid="deposit-remark-input" />
+          </div>
+          <p v-if="depositError" role="alert" class="rounded-md bg-danger/10 px-3 py-2 text-xs text-danger">
+            {{ depositError }}
+          </p>
+        </div>
+        <DialogFooter>
+          <Button type="button" variant="outline" @click="depositOpen = false">取消</Button>
+          <IdempotentButton data-testid="deposit-submit-btn" :action="handleOperateDeposit">
+            确认提交
+          </IdempotentButton>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
 
     <!-- Offline Debt Repayment Modal -->
     <Dialog v-model:open="repayOpen">

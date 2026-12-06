@@ -364,6 +364,16 @@ onMounted(() => {
               <p v-if="spu.subtitle" class="line-clamp-1 text-xs text-muted-foreground">
                 {{ spu.subtitle }}
               </p>
+              <div v-if="(spu.guarantees ?? []).length > 0" class="flex flex-wrap gap-1">
+                <Badge
+                  v-for="g in (spu.guarantees ?? []).slice(0, 3)"
+                  :key="g.id"
+                  variant="info"
+                  class="px-1.5 py-0 text-[10px]"
+                >
+                  {{ g.name }}
+                </Badge>
+              </div>
               <div class="mt-auto flex items-baseline justify-between pt-2">
                 <div class="flex items-baseline gap-1">
                   <MoneyText :cents="spu.minPriceCents" class="text-base font-semibold text-foreground" />

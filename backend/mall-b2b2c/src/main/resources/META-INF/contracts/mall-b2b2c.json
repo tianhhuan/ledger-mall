@@ -2307,6 +2307,811 @@
           }
         }
       }
+    },
+    "/api/v1/mall/admin/merchants/{merchantId}/governance" : {
+      "put" : {
+        "operationId" : "mallAdminUpdateMerchantGovernance",
+        "x-extension" : true,
+        "x-permission" : "mall:merchant:write",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "merchantId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/Id"
+          }
+        } ],
+        "requestBody" : {
+          "required" : true,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MallB2b2cUpdateMerchantGovernanceRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallB2b2cMerchantView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/admin/merchants/{merchantId}/deposit" : {
+      "get" : {
+        "operationId" : "mallAdminGetMerchantDeposit",
+        "x-extension" : true,
+        "x-permission" : "mall:merchant:read",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "merchantId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/Id"
+          }
+        }, {
+          "$ref" : "#/components/parameters/Page"
+        }, {
+          "$ref" : "#/components/parameters/PageSize"
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallB2b2cMerchantDepositSummaryView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      },
+      "post" : {
+        "operationId" : "mallAdminOperateMerchantDeposit",
+        "x-extension" : true,
+        "x-permission" : "mall:merchant:write",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "merchantId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/Id"
+          }
+        } ],
+        "requestBody" : {
+          "required" : true,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MallB2b2cMerchantDepositOperateRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallB2b2cMerchantDepositOperateResponse"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/merchant/deposit" : {
+      "get" : {
+        "operationId" : "mallMerchantGetDeposit",
+        "x-extension" : true,
+        "security" : [ {
+          "merchantBearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "$ref" : "#/components/parameters/Page"
+        }, {
+          "$ref" : "#/components/parameters/PageSize"
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallB2b2cMerchantDepositSummaryView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/merchant/shop-categories" : {
+      "get" : {
+        "operationId" : "mallMerchantListShopCategories",
+        "x-extension" : true,
+        "security" : [ {
+          "merchantBearerAuth" : [ ]
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallB2b2cShopCategoryTreeResponse"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      },
+      "post" : {
+        "operationId" : "mallMerchantCreateShopCategory",
+        "x-extension" : true,
+        "security" : [ {
+          "merchantBearerAuth" : [ ]
+        } ],
+        "requestBody" : {
+          "required" : true,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MallB2b2cShopCategoryCreateRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallB2b2cShopCategoryView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/merchant/shop-categories/{id}" : {
+      "put" : {
+        "operationId" : "mallMerchantUpdateShopCategory",
+        "x-extension" : true,
+        "security" : [ {
+          "merchantBearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/Id"
+          }
+        } ],
+        "requestBody" : {
+          "required" : true,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MallB2b2cShopCategoryUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallB2b2cShopCategoryView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/merchant/spus/{id}/shop-categories" : {
+      "put" : {
+        "operationId" : "mallMerchantBindSpuShopCategories",
+        "x-extension" : true,
+        "security" : [ {
+          "merchantBearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/Id"
+          }
+        } ],
+        "requestBody" : {
+          "required" : true,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MallB2b2cBindSpuShopCategoriesRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallB2b2cShopCategoryTreeResponse"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/merchant/spus/{id}/guarantees" : {
+      "put" : {
+        "operationId" : "mallMerchantBindSpuGuarantees",
+        "x-extension" : true,
+        "security" : [ {
+          "merchantBearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/Id"
+          }
+        } ],
+        "requestBody" : {
+          "required" : true,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MallBindSpuGuaranteesRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallSpuDetailView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/b2b2c/shops/{merchantId}/categories" : {
+      "get" : {
+        "operationId" : "mallB2b2cListShopCategories",
+        "x-extension" : true,
+        "security" : [ ],
+        "parameters" : [ {
+          "name" : "merchantId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/Id"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallB2b2cShopCategoryTreeResponse"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/b2b2c/shops/{merchantId}/spus" : {
+      "get" : {
+        "operationId" : "mallB2b2cListShopSpus",
+        "x-extension" : true,
+        "security" : [ ],
+        "parameters" : [ {
+          "name" : "merchantId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/Id"
+          }
+        }, {
+          "name" : "merchantCategoryId",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "$ref" : "#/components/schemas/Id"
+          }
+        }, {
+          "name" : "keyword",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 64
+          }
+        }, {
+          "name" : "sort",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "NEWEST", "PRICE_ASC", "PRICE_DESC", "SALES_DESC" ]
+          }
+        }, {
+          "$ref" : "#/components/parameters/Page"
+        }, {
+          "$ref" : "#/components/parameters/PageSize"
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallSpuPage"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/merchant/reviews" : {
+      "get" : {
+        "operationId" : "mallMerchantListReviews",
+        "x-extension" : true,
+        "security" : [ {
+          "merchantBearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "spuId",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "$ref" : "#/components/schemas/Id"
+          }
+        }, {
+          "name" : "status",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "$ref" : "#/components/schemas/MallReviewStatus"
+          }
+        }, {
+          "$ref" : "#/components/parameters/Page"
+        }, {
+          "$ref" : "#/components/parameters/PageSize"
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallProductReviewPage"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/merchant/reviews/{reviewNo}/reply" : {
+      "post" : {
+        "operationId" : "mallMerchantReplyReview",
+        "x-extension" : true,
+        "security" : [ {
+          "merchantBearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "reviewNo",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 64
+          }
+        } ],
+        "requestBody" : {
+          "required" : true,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MallReplyReviewRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallProductReviewView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/admin/settlements/{settlementNo}/cancel" : {
+      "post" : {
+        "operationId" : "mallAdminCancelSettlement",
+        "x-extension" : true,
+        "x-permission" : "mall:settlement:write",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "settlementNo",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 64
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallB2b2cSettlementDetailView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/admin/settlements/export.csv" : {
+      "get" : {
+        "operationId" : "mallAdminExportSettlementsCsv",
+        "x-extension" : true,
+        "x-no-timeout" : true,
+        "x-permission" : "mall:settlement:read",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "merchantId",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "$ref" : "#/components/schemas/Id"
+          }
+        }, {
+          "name" : "status",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "$ref" : "#/components/schemas/MallB2b2cSettlementStatus"
+          }
+        }, {
+          "name" : "from",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          }
+        }, {
+          "name" : "to",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          }
+        }, {
+          "name" : "bom",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean",
+            "default" : true
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "headers" : {
+              "Cache-Control" : {
+                "schema" : {
+                  "type" : "string",
+                  "const" : "no-store"
+                }
+              }
+            },
+            "content" : {
+              "text/csv" : {
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/merchant/settlements/export.csv" : {
+      "get" : {
+        "operationId" : "mallMerchantExportSettlementsCsv",
+        "x-extension" : true,
+        "x-no-timeout" : true,
+        "security" : [ {
+          "merchantBearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "status",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "$ref" : "#/components/schemas/MallB2b2cSettlementStatus"
+          }
+        }, {
+          "name" : "from",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          }
+        }, {
+          "name" : "to",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          }
+        }, {
+          "name" : "bom",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean",
+            "default" : true
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "headers" : {
+              "Cache-Control" : {
+                "schema" : {
+                  "type" : "string",
+                  "const" : "no-store"
+                }
+              }
+            },
+            "content" : {
+              "text/csv" : {
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/merchant/orders/export.csv" : {
+      "get" : {
+        "operationId" : "mallMerchantExportOrdersCsv",
+        "x-extension" : true,
+        "x-no-timeout" : true,
+        "security" : [ {
+          "merchantBearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "status",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "$ref" : "#/components/schemas/MallOrderStatus"
+          }
+        }, {
+          "name" : "from",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          }
+        }, {
+          "name" : "to",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          }
+        }, {
+          "name" : "bom",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean",
+            "default" : true
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "headers" : {
+              "Cache-Control" : {
+                "schema" : {
+                  "type" : "string",
+                  "const" : "no-store"
+                }
+              }
+            },
+            "content" : {
+              "text/csv" : {
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/merchant/analytics/overview" : {
+      "get" : {
+        "operationId" : "mallMerchantGetFinancialOverview",
+        "x-extension" : true,
+        "security" : [ {
+          "merchantBearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "from",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          }
+        }, {
+          "name" : "to",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallFinancialOverviewView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/merchant/analytics/product-sales" : {
+      "get" : {
+        "operationId" : "mallMerchantListProductSales",
+        "x-extension" : true,
+        "security" : [ {
+          "merchantBearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "from",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          }
+        }, {
+          "name" : "to",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          }
+        }, {
+          "name" : "limit",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "minimum" : 1,
+            "maximum" : 50,
+            "default" : 10
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallProductSalesRankResponse"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
     }
   },
   "components" : {
@@ -2648,6 +3453,14 @@
             "type" : [ "integer", "null" ],
             "minimum" : 1
           },
+          "productAuditExempt" : {
+            "type" : "boolean"
+          },
+          "settlementDelayDays" : {
+            "type" : [ "integer", "null" ],
+            "minimum" : 0,
+            "maximum" : 90
+          },
           "version" : {
             "type" : "integer",
             "minimum" : 1
@@ -2659,6 +3472,9 @@
             "$ref" : "#/components/schemas/UtcTimestamp"
           },
           "settlementBalance" : {
+            "$ref" : "#/components/schemas/MallB2b2cLedgerBalanceView"
+          },
+          "depositBalance" : {
             "$ref" : "#/components/schemas/MallB2b2cLedgerBalanceView"
           }
         }
@@ -3738,6 +4554,315 @@
             "type" : "array",
             "items" : {
               "$ref" : "#/components/schemas/MallB2b2cPayoutAccountView"
+            }
+          }
+        }
+      },
+      "MallB2b2cUpdateMerchantGovernanceRequest" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "productAuditExempt", "version" ],
+        "properties" : {
+          "productAuditExempt" : {
+            "type" : "boolean"
+          },
+          "settlementDelayDays" : {
+            "type" : [ "integer", "null" ],
+            "minimum" : 0,
+            "maximum" : 90
+          },
+          "version" : {
+            "type" : "integer",
+            "minimum" : 1
+          }
+        }
+      },
+      "MallB2b2cDepositChangeType" : {
+        "type" : "string",
+        "enum" : [ "PAY", "REFUND", "FORFEIT" ]
+      },
+      "MallB2b2cMerchantDepositOperateRequest" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "idempotencyKey", "action", "amountCents" ],
+        "properties" : {
+          "idempotencyKey" : {
+            "type" : "string",
+            "minLength" : 1,
+            "maxLength" : 128
+          },
+          "action" : {
+            "$ref" : "#/components/schemas/MallB2b2cDepositChangeType"
+          },
+          "amountCents" : {
+            "type" : "integer",
+            "minimum" : 1
+          },
+          "remark" : {
+            "type" : [ "string", "null" ],
+            "maxLength" : 500
+          }
+        }
+      },
+      "MallB2b2cMerchantDepositLogView" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "id", "merchantId", "changeType", "deltaCents", "balanceAfterCents", "idempotencyKey", "createdAt" ],
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "merchantId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "changeType" : {
+            "$ref" : "#/components/schemas/MallB2b2cDepositChangeType"
+          },
+          "deltaCents" : {
+            "type" : "integer"
+          },
+          "balanceAfterCents" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "ledgerTxId" : {
+            "type" : [ "string", "null" ]
+          },
+          "idempotencyKey" : {
+            "type" : "string"
+          },
+          "operatorId" : {
+            "type" : [ "string", "null" ]
+          },
+          "remark" : {
+            "type" : [ "string", "null" ]
+          },
+          "createdAt" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          }
+        }
+      },
+      "MallB2b2cMerchantDepositLogPage" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "items", "total", "page", "pageSize" ],
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/MallB2b2cMerchantDepositLogView"
+            }
+          },
+          "total" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "page" : {
+            "$ref" : "#/components/schemas/PageNumber"
+          },
+          "pageSize" : {
+            "$ref" : "#/components/schemas/PageSize"
+          }
+        }
+      },
+      "MallB2b2cMerchantDepositSummaryView" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "merchantId", "depositBalanceCents", "logs" ],
+        "properties" : {
+          "merchantId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "depositBalanceCents" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "logs" : {
+            "$ref" : "#/components/schemas/MallB2b2cMerchantDepositLogPage"
+          }
+        }
+      },
+      "MallB2b2cMerchantDepositOperateResponse" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "merchantId", "changeType", "amountCents", "depositBalanceAfterCents", "idempotentReplay" ],
+        "properties" : {
+          "merchantId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "changeType" : {
+            "$ref" : "#/components/schemas/MallB2b2cDepositChangeType"
+          },
+          "amountCents" : {
+            "type" : "integer",
+            "minimum" : 1
+          },
+          "depositBalanceAfterCents" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "ledgerTxId" : {
+            "type" : [ "string", "null" ]
+          },
+          "idempotentReplay" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "MallB2b2cShopCategoryView" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "id", "merchantId", "parentId", "name", "level", "sortOrder", "status", "version", "createdAt", "updatedAt" ],
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "merchantId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "parentId" : {
+            "type" : "string",
+            "maxLength" : 20,
+            "pattern" : "^(0|[1-9][0-9]{0,19})$"
+          },
+          "name" : {
+            "type" : "string",
+            "maxLength" : 100
+          },
+          "level" : {
+            "type" : "integer",
+            "minimum" : 1,
+            "maximum" : 2
+          },
+          "sortOrder" : {
+            "type" : "integer"
+          },
+          "status" : {
+            "type" : "string",
+            "enum" : [ "ACTIVE", "DISABLED" ]
+          },
+          "version" : {
+            "type" : "integer",
+            "minimum" : 1
+          },
+          "createdAt" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          },
+          "updatedAt" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          }
+        }
+      },
+      "MallB2b2cShopCategoryTreeNode" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "id", "merchantId", "parentId", "name", "level", "sortOrder", "status", "version", "children" ],
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "merchantId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "parentId" : {
+            "type" : "string",
+            "maxLength" : 20,
+            "pattern" : "^(0|[1-9][0-9]{0,19})$"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "level" : {
+            "type" : "integer",
+            "minimum" : 1,
+            "maximum" : 2
+          },
+          "sortOrder" : {
+            "type" : "integer"
+          },
+          "status" : {
+            "type" : "string",
+            "enum" : [ "ACTIVE", "DISABLED" ]
+          },
+          "version" : {
+            "type" : "integer",
+            "minimum" : 1
+          },
+          "children" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/MallB2b2cShopCategoryTreeNode"
+            }
+          }
+        }
+      },
+      "MallB2b2cShopCategoryTreeResponse" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "items" ],
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/MallB2b2cShopCategoryTreeNode"
+            }
+          }
+        }
+      },
+      "MallB2b2cShopCategoryCreateRequest" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "name" ],
+        "properties" : {
+          "parentId" : {
+            "type" : [ "string", "null" ],
+            "maxLength" : 20,
+            "pattern" : "^(0|[1-9][0-9]{0,19})$"
+          },
+          "name" : {
+            "type" : "string",
+            "minLength" : 1,
+            "maxLength" : 100
+          },
+          "sortOrder" : {
+            "type" : "integer",
+            "default" : 0
+          }
+        }
+      },
+      "MallB2b2cShopCategoryUpdateRequest" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "name", "sortOrder", "status", "version" ],
+        "properties" : {
+          "name" : {
+            "type" : "string",
+            "minLength" : 1,
+            "maxLength" : 100
+          },
+          "sortOrder" : {
+            "type" : "integer"
+          },
+          "status" : {
+            "type" : "string",
+            "enum" : [ "ACTIVE", "DISABLED" ]
+          },
+          "version" : {
+            "type" : "integer",
+            "minimum" : 1
+          }
+        }
+      },
+      "MallB2b2cBindSpuShopCategoriesRequest" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "merchantCategoryIds" ],
+        "properties" : {
+          "merchantCategoryIds" : {
+            "type" : "array",
+            "maxItems" : 50,
+            "items" : {
+              "$ref" : "#/components/schemas/Id"
             }
           }
         }

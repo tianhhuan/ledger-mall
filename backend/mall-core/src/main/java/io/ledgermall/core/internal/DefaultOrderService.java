@@ -105,6 +105,8 @@ public final class DefaultOrderService implements OrderService {
     public static final String TOPIC_ORDER_PAID = "mall.order.paid";
     public static final String TOPIC_ORDER_CLOSED = "mall.order.closed";
     public static final String TOPIC_ORDER_COMPLETED = "mall.order.completed";
+    public static final String TOPIC_ORDER_AUTO_REVIEW = "mall.order.auto_review";
+    public static final long DEFAULT_AUTO_REVIEW_SECONDS = 604_800L;
 
     private static final int DEFAULT_TTL_SECONDS = 900;
     private static final int MAX_TTL_SECONDS = 86_400;
@@ -124,6 +126,7 @@ public final class DefaultOrderService implements OrderService {
     private final BizIdGenerator idGenerator;
     private final OrderLifecycleHook lifecycleHook;
     private final MerchantDebtHook merchantDebtHook;
+    private final long autoReviewSeconds;
     private final OrderRepository repository = new OrderRepository();
     private final CouponRepository couponRepository = new CouponRepository();
     private final ShippingTemplateRepository shippingTemplateRepository = new ShippingTemplateRepository();
@@ -176,6 +179,26 @@ public final class DefaultOrderService implements OrderService {
                                BizIdGenerator idGenerator,
                                OrderLifecycleHook lifecycleHook,
                                MerchantDebtHook merchantDebtHook) {
+        this(pool, inventoryService, scopePolicy, governancePolicy, orderSplitStrategy,
+                promoAllocationStrategy, settlementStrategy, paymentGatewayRegistry,
+                ledgerPort, outboxPort, idGenerator, lifecycleHook, merchantDebtHook,
+                DEFAULT_AUTO_REVIEW_SECONDS);
+    }
+
+    public DefaultOrderService(Pool pool,
+                               InventoryService inventoryService,
+                               MerchantScopePolicy scopePolicy,
+                               GovernancePolicy governancePolicy,
+                               OrderSplitStrategy orderSplitStrategy,
+                               PromoAllocationStrategy promoAllocationStrategy,
+                               SettlementStrategy settlementStrategy,
+                               PaymentGatewayRegistry paymentGatewayRegistry,
+                               MallLedgerPort ledgerPort,
+                               MallOutboxPort outboxPort,
+                               BizIdGenerator idGenerator,
+                               OrderLifecycleHook lifecycleHook,
+                               MerchantDebtHook merchantDebtHook,
+                               long autoReviewSeconds) {
         this.pool = Objects.requireNonNull(pool, "pool");
         this.inventoryService = Objects.requireNonNull(inventoryService, "inventoryService");
         this.merchantGuard = new SqlMerchantGuard(Objects.requireNonNull(scopePolicy, "scopePolicy"));
@@ -189,6 +212,7 @@ public final class DefaultOrderService implements OrderService {
         this.idGenerator = Objects.requireNonNull(idGenerator, "idGenerator");
         this.lifecycleHook = lifecycleHook == null ? OrderLifecycleHook.NOOP : lifecycleHook;
         this.merchantDebtHook = merchantDebtHook == null ? MerchantDebtHook.NOOP : merchantDebtHook;
+        this.autoReviewSeconds = autoReviewSeconds > 0L ? autoReviewSeconds : DEFAULT_AUTO_REVIEW_SECONDS;
     }
 
     @Override
@@ -1500,7 +1524,13 @@ public final class DefaultOrderService implements OrderService {
                                         .put("merchantId", order.merchantId())
                                         .encode();
                                 return outboxPort.publish(conn, TOPIC_ORDER_COMPLETED,
-                                        "ORDER_COMPLETED:" + order.orderNo(), payloadJson, Instant.now());
+                                        "ORDER_COMPLETED:" + order.orderNo(), payloadJson, Instant.now())
+                                        .compose(ignored2 -> outboxPort.publish(
+                                                conn,
+                                                TOPIC_ORDER_AUTO_REVIEW,
+                                                "ORDER_AUTO_REVIEW:" + order.orderNo(),
+                                                payloadJson,
+                                                Instant.now().plusSeconds(autoReviewSeconds)));
                             })
                             .compose(ignored -> {
                                 long merchantNetPayableCents = prep.plan() == null

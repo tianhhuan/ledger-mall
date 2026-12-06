@@ -52,11 +52,14 @@ import type {
   AdminSkuView,
   AuditStatus,
   CategoryTreeNode,
+  GuaranteeServiceView,
   InventoryLogView,
   InventoryView,
   ItemType,
+  ProductReviewView,
   SaleStatus,
   ShippingTemplateDetailView,
+  ShopCategoryTreeNode,
   SpuDetailView,
   SpuView,
 } from '@/api/merchantClient'
@@ -88,6 +91,20 @@ const pageSize = 20
 
 const categoryOptions = shallowRef<FlatCategoryOption[]>([])
 const shippingTemplates = shallowRef<ShippingTemplateDetailView[]>([])
+const guaranteeOptions = shallowRef<GuaranteeServiceView[]>([])
+const shopCategoryTree = shallowRef<ShopCategoryTreeNode[]>([])
+const selectedGuaranteeIds = ref<string[]>([])
+const selectedShopCategoryIds = ref<string[]>([])
+const spuReviews = shallowRef<ProductReviewView[]>([])
+const reviewReplyDrafts = reactive<Record<string, string>>({})
+
+const shopCatDialogOpen = ref(false)
+const shopCatForm = reactive({
+  parentId: '',
+  name: '',
+  sortOrder: '0',
+})
+const shopCatError = ref('')
 
 const filters = reactive({
   auditStatus: '' as '' | AuditStatus,
@@ -406,6 +423,91 @@ async function handleToggleSaleStatus(spu: SpuView) {
   }
 }
 
+async function fetchGuaranteesAndShopCategories() {
+  try {
+    const [guarantees, shopCats] = await Promise.all([
+      api.listStoreGuarantees().catch(() => []),
+      api.listShopCategories().catch(() => []),
+    ])
+    guaranteeOptions.value = guarantees
+    shopCategoryTree.value = shopCats
+  } catch {
+    // Non-fatal
+  }
+}
+
+async function handleCreateShopCategory() {
+  shopCatError.value = ''
+  const name = shopCatForm.name.trim()
+  if (!name) {
+    shopCatError.value = '请输入分类名称'
+    return
+  }
+  const sortOrder = Number.parseInt(shopCatForm.sortOrder || '0', 10) || 0
+  try {
+    await api.createShopCategory({
+      parentId: shopCatForm.parentId || null,
+      name,
+      sortOrder,
+    })
+    toast.success('店铺自定义分类创建成功')
+    shopCatForm.name = ''
+    shopCatForm.parentId = ''
+    shopCategoryTree.value = await api.listShopCategories()
+  } catch (error) {
+    shopCatError.value = error instanceof ApiError ? error.message : '创建分类失败'
+  }
+}
+
+async function handleBindGuarantees() {
+  if (!detailSpu.value) return
+  try {
+    const updated = await api.bindSpuGuarantees(detailSpu.value.id, selectedGuaranteeIds.value)
+    detailSpu.value = updated.spu
+    detailSkus.value = updated.skus
+    toast.success('保障服务标签已保存')
+    await fetchSpus()
+  } catch (error) {
+    toast.error(error instanceof ApiError ? error.message : '绑定保障标签失败')
+  }
+}
+
+async function handleBindShopCategories() {
+  if (!detailSpu.value) return
+  try {
+    shopCategoryTree.value = await api.bindSpuShopCategories(detailSpu.value.id, selectedShopCategoryIds.value)
+    toast.success('店铺自定义分类绑定已保存')
+  } catch (error) {
+    toast.error(error instanceof ApiError ? error.message : '绑定店铺分类失败')
+  }
+}
+
+async function loadSpuReviews(spuId: string) {
+  try {
+    const res = await api.listReviews({ spuId, page: 1, pageSize: 20 })
+    spuReviews.value = res.items
+  } catch {
+    spuReviews.value = []
+  }
+}
+
+async function handleReplyReview(reviewNo: string) {
+  const reply = (reviewReplyDrafts[reviewNo] ?? '').trim()
+  if (!reply) {
+    toast.error('请输入回复内容')
+    return
+  }
+  try {
+    await api.replyReview(reviewNo, reply)
+    toast.success('评价回复已提交')
+    if (detailSpu.value) {
+      await loadSpuReviews(detailSpu.value.id)
+    }
+  } catch (error) {
+    toast.error(error instanceof ApiError ? error.message : '回复评价失败')
+  }
+}
+
 async function refreshDetail(spuId: string) {
   detailLoading.value = true
   detailStoreHint.value = ''
@@ -413,6 +515,7 @@ async function refreshDetail(spuId: string) {
     const detail = await api.getSpu(spuId)
     detailSpu.value = detail.spu
     detailSkus.value = detail.skus
+    selectedGuaranteeIds.value = (detail.spu.guarantees ?? []).map((g) => g.id)
   } catch (error) {
     detailStoreHint.value = error instanceof ApiError ? error.message : '获取 SPU 详情失败'
   } finally {
@@ -427,8 +530,10 @@ async function openDetail(spu: SpuView) {
   activeInventorySku.value = null
   inventoryView.value = null
   inventoryLogs.value = []
+  selectedShopCategoryIds.value = []
+  spuReviews.value = []
   detailOpen.value = true
-  await refreshDetail(spu.id)
+  await Promise.all([refreshDetail(spu.id), fetchGuaranteesAndShopCategories(), loadSpuReviews(spu.id)])
 }
 
 async function handleAddSku() {
@@ -530,7 +635,12 @@ function canToggleSaleStatus(spu: SpuView): boolean {
 }
 
 onMounted(async () => {
-  await Promise.all([fetchCategories(), fetchShippingTemplates(), fetchSpus()])
+  await Promise.all([
+    fetchCategories(),
+    fetchShippingTemplates(),
+    fetchGuaranteesAndShopCategories(),
+    fetchSpus(),
+  ])
 })
 </script>
 
@@ -545,6 +655,15 @@ onMounted(async () => {
       </div>
 
       <div class="flex items-center gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          data-testid="open-shop-categories-btn"
+          @click="shopCatDialogOpen = true"
+        >
+          店铺自定义分类
+        </Button>
         <Button type="button" variant="outline" size="sm" :disabled="loading" @click="fetchSpus">
           <RefreshCw :class="{ 'animate-spin': loading }" />
           刷新
@@ -1097,8 +1216,119 @@ onMounted(async () => {
               </div>
             </div>
           </div>
+
+          <!-- S2 Guarantee Badges Binding -->
+          <div v-if="guaranteeOptions.length > 0" class="space-y-3 rounded-xl border border-border p-3 text-xs">
+            <div class="flex items-center justify-between">
+              <span class="font-semibold text-foreground">商品保障服务标签</span>
+              <Button type="button" size="sm" data-testid="merchant-bind-guarantees-btn" @click="handleBindGuarantees">
+                保存保障标签
+              </Button>
+            </div>
+            <div class="flex flex-wrap gap-3">
+              <label
+                v-for="g in guaranteeOptions"
+                :key="g.id"
+                class="flex items-center gap-1.5 cursor-pointer"
+              >
+                <input v-model="selectedGuaranteeIds" type="checkbox" :value="g.id" class="size-3.5 rounded border-border" />
+                <span>{{ g.name }}</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- S2 Shop Two-Level Custom Category Binding -->
+          <div v-if="shopCategoryTree.length > 0" class="space-y-3 rounded-xl border border-border p-3 text-xs">
+            <div class="flex items-center justify-between">
+              <span class="font-semibold text-foreground">店铺两级自定义分类</span>
+              <Button type="button" size="sm" data-testid="merchant-bind-shop-cats-btn" @click="handleBindShopCategories">
+                保存店铺分类
+              </Button>
+            </div>
+            <div class="space-y-2">
+              <div v-for="root in shopCategoryTree" :key="root.id" class="space-y-1">
+                <label class="flex items-center gap-1.5 font-medium cursor-pointer">
+                  <input v-model="selectedShopCategoryIds" type="checkbox" :value="root.id" class="size-3.5 rounded border-border" />
+                  <span>{{ root.name }}</span>
+                </label>
+                <div v-if="root.children.length > 0" class="ml-5 flex flex-wrap gap-3">
+                  <label
+                    v-for="child in root.children"
+                    :key="child.id"
+                    class="flex items-center gap-1.5 text-muted-foreground cursor-pointer"
+                  >
+                    <input v-model="selectedShopCategoryIds" type="checkbox" :value="child.id" class="size-3.5 rounded border-border" />
+                    <span>{{ child.name }}</span>
+                  </label>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- S2 Product Reviews & Merchant Reply -->
+          <div class="space-y-2 rounded-xl border border-border p-3 text-xs">
+            <p class="font-semibold text-foreground">买家评价与商家回复（{{ spuReviews.length }} 条）</p>
+            <div v-if="spuReviews.length === 0" class="text-muted-foreground">暂无商品评价</div>
+            <div v-else class="space-y-2">
+              <div v-for="rev in spuReviews" :key="rev.reviewNo" class="space-y-1.5 rounded-lg border border-border p-2.5">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="font-medium">{{ rev.memberNickname }} · {{ rev.skuName }}</span>
+                  <Badge variant="outline">{{ rev.rating }} ★</Badge>
+                </div>
+                <p>{{ rev.content || '（无文字内容）' }}</p>
+                <p v-if="rev.merchantReply" class="rounded bg-muted/50 px-2 py-1 text-muted-foreground">
+                  商家回复：{{ rev.merchantReply }}
+                </p>
+                <div v-else class="flex items-center gap-2">
+                  <Input v-model="reviewReplyDrafts[rev.reviewNo]" placeholder="输入商家回复" class="h-8 text-xs" />
+                  <Button type="button" size="sm" @click="handleReplyReview(rev.reviewNo)">回复</Button>
+                </div>
+              </div>
+            </div>
+          </div>
         </DrawerBody>
       </DrawerContent>
     </Drawer>
+
+    <!-- Shop 2-Level Custom Categories Dialog -->
+    <Dialog v-model:open="shopCatDialogOpen">
+      <DialogContent class="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>店铺两级自定义分类管理</DialogTitle>
+          <DialogDescription>创建一级或二级店铺自定义分类，支持在店铺主页按分类筛选在架商品。</DialogDescription>
+        </DialogHeader>
+        <div class="space-y-4">
+          <div class="grid gap-2 sm:grid-cols-3">
+            <Select v-model="shopCatForm.parentId">
+              <option value="">作为一级分类</option>
+              <option v-for="root in shopCategoryTree" :key="root.id" :value="root.id">
+                挂在「{{ root.name }}」下（二级）
+              </option>
+            </Select>
+            <Input v-model="shopCatForm.name" placeholder="分类名称" data-testid="shop-cat-name-input" />
+            <Button type="button" data-testid="shop-cat-create-btn" @click="handleCreateShopCategory">
+              添加分类
+            </Button>
+          </div>
+          <p v-if="shopCatError" class="text-xs text-danger">{{ shopCatError }}</p>
+          <div v-if="shopCategoryTree.length === 0" class="text-xs text-muted-foreground">暂无店铺自定义分类</div>
+          <div v-else class="max-h-60 space-y-2 overflow-y-auto rounded-lg border border-border p-3 text-xs">
+            <div v-for="root in shopCategoryTree" :key="root.id" class="space-y-1">
+              <div class="flex items-center justify-between font-semibold">
+                <span>L1 · {{ root.name }}</span>
+                <StatusBadge :status="root.status" />
+              </div>
+              <div v-for="child in root.children" :key="child.id" class="ml-4 flex items-center justify-between text-muted-foreground">
+                <span>└ L2 · {{ child.name }}</span>
+                <StatusBadge :status="child.status" />
+              </div>
+            </div>
+          </div>
+        </div>
+        <DialogFooter>
+          <Button type="button" variant="outline" @click="shopCatDialogOpen = false">关闭</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   </div>
 </template>

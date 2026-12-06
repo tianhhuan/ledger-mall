@@ -1807,6 +1807,630 @@ paths:
         default:
           $ref: '#/components/responses/Error'
 
+  /api/v1/mall/admin/merchants/{merchantId}/governance:
+    put:
+      tags:
+        - MallB2b2cAdminMerchants
+      operationId: mallAdminUpdateMerchantGovernance
+      summary: 平台更新商户商品免审开关与 T+N 结算延迟配置
+      x-extension: true
+      x-permission: mall:merchant:write
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: merchantId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallB2b2cUpdateMerchantGovernanceRequest'
+      responses:
+        '200':
+          description: 更新成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallB2b2cMerchantView'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/admin/merchants/{merchantId}/deposit:
+    get:
+      tags:
+        - MallB2b2cAdminMerchants
+      operationId: mallAdminGetMerchantDeposit
+      summary: 平台查询商户保证金余额与流水
+      x-extension: true
+      x-permission: mall:merchant:read
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: merchantId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallB2b2cMerchantDepositSummaryView'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      tags:
+        - MallB2b2cAdminMerchants
+      operationId: mallAdminOperateMerchantDeposit
+      summary: 平台执行商户保证金缴纳/退还/扣罚（复式记账闭环）
+      x-extension: true
+      x-permission: mall:merchant:write
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: merchantId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallB2b2cMerchantDepositOperateRequest'
+      responses:
+        '200':
+          description: 操作成功或幂等重放。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallB2b2cMerchantDepositOperateResponse'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/merchant/deposit:
+    get:
+      tags:
+        - MallB2b2cSettlements
+      operationId: mallMerchantGetDeposit
+      summary: 商户端查询本店保证金余额与流水（OWNER/FINANCE）
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallB2b2cMerchantDepositSummaryView'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/merchant/shop-categories:
+    get:
+      tags:
+        - MallMerchantOperations
+      operationId: mallMerchantListShopCategories
+      summary: 商户端查询本店两级自定义分类树
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallB2b2cShopCategoryTreeResponse'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      tags:
+        - MallMerchantOperations
+      operationId: mallMerchantCreateShopCategory
+      summary: 商户端创建店铺自定义分类（严格两级）
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallB2b2cShopCategoryCreateRequest'
+      responses:
+        '201':
+          description: 创建成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallB2b2cShopCategoryView'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/merchant/shop-categories/{id}:
+    put:
+      tags:
+        - MallMerchantOperations
+      operationId: mallMerchantUpdateShopCategory
+      summary: 商户端更新店铺自定义分类
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallB2b2cShopCategoryUpdateRequest'
+      responses:
+        '200':
+          description: 更新成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallB2b2cShopCategoryView'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/merchant/spus/{id}/shop-categories:
+    put:
+      tags:
+        - MallMerchantOperations
+      operationId: mallMerchantBindSpuShopCategories
+      summary: 商户端配置 SPU 关联店铺自定义分类
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallB2b2cBindSpuShopCategoriesRequest'
+      responses:
+        '200':
+          description: 绑定成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallB2b2cShopCategoryTreeResponse'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/merchant/spus/{id}/guarantees:
+    put:
+      tags:
+        - MallMerchantOperations
+      operationId: mallMerchantBindSpuGuarantees
+      summary: 商户端配置本店 SPU 关联保障服务标签
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallBindSpuGuaranteesRequest'
+      responses:
+        '200':
+          description: 绑定成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallSpuDetailView'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/b2b2c/shops/{merchantId}/categories:
+    get:
+      tags:
+        - MallMerchantOperations
+      operationId: mallB2b2cListShopCategories
+      summary: C 端公开查询店铺两级自定义分类树（Path B 专属）
+      x-extension: true
+      security: []
+      parameters:
+        - name: merchantId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallB2b2cShopCategoryTreeResponse'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/b2b2c/shops/{merchantId}/spus:
+    get:
+      tags:
+        - MallMerchantOperations
+      operationId: mallB2b2cListShopSpus
+      summary: C 端按店铺自定义分类筛选在架商品（Path B 专属）
+      x-extension: true
+      security: []
+      parameters:
+        - name: merchantId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: merchantCategoryId
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: keyword
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 64
+        - name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - NEWEST
+              - PRICE_ASC
+              - PRICE_DESC
+              - SALES_DESC
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallSpuPage'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/merchant/reviews:
+    get:
+      tags:
+        - MallMerchantOperations
+      operationId: mallMerchantListReviews
+      summary: 商户端分页查询本店商品评价
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - name: spuId
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/MallReviewStatus'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallProductReviewPage'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/merchant/reviews/{reviewNo}/reply:
+    post:
+      tags:
+        - MallMerchantOperations
+      operationId: mallMerchantReplyReview
+      summary: 商户端回复本店商品评价
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - name: reviewNo
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallReplyReviewRequest'
+      responses:
+        '200':
+          description: 回复成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallProductReviewView'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/admin/settlements/{settlementNo}/cancel:
+    post:
+      tags:
+        - MallB2b2cSettlements
+      operationId: mallAdminCancelSettlement
+      summary: 平台取消 GENERATED/CONFIRMED 状态结算单并释放关联订单与售后明细
+      x-extension: true
+      x-permission: mall:settlement:write
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: settlementNo
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 64
+      responses:
+        '200':
+          description: 取消成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallB2b2cSettlementDetailView'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/admin/settlements/export.csv:
+    get:
+      tags:
+        - MallB2b2cSettlements
+      operationId: mallAdminExportSettlementsCsv
+      summary: 平台流式导出商户结算单 CSV
+      x-extension: true
+      x-no-timeout: true
+      x-permission: mall:settlement:read
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: merchantId
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/MallB2b2cSettlementStatus'
+        - name: from
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/UtcTimestamp'
+        - name: to
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/UtcTimestamp'
+        - name: bom
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: true
+      responses:
+        '200':
+          description: UTF-8 CSV 流式导出。
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            text/csv:
+              schema:
+                type: string
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/merchant/settlements/export.csv:
+    get:
+      tags:
+        - MallB2b2cSettlements
+      operationId: mallMerchantExportSettlementsCsv
+      summary: 商户端流式导出本店结算单 CSV（OWNER/FINANCE）
+      x-extension: true
+      x-no-timeout: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/MallB2b2cSettlementStatus'
+        - name: from
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/UtcTimestamp'
+        - name: to
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/UtcTimestamp'
+        - name: bom
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: true
+      responses:
+        '200':
+          description: UTF-8 CSV 流式导出。
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            text/csv:
+              schema:
+                type: string
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/merchant/orders/export.csv:
+    get:
+      tags:
+        - MallMerchantOperations
+      operationId: mallMerchantExportOrdersCsv
+      summary: 商户端流式导出本店订单明细 CSV
+      x-extension: true
+      x-no-timeout: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/MallOrderStatus'
+        - name: from
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/UtcTimestamp'
+        - name: to
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/UtcTimestamp'
+        - name: bom
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: true
+      responses:
+        '200':
+          description: UTF-8 CSV 流式导出。
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            text/csv:
+              schema:
+                type: string
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/merchant/analytics/overview:
+    get:
+      tags:
+        - MallMerchantOperations
+      operationId: mallMerchantGetFinancialOverview
+      summary: 商户端财务级经营看板聚合
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - name: from
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/UtcTimestamp'
+        - name: to
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/UtcTimestamp'
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallFinancialOverviewView'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/merchant/analytics/product-sales:
+    get:
+      tags:
+        - MallMerchantOperations
+      operationId: mallMerchantListProductSales
+      summary: 商户端本店商品销售额排行
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - name: from
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/UtcTimestamp'
+        - name: to
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/UtcTimestamp'
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 10
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallProductSalesRankResponse'
+        default:
+          $ref: '#/components/responses/Error'
+
 components:
   securitySchemes:
     merchantBearerAuth:
@@ -2178,6 +2802,14 @@ components:
             - integer
             - 'null'
           minimum: 1
+        productAuditExempt:
+          type: boolean
+        settlementDelayDays:
+          type:
+            - integer
+            - 'null'
+          minimum: 0
+          maximum: 90
         version:
           type: integer
           minimum: 1
@@ -2186,6 +2818,8 @@ components:
         updatedAt:
           $ref: '#/components/schemas/UtcTimestamp'
         settlementBalance:
+          $ref: '#/components/schemas/MallB2b2cLedgerBalanceView'
+        depositBalance:
           $ref: '#/components/schemas/MallB2b2cLedgerBalanceView'
 
     MallB2b2cMerchantPage:
@@ -3275,3 +3909,311 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/MallB2b2cPayoutAccountView'
+
+    MallB2b2cUpdateMerchantGovernanceRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - productAuditExempt
+        - version
+      properties:
+        productAuditExempt:
+          type: boolean
+        settlementDelayDays:
+          type:
+            - integer
+            - 'null'
+          minimum: 0
+          maximum: 90
+        version:
+          type: integer
+          minimum: 1
+
+    MallB2b2cDepositChangeType:
+      type: string
+      enum:
+        - PAY
+        - REFUND
+        - FORFEIT
+
+    MallB2b2cMerchantDepositOperateRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - idempotencyKey
+        - action
+        - amountCents
+      properties:
+        idempotencyKey:
+          type: string
+          minLength: 1
+          maxLength: 128
+        action:
+          $ref: '#/components/schemas/MallB2b2cDepositChangeType'
+        amountCents:
+          type: integer
+          minimum: 1
+        remark:
+          type:
+            - string
+            - 'null'
+          maxLength: 500
+
+    MallB2b2cMerchantDepositLogView:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - merchantId
+        - changeType
+        - deltaCents
+        - balanceAfterCents
+        - idempotencyKey
+        - createdAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        merchantId:
+          $ref: '#/components/schemas/Id'
+        changeType:
+          $ref: '#/components/schemas/MallB2b2cDepositChangeType'
+        deltaCents:
+          type: integer
+        balanceAfterCents:
+          type: integer
+          minimum: 0
+        ledgerTxId:
+          type:
+            - string
+            - 'null'
+        idempotencyKey:
+          type: string
+        operatorId:
+          type:
+            - string
+            - 'null'
+        remark:
+          type:
+            - string
+            - 'null'
+        createdAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+
+    MallB2b2cMerchantDepositLogPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - total
+        - page
+        - pageSize
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallB2b2cMerchantDepositLogView'
+        total:
+          type: integer
+          minimum: 0
+        page:
+          $ref: '#/components/schemas/PageNumber'
+        pageSize:
+          $ref: '#/components/schemas/PageSize'
+
+    MallB2b2cMerchantDepositSummaryView:
+      type: object
+      additionalProperties: false
+      required:
+        - merchantId
+        - depositBalanceCents
+        - logs
+      properties:
+        merchantId:
+          $ref: '#/components/schemas/Id'
+        depositBalanceCents:
+          type: integer
+          minimum: 0
+        logs:
+          $ref: '#/components/schemas/MallB2b2cMerchantDepositLogPage'
+
+    MallB2b2cMerchantDepositOperateResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - merchantId
+        - changeType
+        - amountCents
+        - depositBalanceAfterCents
+        - idempotentReplay
+      properties:
+        merchantId:
+          $ref: '#/components/schemas/Id'
+        changeType:
+          $ref: '#/components/schemas/MallB2b2cDepositChangeType'
+        amountCents:
+          type: integer
+          minimum: 1
+        depositBalanceAfterCents:
+          type: integer
+          minimum: 0
+        ledgerTxId:
+          type:
+            - string
+            - 'null'
+        idempotentReplay:
+          type: boolean
+
+    MallB2b2cShopCategoryView:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - merchantId
+        - parentId
+        - name
+        - level
+        - sortOrder
+        - status
+        - version
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        merchantId:
+          $ref: '#/components/schemas/Id'
+        parentId:
+          type: string
+          maxLength: 20
+          pattern: ^(0|[1-9][0-9]{0,19})$
+        name:
+          type: string
+          maxLength: 100
+        level:
+          type: integer
+          minimum: 1
+          maximum: 2
+        sortOrder:
+          type: integer
+        status:
+          type: string
+          enum:
+            - ACTIVE
+            - DISABLED
+        version:
+          type: integer
+          minimum: 1
+        createdAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+        updatedAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+
+    MallB2b2cShopCategoryTreeNode:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - merchantId
+        - parentId
+        - name
+        - level
+        - sortOrder
+        - status
+        - version
+        - children
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        merchantId:
+          $ref: '#/components/schemas/Id'
+        parentId:
+          type: string
+          maxLength: 20
+          pattern: ^(0|[1-9][0-9]{0,19})$
+        name:
+          type: string
+        level:
+          type: integer
+          minimum: 1
+          maximum: 2
+        sortOrder:
+          type: integer
+        status:
+          type: string
+          enum:
+            - ACTIVE
+            - DISABLED
+        version:
+          type: integer
+          minimum: 1
+        children:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallB2b2cShopCategoryTreeNode'
+
+    MallB2b2cShopCategoryTreeResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallB2b2cShopCategoryTreeNode'
+
+    MallB2b2cShopCategoryCreateRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+      properties:
+        parentId:
+          type:
+            - string
+            - 'null'
+          maxLength: 20
+          pattern: ^(0|[1-9][0-9]{0,19})$
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        sortOrder:
+          type: integer
+          default: 0
+
+    MallB2b2cShopCategoryUpdateRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - sortOrder
+        - status
+        - version
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        sortOrder:
+          type: integer
+        status:
+          type: string
+          enum:
+            - ACTIVE
+            - DISABLED
+        version:
+          type: integer
+          minimum: 1
+
+    MallB2b2cBindSpuShopCategoriesRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - merchantCategoryIds
+      properties:
+        merchantCategoryIds:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/Id'

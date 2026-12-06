@@ -102,10 +102,15 @@ public final class MerchantPortalAuthService {
                                 return Future.failedFuture(new B2b2cException(
                                         B2b2cErrorCode.MERCHANT_NOT_FOUND, "Merchant not found"));
                             }
-                            return ledgerPort.getAccountBalance(scope,
-                                            new AccountSpec("MERCHANT_SETTLEMENT_PAYABLE",
-                                                    principal.merchantId(), "CNY"))
-                                    .map(bal -> new MeResult(op, MerchantOnboardingService.mapMerchantView(mRow, bal)));
+                            return Future.all(
+                                            ledgerPort.getAccountBalance(scope,
+                                                    new AccountSpec("MERCHANT_SETTLEMENT_PAYABLE",
+                                                            principal.merchantId(), "CNY")),
+                                            ledgerPort.getAccountBalance(scope,
+                                                    new AccountSpec("MERCHANT_DEPOSIT",
+                                                            principal.merchantId(), "CNY")))
+                                    .map(all -> new MeResult(op, MerchantOnboardingService.mapMerchantView(
+                                            mRow, all.resultAt(0), all.resultAt(1))));
                         });
             });
         });

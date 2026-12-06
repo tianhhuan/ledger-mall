@@ -32,9 +32,28 @@ public final class B2b2cGovernancePolicy implements GovernancePolicy {
         if (scope == null || context == null) {
             return Future.failedFuture(new MallException(MallErrorCode.INVALID_ARGUMENT, "scope and context are required"));
         }
-        return Future.succeededFuture(new ProductPublishEvaluation(
-                PublishDecision.REQUIRE_AUDIT,
-                "B2B2C third-party marketplace listings require platform audit"));
+        if (pool == null) {
+            return Future.succeededFuture(new ProductPublishEvaluation(
+                    PublishDecision.REQUIRE_AUDIT,
+                    "B2B2C third-party marketplace listings require platform audit"));
+        }
+        return B2b2cSql.first(pool, """
+                        SELECT product_audit_exempt
+                        FROM mall_merchant_profile
+                        WHERE tenant_id = ? AND merchant_id = ?
+                        """, scope.tenantId(), context.merchantId())
+                .map(row -> {
+                    boolean exempt = row != null && row.getInteger("product_audit_exempt") != null
+                            && row.getInteger("product_audit_exempt") != 0;
+                    if (exempt) {
+                        return new ProductPublishEvaluation(
+                                PublishDecision.AUTO_APPROVED,
+                                "Merchant has product_audit_exempt enabled");
+                    }
+                    return new ProductPublishEvaluation(
+                            PublishDecision.REQUIRE_AUDIT,
+                            "B2B2C third-party marketplace listings require platform audit");
+                });
     }
 
     @Override

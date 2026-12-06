@@ -140,3 +140,47 @@ export function createRealmClient<Paths extends {}>(options: CreateRealmClientOp
   client.use(middleware)
   return client
 }
+
+export interface DownloadCsvOptions {
+  url: string
+  tokenStore: CreateRealmClientOptions['tokenStore']
+  fetch?: typeof globalThis.fetch
+  defaultFilename?: string
+}
+
+export async function downloadCsvWithAuth(options: DownloadCsvOptions): Promise<{ filename: string; text: string }> {
+  const fetchImpl = options.fetch ?? globalThis.fetch.bind(globalThis)
+  const token = options.tokenStore.getAccessToken()
+  const headers: Record<string, string> = {
+    Accept: 'text/csv, application/json',
+  }
+  if (token) {
+    headers.Authorization = `Bearer ${token}`
+  }
+  const res = await fetchImpl(options.url, { method: 'GET', headers })
+  if (!res.ok) {
+    let body: unknown = undefined
+    try {
+      body = await res.json()
+    } catch {
+      // Ignore non-JSON error body
+    }
+    throw parseApiError(res.status, body)
+  }
+  const text = await res.text()
+  const disp = res.headers.get('content-disposition') ?? ''
+  const match = /filename="([^"]+)"/i.exec(disp)
+  const filename = match?.[1] || options.defaultFilename || 'export.csv'
+  if (typeof document !== 'undefined' && typeof URL.createObjectURL === 'function') {
+    const blob = new Blob([text], { type: 'text/csv;charset=utf-8' })
+    const objectUrl = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = objectUrl
+    link.download = filename
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    URL.revokeObjectURL(objectUrl)
+  }
+  return { filename, text }
+}

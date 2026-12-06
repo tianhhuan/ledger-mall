@@ -178,6 +178,7 @@ public final class MallJson {
         if (spu.attributes() != null) {
             json.put("attributes", new JsonObject(spu.attributes()));
         }
+        json.put("guarantees", MallCoreJson.guaranteeList(spu.guarantees()));
         return json;
     }
 

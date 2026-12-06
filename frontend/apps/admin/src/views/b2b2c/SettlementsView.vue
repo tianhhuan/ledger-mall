@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, shallowRef } from 'vue'
-import { ChevronDown, ChevronRight, Play, Plus, ReceiptText, RefreshCw } from '@lucide/vue'
+import { ChevronDown, ChevronRight, Download, Play, Plus, ReceiptText, RefreshCw, XCircle } from '@lucide/vue'
 import { ApiError } from '@ledgermall/api'
 import {
   Badge,
@@ -206,6 +206,34 @@ async function handleRunBatchJob() {
   }
 }
 
+const exportingCsv = ref(false)
+
+async function handleExportSettlementsCsv() {
+  if (exportingCsv.value) return
+  exportingCsv.value = true
+  try {
+    const res = await b2b2cApi.exportSettlementsCsv({
+      merchantId: filters.merchantId.trim() || undefined,
+      status: filters.status || undefined,
+    })
+    toast.success(`已导出 ${res.filename}`)
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : '导出结算单 CSV 失败')
+  } finally {
+    exportingCsv.value = false
+  }
+}
+
+async function handleCancelSettlement(settlementNo: string) {
+  try {
+    await b2b2cApi.cancelSettlement(settlementNo)
+    toast.success(`结算单 ${settlementNo} 已取消并释放关联明细`)
+    await fetchSettlements()
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : '取消结算单失败')
+  }
+}
+
 onMounted(() => {
   void Promise.all([fetchMerchants(), fetchSettlements(), fetchJobs()])
 })
@@ -230,6 +258,18 @@ onMounted(() => {
         >
           <RefreshCw :class="{ 'animate-spin': loading || jobsLoading }" />
           刷新
+        </Button>
+        <Button
+          v-if="activeTab === 'statements'"
+          type="button"
+          variant="outline"
+          size="sm"
+          :disabled="exportingCsv"
+          data-testid="admin-export-settlements-csv-btn"
+          @click="handleExportSettlementsCsv"
+        >
+          <Download class="size-4" />
+          {{ exportingCsv ? '导出中...' : '导出结算单 CSV' }}
         </Button>
         <Button
           v-if="canWrite && activeTab === 'statements'"
@@ -368,7 +408,20 @@ onMounted(() => {
                         <MoneyText :cents="row.settlement.ledgerBalanceSnapshotCents" />
                       </TableCell>
                       <TableCell>
-                        <StatusBadge :status="row.settlement.status" />
+                        <div class="flex items-center gap-2">
+                          <StatusBadge :status="row.settlement.status" />
+                          <Button
+                            v-if="canWrite && (row.settlement.status === 'GENERATED' || row.settlement.status === 'CONFIRMED')"
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            :data-testid="`cancel-settlement-btn-${row.settlement.settlementNo}`"
+                            @click.stop="handleCancelSettlement(row.settlement.settlementNo)"
+                          >
+                            <XCircle class="size-3.5 text-danger" />
+                            取消
+                          </Button>
+                        </div>
                       </TableCell>
                     </TableRow>
 

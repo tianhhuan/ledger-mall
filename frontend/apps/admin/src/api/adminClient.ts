@@ -1,6 +1,7 @@
 import {
   createRealmClient,
   createRealmTokenStore,
+  downloadCsvWithAuth,
   parseApiError,
   unwrapData,
   type B2b2cComponents,
@@ -98,6 +99,19 @@ export type MemberStatus = AdminSchemas['MallMemberStatus']
 export type MemberStatusUpdateRequest = AdminSchemas['MallMemberStatusUpdateRequest']
 export type MemberView = AdminSchemas['MallMemberView']
 export type MemberPage = AdminSchemas['MallMemberPage']
+
+// Guarantees, Reviews & Analytics
+export type GuaranteeServiceStatus = AdminSchemas['MallGuaranteeServiceStatus']
+export type GuaranteeServiceView = AdminSchemas['MallGuaranteeServiceView']
+export type GuaranteeServiceCreateRequest = AdminSchemas['MallGuaranteeServiceCreateRequest']
+export type GuaranteeServiceUpdateRequest = AdminSchemas['MallGuaranteeServiceUpdateRequest']
+export type ReviewStatus = AdminSchemas['MallReviewStatus']
+export type ProductReviewView = AdminSchemas['MallProductReviewView']
+export type ProductReviewPage = AdminSchemas['MallProductReviewPage']
+export type FinancialOverviewTrendPoint = AdminSchemas['MallFinancialOverviewTrendPoint']
+export type FinancialOverviewView = AdminSchemas['MallFinancialOverviewView']
+export type ProductSalesRankItem = AdminSchemas['MallProductSalesRankItem']
+export type ProductSalesRankResponse = AdminSchemas['MallProductSalesRankResponse']
 
 export interface CreateAdminApiOptions {
   baseUrl?: string
@@ -563,6 +577,113 @@ export function createAdminApi(options: CreateAdminApiOptions = {}) {
           body,
         }),
       )
+    },
+
+    // Guarantees
+    async listGuarantees(query?: { status?: GuaranteeServiceStatus }): Promise<GuaranteeServiceView[]> {
+      const res = unwrapData(
+        await client.GET('/api/v1/mall/admin/guarantees', {
+          params: { query },
+        }),
+      )
+      return res.items
+    },
+    async createGuarantee(body: GuaranteeServiceCreateRequest): Promise<GuaranteeServiceView> {
+      return unwrapData(await client.POST('/api/v1/mall/admin/guarantees', { body }))
+    },
+    async updateGuarantee(id: string, body: GuaranteeServiceUpdateRequest): Promise<GuaranteeServiceView> {
+      return unwrapData(
+        await client.PUT('/api/v1/mall/admin/guarantees/{id}', {
+          params: { path: { id } },
+          body,
+        }),
+      )
+    },
+    async bindSpuGuarantees(spuId: string, guaranteeIds: string[]): Promise<SpuDetailView> {
+      return unwrapData(
+        await client.PUT('/api/v1/mall/admin/spus/{id}/guarantees', {
+          params: { path: { id: spuId } },
+          body: { guaranteeIds },
+        }),
+      )
+    },
+
+    // Reviews
+    async listReviews(query?: {
+      page?: number
+      pageSize?: number
+      spuId?: string
+      merchantId?: string
+      status?: ReviewStatus
+    }): Promise<ProductReviewPage> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/admin/reviews', {
+          params: { query },
+        }),
+      )
+    },
+    async replyReview(reviewNo: string, reply: string): Promise<ProductReviewView> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/admin/reviews/{reviewNo}/reply', {
+          params: { path: { reviewNo } },
+          body: { reply },
+        }),
+      )
+    },
+    async updateReviewStatus(reviewNo: string, status: ReviewStatus): Promise<ProductReviewView> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/admin/reviews/{reviewNo}/status', {
+          params: { path: { reviewNo } },
+          body: { status },
+        }),
+      )
+    },
+
+    // Financial Overview & Streaming CSV Exports
+    async getFinancialOverview(query?: {
+      from?: string
+      to?: string
+      merchantId?: string
+    }): Promise<FinancialOverviewView> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/admin/analytics/overview', {
+          params: { query },
+        }),
+      )
+    },
+    async listProductSales(query?: {
+      from?: string
+      to?: string
+      merchantId?: string
+      limit?: number
+    }): Promise<ProductSalesRankResponse> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/admin/analytics/product-sales', {
+          params: { query },
+        }),
+      )
+    },
+    async exportOrdersCsv(query?: {
+      status?: OrderStatus
+      merchantId?: string
+      from?: string
+      to?: string
+      bom?: boolean
+    }) {
+      const qs = new URLSearchParams()
+      if (query?.status) qs.set('status', query.status)
+      if (query?.merchantId) qs.set('merchantId', query.merchantId)
+      if (query?.from) qs.set('from', query.from)
+      if (query?.to) qs.set('to', query.to)
+      if (query?.bom !== undefined) qs.set('bom', String(query.bom))
+      const suffix = qs.toString()
+      const url = buildUrl(`/api/v1/mall/admin/orders/export.csv${suffix ? `?${suffix}` : ''}`)
+      return downloadCsvWithAuth({
+        url,
+        tokenStore,
+        fetch: fetchImpl,
+        defaultFilename: 'mall-orders.csv',
+      })
     },
   }
 }

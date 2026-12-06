@@ -1,6 +1,7 @@
 import {
   createRealmClient,
   createRealmTokenStore,
+  downloadCsvWithAuth,
   hasModule,
   parseApiError,
   unwrapData,
@@ -109,6 +110,18 @@ export type RemarkRequest = MerchantSchemas['MallB2b2cRemarkRequest']
 export type DebtChangeType = MerchantSchemas['MallB2b2cDebtChangeType']
 export type MerchantDebtLogView = MerchantSchemas['MallB2b2cMerchantDebtLogView']
 export type MerchantDebtSummaryView = MerchantSchemas['MallB2b2cMerchantDebtSummaryView']
+export type MerchantDepositSummaryView = MerchantSchemas['MallB2b2cMerchantDepositSummaryView']
+export type ShopCategoryView = MerchantSchemas['MallB2b2cShopCategoryView']
+export type ShopCategoryTreeNode = MerchantSchemas['MallB2b2cShopCategoryTreeNode']
+export type ShopCategoryCreateRequest = MerchantSchemas['MallB2b2cShopCategoryCreateRequest']
+export type ShopCategoryUpdateRequest = MerchantSchemas['MallB2b2cShopCategoryUpdateRequest']
+export type GuaranteeServiceView = MerchantSchemas['MallGuaranteeServiceView']
+export type ReviewStatus = MerchantSchemas['MallReviewStatus']
+export type ProductReviewView = MerchantSchemas['MallProductReviewView']
+export type ProductReviewPage = MerchantSchemas['MallProductReviewPage']
+export type FinancialOverviewView = MerchantSchemas['MallFinancialOverviewView']
+export type ProductSalesRankItem = MerchantSchemas['MallProductSalesRankItem']
+export type ProductSalesRankResponse = MerchantSchemas['MallProductSalesRankResponse']
 
 export interface ModuleProbeResult {
   b2b2cEnabled: boolean
@@ -630,6 +643,128 @@ export function createMerchantApi(options: CreateMerchantApiOptions = {}) {
           params: { query },
         }),
       )
+    },
+    async getDeposit(query?: { page?: number; pageSize?: number }): Promise<MerchantDepositSummaryView> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/merchant/deposit', {
+          params: { query },
+        }),
+      )
+    },
+    async listStoreGuarantees(): Promise<GuaranteeServiceView[]> {
+      const res = unwrapData(await client.GET('/api/v1/mall/guarantees'))
+      return res.items
+    },
+    async bindSpuGuarantees(spuId: string, guaranteeIds: string[]): Promise<SpuDetailView> {
+      return unwrapData(
+        await client.PUT('/api/v1/mall/merchant/spus/{id}/guarantees', {
+          params: { path: { id: spuId } },
+          body: { guaranteeIds },
+        }),
+      )
+    },
+    async listShopCategories(): Promise<ShopCategoryTreeNode[]> {
+      const res = unwrapData(await client.GET('/api/v1/mall/merchant/shop-categories'))
+      return res.items
+    },
+    async createShopCategory(body: ShopCategoryCreateRequest): Promise<ShopCategoryView> {
+      return unwrapData(await client.POST('/api/v1/mall/merchant/shop-categories', { body }))
+    },
+    async updateShopCategory(id: string, body: ShopCategoryUpdateRequest): Promise<ShopCategoryView> {
+      return unwrapData(
+        await client.PUT('/api/v1/mall/merchant/shop-categories/{id}', {
+          params: { path: { id } },
+          body,
+        }),
+      )
+    },
+    async bindSpuShopCategories(spuId: string, merchantCategoryIds: string[]): Promise<ShopCategoryTreeNode[]> {
+      const res = unwrapData(
+        await client.PUT('/api/v1/mall/merchant/spus/{id}/shop-categories', {
+          params: { path: { id: spuId } },
+          body: { merchantCategoryIds },
+        }),
+      )
+      return res.items
+    },
+    async listReviews(query?: {
+      page?: number
+      pageSize?: number
+      spuId?: string
+      status?: ReviewStatus
+    }): Promise<ProductReviewPage> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/merchant/reviews', {
+          params: { query },
+        }),
+      )
+    },
+    async replyReview(reviewNo: string, reply: string): Promise<ProductReviewView> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/merchant/reviews/{reviewNo}/reply', {
+          params: { path: { reviewNo } },
+          body: { reply },
+        }),
+      )
+    },
+    async getFinancialOverview(query?: {
+      from?: string
+      to?: string
+    }): Promise<FinancialOverviewView> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/merchant/analytics/overview', {
+          params: { query },
+        }),
+      )
+    },
+    async listProductSales(query?: {
+      from?: string
+      to?: string
+      limit?: number
+    }): Promise<ProductSalesRankResponse> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/merchant/analytics/product-sales', {
+          params: { query },
+        }),
+      )
+    },
+    async exportOrdersCsv(query?: {
+      status?: OrderStatus
+      from?: string
+      to?: string
+      bom?: boolean
+    }) {
+      const qs = new URLSearchParams()
+      if (query?.status) qs.set('status', query.status)
+      if (query?.from) qs.set('from', query.from)
+      if (query?.to) qs.set('to', query.to)
+      if (query?.bom !== undefined) qs.set('bom', String(query.bom))
+      const suffix = qs.toString()
+      return downloadCsvWithAuth({
+        url: buildUrl(`/api/v1/mall/merchant/orders/export.csv${suffix ? `?${suffix}` : ''}`),
+        tokenStore,
+        fetch: fetchImpl,
+        defaultFilename: 'merchant-orders.csv',
+      })
+    },
+    async exportSettlementsCsv(query?: {
+      status?: SettlementStatus
+      from?: string
+      to?: string
+      bom?: boolean
+    }) {
+      const qs = new URLSearchParams()
+      if (query?.status) qs.set('status', query.status)
+      if (query?.from) qs.set('from', query.from)
+      if (query?.to) qs.set('to', query.to)
+      if (query?.bom !== undefined) qs.set('bom', String(query.bom))
+      const suffix = qs.toString()
+      return downloadCsvWithAuth({
+        url: buildUrl(`/api/v1/mall/merchant/settlements/export.csv${suffix ? `?${suffix}` : ''}`),
+        tokenStore,
+        fetch: fetchImpl,
+        defaultFilename: 'merchant-settlements.csv',
+      })
     },
   }
 }

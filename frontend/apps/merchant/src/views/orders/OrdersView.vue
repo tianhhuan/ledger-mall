@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref, shallowRef } from 'vue'
-import { Eye, PackageCheck, RefreshCw, ShoppingBag, Truck } from '@lucide/vue'
+import { Download, Eye, PackageCheck, RefreshCw, ShoppingBag, Truck } from '@lucide/vue'
 import { ApiError } from '@ledgermall/api'
 import {
   Badge,
@@ -283,6 +283,23 @@ async function handleCreateShipment() {
   }
 }
 
+const exportingCsv = ref(false)
+
+async function handleExportOrdersCsv() {
+  if (exportingCsv.value) return
+  exportingCsv.value = true
+  try {
+    const res = await api.exportOrdersCsv({
+      status: filters.status || undefined,
+    })
+    toast.success(`已导出 ${res.filename}`)
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : '导出订单明细 CSV 失败')
+  } finally {
+    exportingCsv.value = false
+  }
+}
+
 onMounted(() => {
   void fetchOrders()
 })
@@ -297,10 +314,23 @@ onMounted(() => {
           仅展示归属当前商户的子订单，支持查看订单明细、真实包裹追踪及勾选订单项进行拆单发货。
         </p>
       </div>
-      <Button type="button" variant="outline" size="sm" :disabled="loading" @click="fetchOrders">
-        <RefreshCw :class="{ 'animate-spin': loading }" />
-        刷新
-      </Button>
+      <div class="flex items-center gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          :disabled="exportingCsv"
+          data-testid="merchant-export-orders-csv-btn"
+          @click="handleExportOrdersCsv"
+        >
+          <Download class="size-4" />
+          {{ exportingCsv ? '导出中...' : '导出订单明细 CSV' }}
+        </Button>
+        <Button type="button" variant="outline" size="sm" :disabled="loading" @click="fetchOrders">
+          <RefreshCw :class="{ 'animate-spin': loading }" />
+          刷新
+        </Button>
+      </div>
     </div>
 
     <!-- Filters -->
@@ -526,7 +556,7 @@ onMounted(() => {
                     :key="idx"
                     class="text-[11px] text-foreground"
                   >
-                    {{ node.ftime }} · {{ node.context }}
+                    {{ node.occurredAt }} · {{ node.context }}
                   </p>
                 </div>
               </div>

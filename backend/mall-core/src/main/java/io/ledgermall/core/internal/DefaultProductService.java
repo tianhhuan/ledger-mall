@@ -49,6 +49,7 @@ public final class DefaultProductService implements ProductService {
     private final SqlMerchantGuard merchantGuard;
     private final ProductRepository repository = new ProductRepository();
     private final ShippingTemplateRepository shippingTemplateRepository = new ShippingTemplateRepository();
+    private final GuaranteeRepository guaranteeRepository = new GuaranteeRepository();
 
     public DefaultProductService(Pool pool, MerchantScopePolicy scopePolicy, GovernancePolicy governancePolicy) {
         this.pool = Objects.requireNonNull(pool, "pool");
@@ -108,7 +109,17 @@ public final class DefaultProductService implements ProductService {
                                         minPriceFinal, maxPriceFinal, command.shippingTemplateId(),
                                         command.attributes())
                                         .compose(spu -> insertBatchSkus(conn, scope, spu, preparedSkus)
-                                                .map(skus -> new SpuDetail(spu, skus))))
+                                                .compose(skus -> {
+                                                    if (command.guaranteeIds() == null) {
+                                                        return Future.succeededFuture(new SpuDetail(spu, skus));
+                                                    }
+                                                    return guaranteeRepository.replaceSpuGuarantees(
+                                                                    conn, scope.tenantId(), spu.id(),
+                                                                    command.guaranteeIds())
+                                                            .compose(v -> guaranteeRepository.attachGuarantees(
+                                                                    conn, scope.tenantId(), spu))
+                                                            .map(enriched -> new SpuDetail(enriched, skus));
+                                                })))
                                         .recover(DefaultProductService::mapSpuSkuDuplicate);
                             }));
         });
@@ -176,7 +187,13 @@ public final class DefaultProductService implements ProductService {
                                                         MallErrorCode.OPTIMISTIC_LOCK_CONFLICT, "version",
                                                         "SPU was concurrently modified"));
                                             }
-                                            return loadSpuDetail(conn, scope.tenantId(), current.id(), false);
+                                            Future<Void> guaranteesUpdate = command.guaranteeIds() == null
+                                                    ? Future.succeededFuture()
+                                                    : guaranteeRepository.replaceSpuGuarantees(
+                                                            conn, scope.tenantId(), current.id(),
+                                                            command.guaranteeIds());
+                                            return guaranteesUpdate.compose(ignored2 -> loadSpuDetail(
+                                                    conn, scope.tenantId(), current.id(), false));
                                         });
                             });
                         });
@@ -392,7 +409,8 @@ public final class DefaultProductService implements ProductService {
                                     "Access denied for merchant " + spu.merchantId() + " SPU " + spuId));
                         }
                         return repository.listSkusWithStock(pool, scope.tenantId(), spu.id(), false)
-                                .map(skus -> new SpuDetail(spu, skus));
+                                .compose(skus -> guaranteeRepository.attachGuarantees(pool, scope.tenantId(), spu)
+                                        .map(enriched -> new SpuDetail(enriched, skus)));
                     }));
         });
     }
@@ -411,7 +429,8 @@ public final class DefaultProductService implements ProductService {
                                 "Cannot query SPUs for another merchant: " + query.merchantId()));
                     }
                 }
-                return repository.listAdmin(pool, scope.tenantId(), filter, query);
+                return repository.listAdmin(pool, scope.tenantId(), filter, query)
+                        .compose(page -> guaranteeRepository.attachGuarantees(pool, scope.tenantId(), page));
             });
         });
     }
@@ -421,7 +440,8 @@ public final class DefaultProductService implements ProductService {
         return checked(() -> {
             require(scope != null, "scope", "scope is required");
             require(query != null, "query", "query is required");
-            return repository.listStorefront(pool, scope.tenantId(), query);
+            return repository.listStorefront(pool, scope.tenantId(), query)
+                    .compose(page -> guaranteeRepository.attachGuarantees(pool, scope.tenantId(), page));
         });
     }
 
@@ -436,9 +456,10 @@ public final class DefaultProductService implements ProductService {
                             MallErrorCode.SPU_NOT_FOUND, "Storefront SPU not found: " + spuId));
                 }
                 return repository.listSkusWithStock(pool, scope.tenantId(), spu.id(), true)
-                        .map(skus -> new SpuDetail(spu, skus.stream()
-                                .map(s -> new SkuWithStock(s.sku(), s.availableQty(), 0L, 0L))
-                                .toList()));
+                        .compose(skus -> guaranteeRepository.attachGuarantees(pool, scope.tenantId(), spu)
+                                .map(enriched -> new SpuDetail(enriched, skus.stream()
+                                        .map(s -> new SkuWithStock(s.sku(), s.availableQty(), 0L, 0L))
+                                        .toList())));
             });
         });
     }
@@ -477,7 +498,8 @@ public final class DefaultProductService implements ProductService {
     private Future<SpuDetail> loadSpuDetail(SqlConnection conn, String tenantId, long spuId, boolean activeOnly) {
         return repository.findSpuById(conn, tenantId, spuId).compose(spu ->
                 repository.listSkusWithStock(conn, tenantId, spuId, activeOnly)
-                        .map(skus -> new SpuDetail(spu, skus)));
+                        .compose(skus -> guaranteeRepository.attachGuarantees(conn, tenantId, spu)
+                                .map(enriched -> new SpuDetail(enriched, skus))));
     }
 
     private Future<Void> verifyMerchantActive(String tenantId, long merchantId) {

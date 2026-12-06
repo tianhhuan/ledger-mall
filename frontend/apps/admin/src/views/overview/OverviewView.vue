@@ -1,7 +1,18 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, shallowRef } from 'vue'
 import { useRouter } from 'vue-router'
-import { ArrowRight, Boxes, FolderTree, RefreshCw, Scale, ShieldCheck } from '@lucide/vue'
+import {
+  ArrowRight,
+  Boxes,
+  FolderTree,
+  RefreshCw,
+  RotateCcw,
+  Scale,
+  ShieldCheck,
+  ShoppingBag,
+  TrendingUp,
+  Wallet,
+} from '@lucide/vue'
 import {
   Badge,
   Button,
@@ -10,12 +21,26 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
+  EmptyState,
   ErrorState,
+  MoneyText,
+  Select,
   Skeleton,
   StatusBadge,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
   UtcDateTime,
 } from '@ledgermall/ui'
-import type { ReconcileLogView, SystemModule } from '@/api/adminClient'
+import type {
+  FinancialOverviewView,
+  ProductSalesRankItem,
+  ReconcileLogView,
+  SystemModule,
+} from '@/api/adminClient'
 import { getAdminApi, useAuthStore } from '@/stores/auth'
 
 const router = useRouter()
@@ -27,6 +52,18 @@ const errorMessage = ref('')
 const liveModules = shallowRef<SystemModule[]>([])
 const latestReconcile = shallowRef<ReconcileLogView | null>(null)
 const totalReconcileRuns = ref<number | null>(null)
+
+const rangeDays = ref<'7' | '30' | '90'>('30')
+const analyticsLoading = ref(false)
+const analyticsError = ref('')
+const overview = shallowRef<FinancialOverviewView | null>(null)
+const productSales = shallowRef<ProductSalesRankItem[]>([])
+
+const rangeOptions = [
+  { label: '近 7 天', value: '7' },
+  { label: '近 30 天', value: '30' },
+  { label: '近 90 天', value: '90' },
+]
 
 const pathBadge = computed(() => {
   if (auth.deploymentPath === 'b2c') {
@@ -53,6 +90,36 @@ const pathBadge = computed(() => {
 const enabledCount = computed(() => liveModules.value.filter((m) => m.enabled).length)
 const canReadOps = computed(() => auth.hasPermission('mall:ops:read'))
 const canReadCategories = computed(() => auth.hasPermission('mall:category:read'))
+const canReadAnalytics = computed(() => auth.hasPermission('mall:analytics:read'))
+
+function resolveWindow(days: number): { from: string; to: string } {
+  const to = new Date()
+  const from = new Date(to.getTime() - days * 24 * 60 * 60 * 1000)
+  return { from: from.toISOString(), to: to.toISOString() }
+}
+
+async function loadAnalytics() {
+  if (!canReadAnalytics.value) {
+    overview.value = null
+    productSales.value = []
+    return
+  }
+  analyticsLoading.value = true
+  analyticsError.value = ''
+  try {
+    const window = resolveWindow(Number(rangeDays.value))
+    const [ov, sales] = await Promise.all([
+      api.getFinancialOverview(window),
+      api.listProductSales({ ...window, limit: 10 }),
+    ])
+    overview.value = ov
+    productSales.value = sales.items
+  } catch (error) {
+    analyticsError.value = error instanceof Error ? error.message : '加载财务经营看板失败'
+  } finally {
+    analyticsLoading.value = false
+  }
+}
 
 async function loadOverview() {
   loading.value = true
@@ -72,6 +139,12 @@ async function loadOverview() {
   } finally {
     loading.value = false
   }
+  await loadAnalytics()
+}
+
+function handleRangeChange(val: string | number) {
+  rangeDays.value = String(val) as '7' | '30' | '90'
+  void loadAnalytics()
 }
 
 onMounted(() => {
@@ -84,7 +157,7 @@ onMounted(() => {
     <div class="flex flex-wrap items-start justify-between gap-4">
       <div>
         <div class="flex flex-wrap items-center gap-2.5">
-          <h1 class="text-2xl font-semibold tracking-tight text-foreground">系统装配总览</h1>
+          <h1 class="text-2xl font-semibold tracking-tight text-foreground">系统装配与财务经营总览</h1>
           <Badge :variant="pathBadge.variant" data-testid="overview-mode-badge">
             {{ pathBadge.title }}
           </Badge>
@@ -92,15 +165,163 @@ onMounted(() => {
         <p class="mt-1 text-sm text-muted-foreground">{{ pathBadge.subtitle }}</p>
       </div>
 
-      <Button type="button" variant="outline" size="sm" :disabled="loading" @click="loadOverview">
-        <RefreshCw :class="{ 'animate-spin': loading }" />
-        刷新状态
-      </Button>
+      <div class="flex items-center gap-2">
+        <div v-if="canReadAnalytics" class="w-32">
+          <Select
+            :model-value="rangeDays"
+            :options="rangeOptions"
+            data-testid="overview-range-select"
+            @update:model-value="handleRangeChange"
+          />
+        </div>
+        <Button type="button" variant="outline" size="sm" :disabled="loading || analyticsLoading" @click="loadOverview">
+          <RefreshCw :class="{ 'animate-spin': loading || analyticsLoading }" />
+          刷新状态
+        </Button>
+      </div>
     </div>
 
     <ErrorState v-if="errorMessage && !loading" :message="errorMessage" @retry="loadOverview" />
 
     <template v-else>
+      <!-- Financial-Grade KPI Strip -->
+      <Card v-if="canReadAnalytics" data-testid="admin-financial-overview-card">
+        <CardHeader class="pb-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <CardTitle class="text-base">财务级经营大盘（近 {{ rangeDays }} 天 · UTC 口径）</CardTitle>
+              <CardDescription>
+                支付 GMV 按 mall_pay_order.paid_at 聚合；退款总额按 mall_after_sale.refunded_at 聚合；订单趋势剔除 PENDING_PAYMENT 与 CLOSED。
+              </CardDescription>
+            </div>
+            <Badge variant="neutral">整数分精确聚合</Badge>
+          </div>
+        </CardHeader>
+        <CardContent class="space-y-5">
+          <ErrorState v-if="analyticsError && !analyticsLoading" :message="analyticsError" @retry="loadAnalytics" />
+
+          <div v-else-if="analyticsLoading && !overview" class="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+            <Skeleton v-for="i in 5" :key="i" class="h-24 rounded-xl" />
+          </div>
+
+          <template v-else-if="overview">
+            <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+              <div class="rounded-xl border border-border bg-muted/30 p-4">
+                <div class="flex items-center justify-between text-xs text-muted-foreground">
+                  <span>支付 GMV（paid_at）</span>
+                  <TrendingUp class="size-4 text-primary" />
+                </div>
+                <p class="mt-2 text-2xl font-semibold text-foreground" data-testid="admin-overview-paid-gmv">
+                  <MoneyText :cents="overview.paidGmvCents" />
+                </p>
+              </div>
+
+              <div class="rounded-xl border border-border bg-muted/30 p-4">
+                <div class="flex items-center justify-between text-xs text-muted-foreground">
+                  <span>退款总额（refunded_at）</span>
+                  <RotateCcw class="size-4 text-warning" />
+                </div>
+                <p class="mt-2 text-2xl font-semibold text-foreground" data-testid="admin-overview-refund-total">
+                  <MoneyText :cents="overview.refundTotalCents" tone="negative" />
+                </p>
+              </div>
+
+              <div class="rounded-xl border border-border bg-muted/30 p-4">
+                <div class="flex items-center justify-between text-xs text-muted-foreground">
+                  <span>净成交额（GMV - 退款）</span>
+                  <Wallet class="size-4 text-success" />
+                </div>
+                <p class="mt-2 text-2xl font-semibold text-foreground" data-testid="admin-overview-net-turnover">
+                  <MoneyText :cents="overview.netTurnoverCents" tone="positive" />
+                </p>
+              </div>
+
+              <div class="rounded-xl border border-border bg-muted/30 p-4">
+                <div class="flex items-center justify-between text-xs text-muted-foreground">
+                  <span>有效付费订单数</span>
+                  <ShoppingBag class="size-4 text-info" />
+                </div>
+                <p class="mt-2 text-2xl font-semibold tabular-nums text-foreground" data-testid="admin-overview-order-count">
+                  {{ overview.paidOrderCount }}
+                </p>
+                <p class="mt-1 text-[11px] text-muted-foreground">剔除未支付与已关闭订单</p>
+              </div>
+
+              <div class="rounded-xl border border-border bg-muted/30 p-4">
+                <div class="flex items-center justify-between text-xs text-muted-foreground">
+                  <span>商品实付分摊总额</span>
+                  <Boxes class="size-4 text-primary" />
+                </div>
+                <p class="mt-2 text-2xl font-semibold text-foreground" data-testid="admin-overview-item-payable">
+                  <MoneyText :cents="overview.itemPayableAmountCents" />
+                </p>
+                <p class="mt-1 text-[11px] text-muted-foreground">汇总 mall_order_item 实付分摊</p>
+              </div>
+            </div>
+
+            <div class="grid gap-4 lg:grid-cols-2">
+              <div class="rounded-xl border border-border p-4">
+                <h3 class="text-sm font-semibold text-foreground">按日财务与有效订单趋势</h3>
+                <EmptyState
+                  v-if="overview.trend.length === 0"
+                  title="选定周期暂无已支付或退款流水"
+                  description="订单完成支付或退款后将按 UTC 日期自动聚合。"
+                />
+                <Table v-else class="mt-3">
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>日期 (UTC)</TableHead>
+                      <TableHead class="text-right">有效订单</TableHead>
+                      <TableHead class="text-right">支付 GMV</TableHead>
+                      <TableHead class="text-right">退款</TableHead>
+                      <TableHead class="text-right">净成交额</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    <TableRow v-for="pt in overview.trend" :key="pt.date">
+                      <TableCell class="font-mono text-xs">{{ pt.date }}</TableCell>
+                      <TableCell class="text-right tabular-nums">{{ pt.orderCount }}</TableCell>
+                      <TableCell class="text-right"><MoneyText :cents="pt.paidGmvCents" /></TableCell>
+                      <TableCell class="text-right"><MoneyText :cents="pt.refundTotalCents" tone="negative" /></TableCell>
+                      <TableCell class="text-right"><MoneyText :cents="pt.netTurnoverCents" tone="positive" /></TableCell>
+                    </TableRow>
+                  </TableBody>
+                </Table>
+              </div>
+
+              <div class="rounded-xl border border-border p-4">
+                <h3 class="text-sm font-semibold text-foreground">商品销售额排行（mall_order_item 实付分摊）</h3>
+                <EmptyState
+                  v-if="productSales.length === 0"
+                  title="暂无商品销售记录"
+                  description="剔除未支付与已关闭订单后暂无有效商品实付分摊记录。"
+                />
+                <Table v-else class="mt-3">
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>SPU</TableHead>
+                      <TableHead class="text-right">销量 / 退</TableHead>
+                      <TableHead class="text-right">实付分摊额</TableHead>
+                      <TableHead class="text-right">净销售额</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    <TableRow v-for="row in productSales" :key="row.spuId">
+                      <TableCell class="max-w-44 truncate text-xs font-medium">{{ row.spuTitle }}</TableCell>
+                      <TableCell class="text-right text-xs tabular-nums">
+                        {{ row.soldQty }} / {{ row.refundedQty }}
+                      </TableCell>
+                      <TableCell class="text-right"><MoneyText :cents="row.payableAmountCents" /></TableCell>
+                      <TableCell class="text-right"><MoneyText :cents="row.netSalesCents" tone="positive" /></TableCell>
+                    </TableRow>
+                  </TableBody>
+                </Table>
+              </div>
+            </div>
+          </template>
+        </CardContent>
+      </Card>
+
       <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Card>
           <CardContent class="p-5">

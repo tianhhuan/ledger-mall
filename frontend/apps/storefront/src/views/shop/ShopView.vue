@@ -14,13 +14,20 @@ import {
   Pagination,
   Select,
   Skeleton,
+  cn,
 } from '@ledgermall/ui'
-import type { SpuSortOrder, SpuView, StoreShopView } from '@/api/storefrontClient'
-import { getStorefrontApi } from '@/stores/auth'
+import type {
+  B2b2cShopCategoryTreeNode,
+  SpuSortOrder,
+  SpuView,
+  StoreShopView,
+} from '@/api/storefrontClient'
+import { getStorefrontApi, useMemberAuthStore } from '@/stores/auth'
 
 const route = useRoute()
 const router = useRouter()
 const api = getStorefrontApi()
+const auth = useMemberAuthStore()
 
 const merchantId = computed(() => String(route.params.merchantId ?? ''))
 
@@ -37,6 +44,15 @@ const pageSize = 12
 const keywordInput = ref('')
 const activeKeyword = ref('')
 const sortOrder = ref<SpuSortOrder>('NEWEST')
+
+const shopCategories = shallowRef<B2b2cShopCategoryTreeNode[]>([])
+const selectedShopCatL1Id = ref('')
+const selectedShopCatL2Id = ref('')
+const activeShopCategoryId = computed(() => selectedShopCatL2Id.value || selectedShopCatL1Id.value)
+const shopCatL2Options = computed(() => {
+  if (!selectedShopCatL1Id.value) return []
+  return shopCategories.value.find((c) => c.id === selectedShopCatL1Id.value)?.children ?? []
+})
 
 const sortOptions = [
   { label: '最新发布', value: 'NEWEST' },
@@ -58,17 +74,39 @@ async function loadShop() {
   }
 }
 
+async function loadShopCategories() {
+  if (!merchantId.value || auth.deploymentPath !== 'b2b2c') {
+    shopCategories.value = []
+    return
+  }
+  try {
+    const res = await api.listB2b2cShopCategories(merchantId.value)
+    shopCategories.value = res.items
+  } catch {
+    shopCategories.value = []
+  }
+}
+
 async function loadSpus() {
   if (!merchantId.value) return
   spusLoading.value = true
   spusError.value = ''
   try {
-    const res = await api.listShopSpus(merchantId.value, {
-      page: page.value,
-      pageSize,
-      keyword: activeKeyword.value || undefined,
-      sort: sortOrder.value,
-    })
+    const res =
+      auth.deploymentPath === 'b2b2c'
+        ? await api.listB2b2cShopSpus(merchantId.value, {
+            merchantCategoryId: activeShopCategoryId.value || undefined,
+            page: page.value,
+            pageSize,
+            keyword: activeKeyword.value || undefined,
+            sort: sortOrder.value,
+          })
+        : await api.listShopSpus(merchantId.value, {
+            page: page.value,
+            pageSize,
+            keyword: activeKeyword.value || undefined,
+            sort: sortOrder.value,
+          })
     spus.value = res.items
     total.value = res.total
   } catch (error) {
@@ -76,6 +114,19 @@ async function loadSpus() {
   } finally {
     spusLoading.value = false
   }
+}
+
+function selectShopCatL1(id: string) {
+  selectedShopCatL1Id.value = id
+  selectedShopCatL2Id.value = ''
+  page.value = 1
+  void loadSpus()
+}
+
+function selectShopCatL2(id: string) {
+  selectedShopCatL2Id.value = id
+  page.value = 1
+  void loadSpus()
 }
 
 function applySearch() {
@@ -87,6 +138,8 @@ function applySearch() {
 function resetSearch() {
   keywordInput.value = ''
   activeKeyword.value = ''
+  selectedShopCatL1Id.value = ''
+  selectedShopCatL2Id.value = ''
   sortOrder.value = 'NEWEST'
   page.value = 1
   void loadSpus()
@@ -94,7 +147,10 @@ function resetSearch() {
 
 watch(merchantId, () => {
   page.value = 1
+  selectedShopCatL1Id.value = ''
+  selectedShopCatL2Id.value = ''
   void loadShop()
+  void loadShopCategories()
   void loadSpus()
 })
 
@@ -104,6 +160,7 @@ watch([page, sortOrder], () => {
 
 onMounted(() => {
   void loadShop()
+  void loadShopCategories()
   void loadSpus()
 })
 </script>
@@ -173,6 +230,74 @@ onMounted(() => {
       </div>
     </section>
 
+    <!-- Shop 2-Level Custom Category Bar (B2B2C exclusive) -->
+    <div
+      v-if="auth.deploymentPath === 'b2b2c' && shopCategories.length > 0"
+      data-testid="shop-category-filter"
+      class="space-y-2 rounded-2xl border border-border bg-card p-4"
+    >
+      <div class="flex flex-wrap items-center gap-1.5">
+        <span class="mr-1 text-xs font-medium text-muted-foreground">店铺分类</span>
+        <button
+          type="button"
+          :class="cn(
+            'rounded-full px-3 py-1 text-xs font-medium transition-colors',
+            !selectedShopCatL1Id
+              ? 'bg-primary text-primary-foreground'
+              : 'bg-muted text-muted-foreground hover:text-foreground',
+          )"
+          @click="selectShopCatL1('')"
+        >
+          全部商品
+        </button>
+        <button
+          v-for="cat in shopCategories"
+          :key="cat.id"
+          type="button"
+          :data-testid="`shop-cat-l1-${cat.id}`"
+          :class="cn(
+            'rounded-full px-3 py-1 text-xs font-medium transition-colors',
+            selectedShopCatL1Id === cat.id
+              ? 'bg-primary text-primary-foreground'
+              : 'bg-muted text-muted-foreground hover:text-foreground',
+          )"
+          @click="selectShopCatL1(cat.id)"
+        >
+          {{ cat.name }}
+        </button>
+      </div>
+      <div v-if="shopCatL2Options.length > 0" class="flex flex-wrap items-center gap-1.5">
+        <span class="mr-1 text-xs font-medium text-muted-foreground">二级分类</span>
+        <button
+          type="button"
+          :class="cn(
+            'rounded-full px-2.5 py-0.5 text-xs transition-colors',
+            !selectedShopCatL2Id
+              ? 'bg-accent font-medium text-accent-foreground'
+              : 'bg-secondary/70 text-muted-foreground hover:text-foreground',
+          )"
+          @click="selectShopCatL2('')"
+        >
+          全部
+        </button>
+        <button
+          v-for="sub in shopCatL2Options"
+          :key="sub.id"
+          type="button"
+          :data-testid="`shop-cat-l2-${sub.id}`"
+          :class="cn(
+            'rounded-full px-2.5 py-0.5 text-xs transition-colors',
+            selectedShopCatL2Id === sub.id
+              ? 'bg-accent font-medium text-accent-foreground'
+              : 'bg-secondary/70 text-muted-foreground hover:text-foreground',
+          )"
+          @click="selectShopCatL2(sub.id)"
+        >
+          {{ sub.name }}
+        </button>
+      </div>
+    </div>
+
     <!-- Search & Sort Bar -->
     <div class="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4 sm:flex-row sm:items-center sm:justify-between">
       <form class="flex w-full max-w-md items-center gap-2" @submit.prevent="applySearch">
@@ -188,7 +313,7 @@ onMounted(() => {
         </div>
         <Button type="submit" data-testid="shop-search-btn">搜索</Button>
         <Button
-          v-if="activeKeyword || sortOrder !== 'NEWEST'"
+          v-if="activeKeyword || activeShopCategoryId || sortOrder !== 'NEWEST'"
           type="button"
           variant="ghost"
           size="icon"
@@ -268,6 +393,16 @@ onMounted(() => {
               <p v-if="spu.subtitle" class="line-clamp-1 text-xs text-muted-foreground">
                 {{ spu.subtitle }}
               </p>
+              <div v-if="(spu.guarantees ?? []).length > 0" class="flex flex-wrap gap-1">
+                <Badge
+                  v-for="g in (spu.guarantees ?? []).slice(0, 3)"
+                  :key="g.id"
+                  variant="info"
+                  class="px-1.5 py-0 text-[10px]"
+                >
+                  {{ g.name }}
+                </Badge>
+              </div>
               <div class="mt-auto flex items-baseline justify-between pt-2">
                 <MoneyText :cents="spu.minPriceCents" class="text-base font-semibold text-foreground" />
                 <Badge variant="outline" class="text-[10px]">

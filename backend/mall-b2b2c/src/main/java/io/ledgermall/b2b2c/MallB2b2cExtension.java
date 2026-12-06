@@ -17,13 +17,16 @@ import io.ledgermall.core.model.MallScope;
 import io.ledgermall.core.model.MediaOwnerType;
 import io.ledgermall.core.service.AfterSaleService;
 import io.ledgermall.core.service.CouponService;
+import io.ledgermall.core.service.GuaranteeCatalogService;
 import io.ledgermall.core.service.InventoryService;
 import io.ledgermall.core.service.LogisticsService;
+import io.ledgermall.core.service.MallAnalyticsService;
 import io.ledgermall.core.service.MallCoreJson;
 import io.ledgermall.core.service.MediaMagicValidator;
 import io.ledgermall.core.service.MediaService;
 import io.ledgermall.core.service.MediaStreamReader;
 import io.ledgermall.core.service.OrderService;
+import io.ledgermall.core.service.ProductReviewService;
 import io.ledgermall.core.service.ProductService;
 import io.ledgermall.core.service.ShipmentService;
 import io.ledgermall.core.service.ShippingTemplateService;
@@ -72,6 +75,8 @@ public final class MallB2b2cExtension implements AdminExtension {
             "APP_MODULE_MALL_B2B2C_AUTO_SETTLE_INTERVAL_SECONDS";
     private static final String AUTO_SETTLE_WINDOW_HOURS_KEY =
             "APP_MODULE_MALL_B2B2C_AUTO_SETTLE_WINDOW_HOURS";
+    private static final String SETTLEMENT_DELAY_DAYS_KEY =
+            "APP_MODULE_MALL_B2B2C_SETTLEMENT_DELAY_DAYS";
 
     private B2b2cHttpHandlers httpHandlers;
     private B2b2cSettlementBatchService settlementBatchService;
@@ -140,6 +145,9 @@ public final class MallB2b2cExtension implements AdminExtension {
         AfterSaleService afterSaleService = context.requireService(AfterSaleService.class);
         LogisticsService logisticsService = context.requireService(LogisticsService.class);
         MediaService mediaService = context.requireService(MediaService.class);
+        GuaranteeCatalogService guaranteeCatalogService = context.requireService(GuaranteeCatalogService.class);
+        ProductReviewService productReviewService = context.requireService(ProductReviewService.class);
+        MallAnalyticsService analyticsService = context.requireService(MallAnalyticsService.class);
         mediaServiceRef.set(mediaService);
 
         String merchantJwtSecret = resolveSetting(context, MERCHANT_JWT_SECRET_KEY);
@@ -195,8 +203,18 @@ public final class MallB2b2cExtension implements AdminExtension {
                 pool, passwordHasher, authenticator, ledgerPort, idGenerator);
         context.registerService(MerchantPortalAuthService.class, portalAuthService);
 
-        var settlementService = new MerchantSettlementService(pool, ledgerPort, idGenerator);
+        int defaultSettlementDelayDays = context.setting(SETTLEMENT_DELAY_DAYS_KEY)
+                .map(Integer::parseInt)
+                .orElse(0);
+        var settlementService = new MerchantSettlementService(
+                pool, ledgerPort, idGenerator, defaultSettlementDelayDays);
         context.registerService(MerchantSettlementService.class, settlementService);
+
+        var depositService = new MerchantDepositService(pool, ledgerPort, idGenerator);
+        context.registerService(MerchantDepositService.class, depositService);
+
+        var shopCategoryService = new MerchantShopCategoryService(pool, guaranteeCatalogService);
+        context.registerService(MerchantShopCategoryService.class, shopCategoryService);
 
         var withdrawalService = new MerchantWithdrawalService(
                 pool, governancePolicy, ledgerPort, outboxPort, bankAccountCipher,
@@ -227,9 +245,10 @@ public final class MallB2b2cExtension implements AdminExtension {
         this.httpHandlers = new B2b2cHttpHandlers(
                 onboardingService, portalAuthService, settlementService, withdrawalService,
                 payoutAccountService, categoryCommissionService, settlementBatchService, debtService,
+                depositService, shopCategoryService,
                 governancePolicy, productService, inventoryService, shippingTemplateService,
                 couponService, orderService, shipmentService, afterSaleService,
-                logisticsService, mediaService);
+                logisticsService, mediaService, guaranteeCatalogService, productReviewService, analyticsService);
         LOG.info("MallB2b2cExtension initialized with {} contract handlers", httpHandlers.handlers().size());
     }
 

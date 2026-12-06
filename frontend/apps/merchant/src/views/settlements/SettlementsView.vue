@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref, shallowRef } from 'vue'
-import { CheckCircle2, Eye, ReceiptText, RefreshCw } from '@lucide/vue'
+import { CheckCircle2, Download, Eye, ReceiptText, RefreshCw } from '@lucide/vue'
 import { ApiError } from '@ledgermall/api'
 import {
   Badge,
@@ -103,6 +103,23 @@ async function executeConfirm() {
   }
 }
 
+const exportingCsv = ref(false)
+
+async function handleExportSettlementsCsv() {
+  if (exportingCsv.value) return
+  exportingCsv.value = true
+  try {
+    const res = await api.exportSettlementsCsv({
+      status: filters.status || undefined,
+    })
+    toast.success(`已导出 ${res.filename}`)
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : '导出结算单 CSV 失败')
+  } finally {
+    exportingCsv.value = false
+  }
+}
+
 onMounted(() => {
   void fetchSettlements()
 })
@@ -118,10 +135,23 @@ onMounted(() => {
         </p>
       </div>
 
-      <Button type="button" variant="outline" size="sm" :disabled="loading" @click="fetchSettlements">
-        <RefreshCw :class="{ 'animate-spin': loading }" />
-        刷新对账单
-      </Button>
+      <div class="flex items-center gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          :disabled="exportingCsv"
+          data-testid="merchant-export-settlements-csv-btn"
+          @click="handleExportSettlementsCsv"
+        >
+          <Download class="size-4" />
+          {{ exportingCsv ? '导出中...' : '导出结算单 CSV' }}
+        </Button>
+        <Button type="button" variant="outline" size="sm" :disabled="loading" @click="fetchSettlements">
+          <RefreshCw :class="{ 'animate-spin': loading }" />
+          刷新对账单
+        </Button>
+      </div>
     </div>
 
     <Card>
@@ -136,6 +166,7 @@ onMounted(() => {
             { label: '商户已确认 (CONFIRMED)', value: 'CONFIRMED' },
             { label: '提现打款中 (PAYOUT_PENDING)', value: 'PAYOUT_PENDING' },
             { label: '已打款完成 (PAID)', value: 'PAID' },
+            { label: '已取消 (CANCELLED)', value: 'CANCELLED' },
           ]"
         />
         <Button type="button" @click="applyFilters">筛选</Button>

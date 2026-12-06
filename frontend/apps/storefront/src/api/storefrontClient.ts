@@ -76,6 +76,16 @@ export type ApplyAfterSaleRequest = MallSchemas['MallApplyAfterSaleRequest']
 export type ReturnShipmentRequest = MallSchemas['MallReturnShipmentRequest']
 export type EscalateAfterSaleRequest = MallSchemas['MallEscalateAfterSaleRequest']
 
+export type GuaranteeServiceView = MallSchemas['MallGuaranteeServiceView']
+export type GuaranteeServiceListResponse = MallSchemas['MallGuaranteeServiceListResponse']
+export type ProductReviewView = MallSchemas['MallProductReviewView']
+export type ReviewSummaryView = MallSchemas['MallReviewSummaryView']
+export type ProductReviewPage = MallSchemas['MallProductReviewPage']
+export type StoreProductReviewPage = MallSchemas['MallStoreProductReviewPage']
+export type CreateOrderReviewRequest = MallSchemas['MallCreateOrderReviewRequest']
+export type B2b2cShopCategoryTreeNode = MallSchemas['MallB2b2cShopCategoryTreeNode']
+export type B2b2cShopCategoryTreeResponse = MallSchemas['MallB2b2cShopCategoryTreeResponse']
+
 export type DeploymentPath = 'b2c' | 'b2b2c'
 
 export interface StorefrontProbeResult {
@@ -533,6 +543,72 @@ export function createStorefrontApi(options: CreateStorefrontApiOptions = {}) {
         await client.POST('/api/v1/mall/after-sales/{afterSaleNo}/escalate', {
           params: { path: { afterSaleNo } },
           body: body ?? {},
+        }),
+      )
+    },
+
+    // Guarantees & Product Reviews
+    async listStoreGuarantees(): Promise<GuaranteeServiceListResponse> {
+      return unwrapData(await client.GET('/api/v1/mall/guarantees'))
+    },
+    async listSpuReviews(
+      spuId: string,
+      query?: {
+        rating?: number
+        page?: number
+        pageSize?: number
+      },
+    ): Promise<StoreProductReviewPage> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/spus/{id}/reviews', {
+          params: { path: { id: spuId }, query },
+        }),
+      )
+    },
+    async createOrderReview(
+      orderNo: string,
+      body: CreateOrderReviewRequest,
+    ): Promise<ProductReviewView> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/orders/{orderNo}/reviews', {
+          params: { path: { orderNo } },
+          body,
+        }),
+      )
+    },
+    async listMyReviews(query?: {
+      orderNo?: string
+      page?: number
+      pageSize?: number
+    }): Promise<ProductReviewPage> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/reviews/me', {
+          params: { query },
+        }),
+      )
+    },
+
+    // B2B2C exclusive shop categories & category-filtered SPU listing
+    async listB2b2cShopCategories(merchantId: string): Promise<B2b2cShopCategoryTreeResponse> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/b2b2c/shops/{merchantId}/categories', {
+          params: { path: { merchantId } },
+        }),
+      )
+    },
+    async listB2b2cShopSpus(
+      merchantId: string,
+      query?: {
+        merchantCategoryId?: string
+        keyword?: string
+        sort?: SpuSortOrder
+        page?: number
+        pageSize?: number
+      },
+    ): Promise<SpuPage> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/b2b2c/shops/{merchantId}/spus', {
+          params: { path: { merchantId }, query },
         }),
       )
     },

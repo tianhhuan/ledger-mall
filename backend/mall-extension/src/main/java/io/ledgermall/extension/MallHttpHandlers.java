@@ -12,6 +12,8 @@ import io.ledgermall.core.command.AuditSpuCommand;
 import io.ledgermall.core.command.ConfirmReturnReceiptCommand;
 import io.ledgermall.core.command.CreateCategoryCommand;
 import io.ledgermall.core.command.CreateCouponTemplateCommand;
+import io.ledgermall.core.command.CreateGuaranteeCommand;
+import io.ledgermall.core.command.CreateReviewCommand;
 import io.ledgermall.core.command.CreateShipmentCommand;
 import io.ledgermall.core.command.CreateShipmentItemInput;
 import io.ledgermall.core.command.CreateShippingTemplateCommand;
@@ -35,6 +37,7 @@ import io.ledgermall.core.command.SaveMemberAddressCommand;
 import io.ledgermall.core.command.ShippingTemplateRuleSpec;
 import io.ledgermall.core.command.SubmitReturnShipmentCommand;
 import io.ledgermall.core.command.UpdateCategoryCommand;
+import io.ledgermall.core.command.UpdateGuaranteeCommand;
 import io.ledgermall.core.command.UpdateShippingTemplateCommand;
 import io.ledgermall.core.command.UpdateSpuCommand;
 import io.ledgermall.core.command.UpsertCartItemCommand;
@@ -47,12 +50,14 @@ import io.ledgermall.core.model.AuditStatus;
 import io.ledgermall.core.model.CategoryStatus;
 import io.ledgermall.core.model.CouponDiscountType;
 import io.ledgermall.core.model.CouponTemplateStatus;
+import io.ledgermall.core.model.GuaranteeServiceStatus;
 import io.ledgermall.core.model.ItemType;
 import io.ledgermall.core.model.MallChannel;
 import io.ledgermall.core.model.MallScope;
 import io.ledgermall.core.model.MediaOwnerType;
 import io.ledgermall.core.model.MemberStatus;
 import io.ledgermall.core.model.OrderStatus;
+import io.ledgermall.core.model.ReviewStatus;
 import io.ledgermall.core.model.SaleStatus;
 import io.ledgermall.core.model.ShippingChargeType;
 import io.ledgermall.core.model.ShippingTemplateStatus;
@@ -64,12 +69,16 @@ import io.ledgermall.core.service.CategoryService;
 import io.ledgermall.core.service.CouponService;
 import io.ledgermall.core.service.ExpressCarrierService;
 import io.ledgermall.core.service.FavoriteService;
+import io.ledgermall.core.service.GuaranteeCatalogService;
 import io.ledgermall.core.service.InventoryService;
 import io.ledgermall.core.service.LogisticsService;
+import io.ledgermall.core.service.MallAnalyticsService;
+import io.ledgermall.core.service.MallCoreJson;
 import io.ledgermall.core.service.MediaService;
 import io.ledgermall.core.service.MemberAddressService;
 import io.ledgermall.core.service.MemberService;
 import io.ledgermall.core.service.OrderService;
+import io.ledgermall.core.service.ProductReviewService;
 import io.ledgermall.core.service.ProductService;
 import io.ledgermall.core.service.RegionService;
 import io.ledgermall.core.service.ShipmentService;
@@ -109,6 +118,9 @@ final class MallHttpHandlers {
     private final LogisticsService logisticsService;
     private final FavoriteService favoriteService;
     private final MediaService mediaService;
+    private final GuaranteeCatalogService guaranteeCatalogService;
+    private final ProductReviewService productReviewService;
+    private final MallAnalyticsService analyticsService;
     private final MallRealmAuthenticator authenticator;
 
     MallHttpHandlers(MemberService memberService,
@@ -130,6 +142,9 @@ final class MallHttpHandlers {
                      LogisticsService logisticsService,
                      FavoriteService favoriteService,
                      MediaService mediaService,
+                     GuaranteeCatalogService guaranteeCatalogService,
+                     ProductReviewService productReviewService,
+                     MallAnalyticsService analyticsService,
                      MallRealmAuthenticator authenticator) {
         this.memberService = Objects.requireNonNull(memberService, "memberService");
         this.categoryService = Objects.requireNonNull(categoryService, "categoryService");
@@ -150,6 +165,9 @@ final class MallHttpHandlers {
         this.logisticsService = Objects.requireNonNull(logisticsService, "logisticsService");
         this.favoriteService = Objects.requireNonNull(favoriteService, "favoriteService");
         this.mediaService = Objects.requireNonNull(mediaService, "mediaService");
+        this.guaranteeCatalogService = Objects.requireNonNull(guaranteeCatalogService, "guaranteeCatalogService");
+        this.productReviewService = Objects.requireNonNull(productReviewService, "productReviewService");
+        this.analyticsService = Objects.requireNonNull(analyticsService, "analyticsService");
         this.authenticator = Objects.requireNonNull(authenticator, "authenticator");
     }
 
@@ -248,7 +266,22 @@ final class MallHttpHandlers {
                 Map.entry("mallAdminPresignMedia", this::adminPresignMedia),
                 Map.entry("mallAdminConfirmMedia", this::adminConfirmMedia),
                 Map.entry("mallGetMyShipmentTracks", this::getMyShipmentTracks),
-                Map.entry("mallAdminGetShipmentTracks", this::adminGetShipmentTracks));
+                Map.entry("mallAdminGetShipmentTracks", this::adminGetShipmentTracks),
+                // Slice S2 reviews, guarantees, financial overview & streaming CSV export
+                Map.entry("mallCreateOrderReview", this::createOrderReview),
+                Map.entry("mallListMyReviews", this::listMyReviews),
+                Map.entry("mallListStoreSpuReviews", this::listStoreSpuReviews),
+                Map.entry("mallAdminListReviews", this::adminListReviews),
+                Map.entry("mallAdminReplyReview", this::adminReplyReview),
+                Map.entry("mallAdminUpdateReviewStatus", this::adminUpdateReviewStatus),
+                Map.entry("mallListStoreGuarantees", this::listStoreGuarantees),
+                Map.entry("mallAdminListGuarantees", this::adminListGuarantees),
+                Map.entry("mallAdminCreateGuarantee", this::adminCreateGuarantee),
+                Map.entry("mallAdminUpdateGuarantee", this::adminUpdateGuarantee),
+                Map.entry("mallAdminBindSpuGuarantees", this::adminBindSpuGuarantees),
+                Map.entry("mallAdminGetFinancialOverview", this::adminGetFinancialOverview),
+                Map.entry("mallAdminListProductSales", this::adminListProductSales),
+                Map.entry("mallAdminExportOrdersCsv", this::adminExportOrdersCsv));
         return operations.entrySet().stream().collect(Collectors.toUnmodifiableMap(
                 Map.Entry::getKey,
                 entry -> ctx -> Future.succeededFuture(ctx)
@@ -430,7 +463,8 @@ final class MallHttpHandlers {
                 itemType,
                 shippingTemplateId,
                 attributes,
-                skus)).map(MallJson::adminSpuDetail);
+                skus,
+                parseOptionalIdList(body, "guaranteeIds"))).map(MallJson::adminSpuDetail);
     }
 
     private Future<JsonObject> adminGetSpu(RoutingContext ctx) {
@@ -458,7 +492,8 @@ final class MallHttpHandlers {
                 itemType,
                 shippingTemplateId,
                 attributes,
-                version)).map(MallJson::adminSpuDetail);
+                version,
+                parseOptionalIdList(body, "guaranteeIds"))).map(MallJson::adminSpuDetail);
     }
 
     private Future<JsonObject> adminAddSku(RoutingContext ctx) {
@@ -1260,7 +1295,7 @@ final class MallHttpHandlers {
                         COUPON_TEMPLATE_NOT_FOUND, COUPON_NOT_FOUND, PAY_ORDER_NOT_FOUND,
                         ORDER_NOT_FOUND, PAYMENT_CHANNEL_NOT_FOUND,
                         SHIPPING_TEMPLATE_NOT_FOUND, SHIPMENT_NOT_FOUND, AFTER_SALE_NOT_FOUND,
-                        ADDRESS_NOT_FOUND, MEDIA_NOT_FOUND ->
+                        ADDRESS_NOT_FOUND, MEDIA_NOT_FOUND, GUARANTEE_NOT_FOUND, REVIEW_NOT_FOUND ->
                         new ApiException(404, "MALL_" + mall.code().name(), mall.getMessage());
                 case MEMBER_MOBILE_EXISTS, CATEGORY_CODE_EXISTS, SPU_CODE_EXISTS, SKU_CODE_EXISTS,
                         SKU_SPEC_DUPLICATE, SPU_EDIT_NOT_ALLOWED, PRODUCT_NOT_APPROVED, PRODUCT_NOT_AVAILABLE,
@@ -1272,7 +1307,8 @@ final class MallHttpHandlers {
                         ORDER_STATE_CONFLICT, INSUFFICIENT_BALANCE,
                         SHIPPING_TEMPLATE_CODE_EXISTS, SHIPMENT_EXCEEDS_ORDER_QTY,
                         AFTER_SALE_EXCEEDS_REFUNDABLE, AFTER_SALE_STATE_CONFLICT,
-                        AFTER_SALE_ARBITRATION_NOT_ALLOWED, ADDRESS_LIMIT_EXCEEDED, CONFLICT ->
+                        AFTER_SALE_ARBITRATION_NOT_ALLOWED, ADDRESS_LIMIT_EXCEEDED,
+                        GUARANTEE_CODE_EXISTS, REVIEW_ALREADY_EXISTS, REVIEW_NOT_ALLOWED, CONFLICT ->
                         new ApiException(409, "MALL_" + mall.code().name(), mall.getMessage());
                 case PAYMENT_REFUND_FAILED, MEDIA_STORAGE_ERROR, LOGISTICS_QUERY_FAILED ->
                         new ApiException(502, "MALL_" + mall.code().name(), mall.getMessage());
@@ -1442,5 +1478,191 @@ final class MallHttpHandlers {
         boolean refresh = Boolean.TRUE.equals(params.get("refresh"));
         return logisticsService.getAdminShipmentTracks(adminScope(principal), orderNo, shipmentNo, refresh)
                 .map(MallJson::logisticsTracks);
+    }
+
+    // ---- Slice S2 Handlers ----
+
+    private Future<JsonObject> createOrderReview(RoutingContext ctx) {
+        MallPrincipal principal = requireMallPrincipal(ctx);
+        String orderNo = ctx.pathParam("orderNo");
+        JsonObject body = body(ctx);
+        long orderItemId = parsePositiveIdFromField(body.getString("orderItemId"), "orderItemId");
+        int rating = body.getInteger("rating");
+        JsonArray imagesArr = body.getJsonArray("images");
+        List<String> images = new ArrayList<>(imagesArr == null ? 0 : imagesArr.size());
+        if (imagesArr != null) {
+            for (int i = 0; i < imagesArr.size(); i++) {
+                images.add(imagesArr.getString(i));
+            }
+        }
+        boolean anonymous = Boolean.TRUE.equals(body.getBoolean("isAnonymous"));
+        return productReviewService.createOrderReview(memberScope(principal), principal.id(),
+                        new CreateReviewCommand(orderNo, orderItemId, rating,
+                                body.getString("content"), images, anonymous))
+                .map(MallCoreJson::productReview);
+    }
+
+    private Future<JsonObject> listMyReviews(RoutingContext ctx) {
+        MallPrincipal principal = requireMallPrincipal(ctx);
+        Map<String, Object> params = parameters(ctx);
+        String orderNo = (String) params.get("orderNo");
+        int page = ((Number) params.getOrDefault("page", 1)).intValue();
+        int pageSize = ((Number) params.getOrDefault("pageSize", 20)).intValue();
+        return productReviewService.listMemberReviews(memberScope(principal), principal.id(), orderNo, page, pageSize)
+                .map(MallCoreJson::productReviewPage);
+    }
+
+    private Future<JsonObject> listStoreSpuReviews(RoutingContext ctx) {
+        long spuId = parsePositiveId(ctx.pathParam("id"));
+        Map<String, Object> params = parameters(ctx);
+        Integer rating = params.get("rating") == null ? null : ((Number) params.get("rating")).intValue();
+        int page = ((Number) params.getOrDefault("page", 1)).intValue();
+        int pageSize = ((Number) params.getOrDefault("pageSize", 20)).intValue();
+        return productReviewService.listStoreSpuReviews(storefrontScope(ctx), spuId, rating, page, pageSize)
+                .map(MallCoreJson::storeReviewPage);
+    }
+
+    private Future<JsonObject> adminListReviews(RoutingContext ctx) {
+        AuthPrincipal principal = requireAdminPrincipal(ctx);
+        Map<String, Object> params = parameters(ctx);
+        Long spuId = parseOptionalId((String) params.get("spuId"), "spuId");
+        Long merchantId = parseOptionalId((String) params.get("merchantId"), "merchantId");
+        ReviewStatus status = parseEnum((String) params.get("status"), ReviewStatus.class, "status", null);
+        int page = ((Number) params.getOrDefault("page", 1)).intValue();
+        int pageSize = ((Number) params.getOrDefault("pageSize", 20)).intValue();
+        return productReviewService.listAdminReviews(adminScope(principal), spuId, merchantId, status, page, pageSize)
+                .map(MallCoreJson::productReviewPage);
+    }
+
+    private Future<JsonObject> adminReplyReview(RoutingContext ctx) {
+        AuthPrincipal principal = requireAdminPrincipal(ctx);
+        String reviewNo = ctx.pathParam("reviewNo");
+        String reply = body(ctx).getString("reply");
+        return productReviewService.replyReview(adminScope(principal), reviewNo, reply)
+                .map(MallCoreJson::productReview);
+    }
+
+    private Future<JsonObject> adminUpdateReviewStatus(RoutingContext ctx) {
+        AuthPrincipal principal = requireAdminPrincipal(ctx);
+        String reviewNo = ctx.pathParam("reviewNo");
+        ReviewStatus status = requireEnum(body(ctx).getString("status"), ReviewStatus.class, "status");
+        return productReviewService.updateReviewStatus(adminScope(principal), reviewNo, status)
+                .map(MallCoreJson::productReview);
+    }
+
+    private Future<JsonObject> listStoreGuarantees(RoutingContext ctx) {
+        return guaranteeCatalogService.listStoreGuarantees(storefrontScope(ctx))
+                .map(MallCoreJson::guaranteeListResponse);
+    }
+
+    private Future<JsonObject> adminListGuarantees(RoutingContext ctx) {
+        AuthPrincipal principal = requireAdminPrincipal(ctx);
+        Map<String, Object> params = parameters(ctx);
+        GuaranteeServiceStatus status = parseEnum(
+                (String) params.get("status"), GuaranteeServiceStatus.class, "status", null);
+        return guaranteeCatalogService.listAdminGuarantees(adminScope(principal), status)
+                .map(MallCoreJson::guaranteeListResponse);
+    }
+
+    private Future<JsonObject> adminCreateGuarantee(RoutingContext ctx) {
+        AuthPrincipal principal = requireAdminPrincipal(ctx);
+        JsonObject body = body(ctx);
+        int sortOrder = body.getInteger("sortOrder", 0);
+        return guaranteeCatalogService.createGuarantee(adminScope(principal), new CreateGuaranteeCommand(
+                        body.getString("serviceCode"),
+                        body.getString("name"),
+                        body.getString("description"),
+                        body.getString("icon"),
+                        sortOrder))
+                .map(MallCoreJson::guaranteeService);
+    }
+
+    private Future<JsonObject> adminUpdateGuarantee(RoutingContext ctx) {
+        AuthPrincipal principal = requireAdminPrincipal(ctx);
+        long id = parsePositiveId(ctx.pathParam("id"));
+        JsonObject body = body(ctx);
+        GuaranteeServiceStatus status = requireEnum(body.getString("status"), GuaranteeServiceStatus.class, "status");
+        int sortOrder = body.getInteger("sortOrder", 0);
+        long version = body.getLong("version");
+        return guaranteeCatalogService.updateGuarantee(adminScope(principal), new UpdateGuaranteeCommand(
+                        id,
+                        body.getString("name"),
+                        body.getString("description"),
+                        body.getString("icon"),
+                        sortOrder,
+                        status,
+                        version))
+                .map(MallCoreJson::guaranteeService);
+    }
+
+    private Future<JsonObject> adminBindSpuGuarantees(RoutingContext ctx) {
+        AuthPrincipal principal = requireAdminPrincipal(ctx);
+        long spuId = parsePositiveId(ctx.pathParam("id"));
+        List<Long> guaranteeIds = parseRequiredIdList(body(ctx), "guaranteeIds");
+        return guaranteeCatalogService.bindSpuGuarantees(adminScope(principal), spuId, guaranteeIds)
+                .map(MallJson::adminSpuDetail);
+    }
+
+    private Future<JsonObject> adminGetFinancialOverview(RoutingContext ctx) {
+        AuthPrincipal principal = requireAdminPrincipal(ctx);
+        Map<String, Object> params = parameters(ctx);
+        Instant from = parseOptionalInstant((String) params.get("from"), "from");
+        Instant to = parseOptionalInstant((String) params.get("to"), "to");
+        Long merchantId = parseOptionalId((String) params.get("merchantId"), "merchantId");
+        return analyticsService.getFinancialOverview(adminScope(principal), from, to, merchantId)
+                .map(MallCoreJson::financialOverview);
+    }
+
+    private Future<JsonObject> adminListProductSales(RoutingContext ctx) {
+        AuthPrincipal principal = requireAdminPrincipal(ctx);
+        Map<String, Object> params = parameters(ctx);
+        Instant from = parseOptionalInstant((String) params.get("from"), "from");
+        Instant to = parseOptionalInstant((String) params.get("to"), "to");
+        Long merchantId = parseOptionalId((String) params.get("merchantId"), "merchantId");
+        int limit = ((Number) params.getOrDefault("limit", 10)).intValue();
+        return analyticsService.listProductSalesRank(adminScope(principal), from, to, merchantId, limit)
+                .map(MallCoreJson::productSalesRankResponse);
+    }
+
+    private Future<Void> adminExportOrdersCsv(RoutingContext ctx) {
+        AuthPrincipal principal = requireAdminPrincipal(ctx);
+        Map<String, Object> params = parameters(ctx);
+        OrderStatus status = parseEnum((String) params.get("status"), OrderStatus.class, "status", null);
+        Long merchantId = parseOptionalId((String) params.get("merchantId"), "merchantId");
+        Instant from = parseOptionalInstant((String) params.get("from"), "from");
+        Instant to = parseOptionalInstant((String) params.get("to"), "to");
+        boolean bom = !Boolean.FALSE.equals(params.get("bom"));
+        return analyticsService.exportOrderItemsCsv(
+                adminScope(principal), status, merchantId, from, to, bom, ctx.response());
+    }
+
+    private static Instant parseOptionalInstant(String raw, String field) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        try {
+            return Instant.parse(raw.strip());
+        } catch (RuntimeException bad) {
+            throw ApiException.invalid(field, "Invalid UTC timestamp for " + field + ": " + raw);
+        }
+    }
+
+    private static List<Long> parseOptionalIdList(JsonObject body, String field) {
+        if (body == null || !body.containsKey(field) || body.getValue(field) == null) {
+            return null;
+        }
+        return parseRequiredIdList(body, field);
+    }
+
+    private static List<Long> parseRequiredIdList(JsonObject body, String field) {
+        JsonArray arr = body.getJsonArray(field);
+        if (arr == null) {
+            throw ApiException.invalid(field, field + " is required");
+        }
+        var ids = new ArrayList<Long>(arr.size());
+        for (int i = 0; i < arr.size(); i++) {
+            ids.add(parsePositiveIdFromField(arr.getString(i), field));
+        }
+        return ids;
     }
 }
