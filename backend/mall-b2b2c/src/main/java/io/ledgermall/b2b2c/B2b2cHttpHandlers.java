@@ -3,27 +3,48 @@ package io.ledgermall.b2b2c;
 import io.adminplatform.api.ApiException;
 import io.adminplatform.api.AuthPrincipal;
 import io.ledgermall.b2b2c.MerchantOnboardingService.SubmitApplicationCommand;
+import io.ledgermall.core.command.AddSkuCommand;
+import io.ledgermall.core.command.AdjustInventoryCommand;
+import io.ledgermall.core.command.ConfirmReturnReceiptCommand;
+import io.ledgermall.core.command.CreateCouponTemplateCommand;
 import io.ledgermall.core.command.CreateShipmentCommand;
 import io.ledgermall.core.command.CreateShipmentItemInput;
+import io.ledgermall.core.command.CreateShippingTemplateCommand;
 import io.ledgermall.core.command.CreateSkuSpec;
 import io.ledgermall.core.command.CreateSpuCommand;
 import io.ledgermall.core.command.ListAdminSpusQuery;
 import io.ledgermall.core.command.ListAfterSalesQuery;
+import io.ledgermall.core.command.ListCouponTemplatesQuery;
 import io.ledgermall.core.command.ListOrdersQuery;
+import io.ledgermall.core.command.ListShippingTemplatesQuery;
 import io.ledgermall.core.command.ReviewAfterSaleCommand;
+import io.ledgermall.core.command.ShippingTemplateRuleSpec;
+import io.ledgermall.core.command.UpdateShippingTemplateCommand;
+import io.ledgermall.core.command.UpdateSpuCommand;
+import io.ledgermall.core.error.MallErrorCode;
 import io.ledgermall.core.error.MallException;
 import io.ledgermall.core.model.AfterSaleDecision;
 import io.ledgermall.core.model.AfterSaleStatus;
 import io.ledgermall.core.model.AuditStatus;
+import io.ledgermall.core.model.CouponDiscountType;
+import io.ledgermall.core.model.CouponTemplateStatus;
 import io.ledgermall.core.model.ItemType;
 import io.ledgermall.core.model.MallChannel;
 import io.ledgermall.core.model.MallScope;
 import io.ledgermall.core.model.OrderStatus;
 import io.ledgermall.core.model.SaleStatus;
+import io.ledgermall.core.model.ShippingChargeType;
+import io.ledgermall.core.model.ShippingTemplateStatus;
 import io.ledgermall.core.service.AfterSaleService;
+import io.ledgermall.core.service.CouponService;
+import io.ledgermall.core.service.InventoryService;
 import io.ledgermall.core.service.OrderService;
 import io.ledgermall.core.service.ProductService;
 import io.ledgermall.core.service.ShipmentService;
+import io.ledgermall.core.service.ShippingTemplateService;
+import io.ledgermall.core.spi.GovernancePolicy;
+import io.ledgermall.core.spi.GovernancePolicy.MerchantOperationType;
+import io.ledgermall.core.spi.PromoAllocationStrategy.FundingParty;
 import io.vertx.core.Future;
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
@@ -55,7 +76,11 @@ final class B2b2cHttpHandlers {
     private final MerchantCategoryCommissionService categoryCommissionService;
     private final B2b2cSettlementBatchService settlementBatchService;
     private final B2b2cMerchantDebtService merchantDebtService;
+    private final GovernancePolicy governancePolicy;
     private final ProductService productService;
+    private final InventoryService inventoryService;
+    private final ShippingTemplateService shippingTemplateService;
+    private final CouponService couponService;
     private final OrderService orderService;
     private final ShipmentService shipmentService;
     private final AfterSaleService afterSaleService;
@@ -67,7 +92,11 @@ final class B2b2cHttpHandlers {
                       MerchantCategoryCommissionService categoryCommissionService,
                       B2b2cSettlementBatchService settlementBatchService,
                       B2b2cMerchantDebtService merchantDebtService,
+                      GovernancePolicy governancePolicy,
                       ProductService productService,
+                      InventoryService inventoryService,
+                      ShippingTemplateService shippingTemplateService,
+                      CouponService couponService,
                       OrderService orderService,
                       ShipmentService shipmentService,
                       AfterSaleService afterSaleService) {
@@ -78,7 +107,11 @@ final class B2b2cHttpHandlers {
         this.categoryCommissionService = Objects.requireNonNull(categoryCommissionService, "categoryCommissionService");
         this.settlementBatchService = Objects.requireNonNull(settlementBatchService, "settlementBatchService");
         this.merchantDebtService = Objects.requireNonNull(merchantDebtService, "merchantDebtService");
+        this.governancePolicy = Objects.requireNonNull(governancePolicy, "governancePolicy");
         this.productService = Objects.requireNonNull(productService, "productService");
+        this.inventoryService = Objects.requireNonNull(inventoryService, "inventoryService");
+        this.shippingTemplateService = Objects.requireNonNull(shippingTemplateService, "shippingTemplateService");
+        this.couponService = Objects.requireNonNull(couponService, "couponService");
         this.orderService = Objects.requireNonNull(orderService, "orderService");
         this.shipmentService = Objects.requireNonNull(shipmentService, "shipmentService");
         this.afterSaleService = Objects.requireNonNull(afterSaleService, "afterSaleService");
@@ -100,15 +133,30 @@ final class B2b2cHttpHandlers {
                 Map.entry("mallMerchantMe", this::merchantMe),
                 Map.entry("mallMerchantCreateOperator", this::merchantCreateOperator),
                 Map.entry("mallMerchantUpdateOperatorStatus", this::merchantUpdateOperatorStatus),
-                // Merchant portal thin adapters to mall-core (6)
+                // Merchant portal thin adapters to mall-core (24)
                 Map.entry("mallMerchantListSpus", this::merchantListSpus),
                 Map.entry("mallMerchantCreateSpu", this::merchantCreateSpu),
+                Map.entry("mallMerchantGetSpu", this::merchantGetSpu),
+                Map.entry("mallMerchantUpdateSpu", this::merchantUpdateSpu),
+                Map.entry("mallMerchantAddSku", this::merchantAddSku),
                 Map.entry("mallMerchantPublishSpu", this::merchantPublishSpu),
+                Map.entry("mallMerchantChangeSpuSaleStatus", this::merchantChangeSpuSaleStatus),
+                Map.entry("mallMerchantGetInventory", this::merchantGetInventory),
+                Map.entry("mallMerchantAdjustInventory", this::merchantAdjustInventory),
+                Map.entry("mallMerchantListInventoryLogs", this::merchantListInventoryLogs),
+                Map.entry("mallMerchantListShippingTemplates", this::merchantListShippingTemplates),
+                Map.entry("mallMerchantCreateShippingTemplate", this::merchantCreateShippingTemplate),
+                Map.entry("mallMerchantUpdateShippingTemplate", this::merchantUpdateShippingTemplate),
+                Map.entry("mallMerchantListCouponTemplates", this::merchantListCouponTemplates),
+                Map.entry("mallMerchantCreateCouponTemplate", this::merchantCreateCouponTemplate),
                 Map.entry("mallMerchantListOrders", this::merchantListOrders),
+                Map.entry("mallMerchantGetOrder", this::merchantGetOrder),
+                Map.entry("mallMerchantListOrderShipments", this::merchantListOrderShipments),
                 Map.entry("mallMerchantCreateShipment", this::merchantCreateShipment),
                 Map.entry("mallMerchantListAfterSales", this::merchantListAfterSales),
                 Map.entry("mallMerchantGetAfterSale", this::merchantGetAfterSale),
                 Map.entry("mallMerchantReviewAfterSale", this::merchantReviewAfterSale),
+                Map.entry("mallMerchantConfirmReturnReceipt", this::merchantConfirmReturnReceipt),
                 Map.entry("mallMerchantRetryAfterSaleRefund", this::merchantRetryAfterSaleRefund),
                 // Settlements (4)
                 Map.entry("mallAdminGenerateSettlement", this::adminGenerateSettlement),
@@ -289,18 +337,7 @@ final class B2b2cHttpHandlers {
         List<CreateSkuSpec> skus = new ArrayList<>(skusArray == null ? 0 : skusArray.size());
         if (skusArray != null) {
             for (int i = 0; i < skusArray.size(); i++) {
-                JsonObject obj = skusArray.getJsonObject(i);
-                JsonObject specObj = obj.getJsonObject("spec");
-                skus.add(new CreateSkuSpec(
-                        obj.getString("skuCode"),
-                        obj.getString("skuName"),
-                        specObj == null ? Map.of() : specObj.getMap(),
-                        obj.getLong("salePriceCents"),
-                        obj.getLong("marketPriceCents", 0L),
-                        obj.getLong("costPriceCents", 0L),
-                        obj.getInteger("weightGrams", 0),
-                        obj.getString("warehouseCode"),
-                        obj.getLong("initialStock", 0L)));
+                skus.add(parseSkuSpec(skusArray.getJsonObject(i)));
             }
         }
         // merchantId is strictly forced from verified JWT mid claim, never body!
@@ -318,11 +355,210 @@ final class B2b2cHttpHandlers {
                 .map(B2b2cJson::adminSpuDetail);
     }
 
+    private Future<JsonObject> merchantGetSpu(RoutingContext ctx) {
+        MerchantPrincipal principal = requireMerchantPrincipal(ctx, ALL_ROLES);
+        long spuId = parsePositiveId(ctx.pathParam("id"));
+        return productService.getAdminSpu(merchantScope(principal), spuId)
+                .map(B2b2cJson::adminSpuDetail);
+    }
+
+    private Future<JsonObject> merchantUpdateSpu(RoutingContext ctx) {
+        MerchantPrincipal principal = requireMerchantPrincipal(ctx, OPS_ROLES);
+        long spuId = parsePositiveId(ctx.pathParam("id"));
+        JsonObject body = body(ctx);
+        long categoryId = parsePositiveIdFromField(body.getString("categoryId"), "categoryId");
+        ItemType itemType = requireEnum(body.getString("itemType"), ItemType.class, "itemType");
+        Long shippingTemplateId = parseOptionalId(body.getString("shippingTemplateId"), "shippingTemplateId");
+        JsonObject attrsObj = body.getJsonObject("attributes");
+        Map<String, Object> attributes = attrsObj == null ? null : attrsObj.getMap();
+        long version = body.getLong("version");
+        MallScope scope = merchantScope(principal);
+        return requireGovernanceAllowed(scope, principal.merchantId(), MerchantOperationType.UPDATE_PRODUCT)
+                .compose(ignored -> productService.updateSpu(scope, new UpdateSpuCommand(
+                        spuId,
+                        categoryId,
+                        body.getString("title"),
+                        body.getString("subtitle"),
+                        body.getString("mainImageUrl"),
+                        itemType,
+                        shippingTemplateId,
+                        attributes,
+                        version)))
+                .map(B2b2cJson::adminSpuDetail);
+    }
+
+    private Future<JsonObject> merchantAddSku(RoutingContext ctx) {
+        MerchantPrincipal principal = requireMerchantPrincipal(ctx, OPS_ROLES);
+        long spuId = parsePositiveId(ctx.pathParam("id"));
+        CreateSkuSpec spec = parseSkuSpec(body(ctx));
+        MallScope scope = merchantScope(principal);
+        return requireGovernanceAllowed(scope, principal.merchantId(), MerchantOperationType.UPDATE_PRODUCT)
+                .compose(ignored -> productService.addSku(scope, new AddSkuCommand(spuId, spec)))
+                .map(B2b2cJson::adminSku);
+    }
+
     private Future<JsonObject> merchantPublishSpu(RoutingContext ctx) {
         MerchantPrincipal principal = requireMerchantPrincipal(ctx, OPS_ROLES);
         long spuId = parsePositiveId(ctx.pathParam("id"));
         return productService.publishSpu(merchantScope(principal), spuId)
                 .map(B2b2cJson::adminSpuDetail);
+    }
+
+    private Future<JsonObject> merchantChangeSpuSaleStatus(RoutingContext ctx) {
+        MerchantPrincipal principal = requireMerchantPrincipal(ctx, OPS_ROLES);
+        long spuId = parsePositiveId(ctx.pathParam("id"));
+        JsonObject body = body(ctx);
+        SaleStatus saleStatus = requireEnum(body.getString("saleStatus"), SaleStatus.class, "saleStatus");
+        if (saleStatus != SaleStatus.ON_SALE && saleStatus != SaleStatus.OFF_SALE) {
+            throw new MallException(MallErrorCode.INVALID_ARGUMENT, "saleStatus",
+                    "Merchant may only set saleStatus to ON_SALE or OFF_SALE");
+        }
+        MallScope scope = merchantScope(principal);
+        return requireGovernanceAllowed(scope, principal.merchantId(), MerchantOperationType.UPDATE_PRODUCT)
+                .compose(ignored -> productService.changeSaleStatus(scope, spuId, saleStatus))
+                .map(B2b2cJson::adminSpuDetail);
+    }
+
+    private Future<JsonObject> merchantGetInventory(RoutingContext ctx) {
+        MerchantPrincipal principal = requireMerchantPrincipal(ctx, ALL_ROLES);
+        long skuId = parsePositiveId(ctx.pathParam("skuId"));
+        return inventoryService.getBySkuId(merchantScope(principal), skuId)
+                .map(B2b2cJson::inventory);
+    }
+
+    private Future<JsonObject> merchantAdjustInventory(RoutingContext ctx) {
+        MerchantPrincipal principal = requireMerchantPrincipal(ctx, OPS_ROLES);
+        long skuId = parsePositiveId(ctx.pathParam("skuId"));
+        JsonObject body = body(ctx);
+        long deltaQty = body.getLong("deltaQty");
+        MallScope scope = merchantScope(principal);
+        return requireGovernanceAllowed(scope, principal.merchantId(), MerchantOperationType.UPDATE_PRODUCT)
+                .compose(ignored -> inventoryService.adjustAvailable(scope, new AdjustInventoryCommand(
+                        skuId,
+                        deltaQty,
+                        body.getString("idempotencyKey"),
+                        body.getString("bizNo"),
+                        body.getString("remark"))))
+                .map(B2b2cJson::adjustInventoryResult);
+    }
+
+    private Future<JsonObject> merchantListInventoryLogs(RoutingContext ctx) {
+        MerchantPrincipal principal = requireMerchantPrincipal(ctx, ALL_ROLES);
+        long skuId = parsePositiveId(ctx.pathParam("skuId"));
+        Map<String, Object> params = parameters(ctx);
+        int page = ((Number) params.getOrDefault("page", 1)).intValue();
+        int pageSize = ((Number) params.getOrDefault("pageSize", 20)).intValue();
+        return inventoryService.listLogs(merchantScope(principal), skuId, page, pageSize)
+                .map(B2b2cJson::inventoryLogPage);
+    }
+
+    private Future<JsonObject> merchantListShippingTemplates(RoutingContext ctx) {
+        MerchantPrincipal principal = requireMerchantPrincipal(ctx, ALL_ROLES);
+        Map<String, Object> params = parameters(ctx);
+        int page = ((Number) params.getOrDefault("page", 1)).intValue();
+        int pageSize = ((Number) params.getOrDefault("pageSize", 20)).intValue();
+        ShippingTemplateStatus status = parseEnum((String) params.get("status"),
+                ShippingTemplateStatus.class, "status", null);
+        return shippingTemplateService.listAdminTemplates(merchantScope(principal),
+                        new ListShippingTemplatesQuery(principal.merchantId(), status, page, pageSize))
+                .map(B2b2cJson::shippingTemplatePage);
+    }
+
+    private Future<JsonObject> merchantCreateShippingTemplate(RoutingContext ctx) {
+        MerchantPrincipal principal = requireMerchantPrincipal(ctx, OPS_ROLES);
+        JsonObject body = body(ctx);
+        ShippingChargeType chargeType = requireEnum(body.getString("chargeType"),
+                ShippingChargeType.class, "chargeType");
+        long freeThresholdCents = body.getLong("freeThresholdCents", 0L);
+        List<ShippingTemplateRuleSpec> rules = parseShippingRules(body.getJsonArray("rules"));
+        MallScope scope = merchantScope(principal);
+        return requireGovernanceAllowed(scope, principal.merchantId(), MerchantOperationType.UPDATE_PRODUCT)
+                .compose(ignored -> shippingTemplateService.createTemplate(scope, new CreateShippingTemplateCommand(
+                        principal.merchantId(),
+                        body.getString("templateCode"),
+                        body.getString("name"),
+                        chargeType,
+                        freeThresholdCents,
+                        rules)))
+                .map(B2b2cJson::shippingTemplateDetail);
+    }
+
+    private Future<JsonObject> merchantUpdateShippingTemplate(RoutingContext ctx) {
+        MerchantPrincipal principal = requireMerchantPrincipal(ctx, OPS_ROLES);
+        long templateId = parsePositiveId(ctx.pathParam("id"));
+        JsonObject body = body(ctx);
+        ShippingChargeType chargeType = requireEnum(body.getString("chargeType"),
+                ShippingChargeType.class, "chargeType");
+        long freeThresholdCents = body.getLong("freeThresholdCents", 0L);
+        ShippingTemplateStatus status = requireEnum(body.getString("status"),
+                ShippingTemplateStatus.class, "status");
+        long version = body.getLong("version");
+        List<ShippingTemplateRuleSpec> rules = parseShippingRules(body.getJsonArray("rules"));
+        MallScope scope = merchantScope(principal);
+        return requireGovernanceAllowed(scope, principal.merchantId(), MerchantOperationType.UPDATE_PRODUCT)
+                .compose(ignored -> shippingTemplateService.updateTemplate(scope, new UpdateShippingTemplateCommand(
+                        templateId,
+                        body.getString("name"),
+                        chargeType,
+                        freeThresholdCents,
+                        status,
+                        version,
+                        rules)))
+                .map(B2b2cJson::shippingTemplateDetail);
+    }
+
+    private Future<JsonObject> merchantListCouponTemplates(RoutingContext ctx) {
+        MerchantPrincipal principal = requireMerchantPrincipal(ctx, ALL_ROLES);
+        Map<String, Object> params = parameters(ctx);
+        int page = ((Number) params.getOrDefault("page", 1)).intValue();
+        int pageSize = ((Number) params.getOrDefault("pageSize", 20)).intValue();
+        CouponTemplateStatus status = parseEnum((String) params.get("status"),
+                CouponTemplateStatus.class, "status", null);
+        return couponService.listAdminTemplates(merchantScope(principal),
+                        new ListCouponTemplatesQuery(principal.merchantId(), status, page, pageSize))
+                .map(B2b2cJson::couponTemplatePage);
+    }
+
+    private Future<JsonObject> merchantCreateCouponTemplate(RoutingContext ctx) {
+        MerchantPrincipal principal = requireMerchantPrincipal(ctx, OPS_ROLES);
+        JsonObject body = body(ctx);
+        CouponDiscountType discountType = requireEnum(body.getString("discountType"),
+                CouponDiscountType.class, "discountType");
+        FundingParty fundingParty = requireEnum(body.getString("fundingParty"),
+                FundingParty.class, "fundingParty");
+        int platformShareBps = body.getInteger("platformShareBps");
+        if (fundingParty != FundingParty.MERCHANT) {
+            throw new MallException(MallErrorCode.MERCHANT_SCOPE_DENIED, "fundingParty",
+                    "Merchant coupon templates only support fundingParty=MERCHANT");
+        }
+        if (platformShareBps != 0) {
+            throw new MallException(MallErrorCode.INVALID_ARGUMENT, "platformShareBps",
+                    "Merchant coupon templates require platformShareBps = 0");
+        }
+        long thresholdCents = body.getLong("thresholdCents", 0L);
+        long discountValue = body.getLong("discountValue");
+        long maxDiscountCents = body.getLong("maxDiscountCents", 0L);
+        int totalQuota = body.getInteger("totalQuota");
+        int perMemberLimit = body.getInteger("perMemberLimit", 1);
+        Instant validFrom = parseInstant(body.getString("validFrom"), "validFrom");
+        Instant validTo = parseInstant(body.getString("validTo"), "validTo");
+        MallScope scope = merchantScope(principal);
+        return requireGovernanceAllowed(scope, principal.merchantId(), MerchantOperationType.MANAGE_PROMO)
+                .compose(ignored -> couponService.createTemplate(scope, new CreateCouponTemplateCommand(
+                        principal.merchantId(),
+                        body.getString("templateCode"),
+                        body.getString("name"),
+                        discountType,
+                        FundingParty.MERCHANT,
+                        0,
+                        thresholdCents,
+                        discountValue,
+                        maxDiscountCents,
+                        totalQuota,
+                        perMemberLimit,
+                        validFrom,
+                        validTo)))
+                .map(B2b2cJson::couponTemplate);
     }
 
     private Future<JsonObject> merchantListOrders(RoutingContext ctx) {
@@ -335,6 +571,20 @@ final class B2b2cHttpHandlers {
                         new ListOrdersQuery(status, principal.merchantId(), (String) params.get("orderNo"),
                                 (String) params.get("payOrderNo"), page, pageSize))
                 .map(B2b2cJson::orderPage);
+    }
+
+    private Future<JsonObject> merchantGetOrder(RoutingContext ctx) {
+        MerchantPrincipal principal = requireMerchantPrincipal(ctx, ALL_ROLES);
+        String orderNo = ctx.pathParam("orderNo");
+        return orderService.getAdminOrder(merchantScope(principal), orderNo)
+                .map(B2b2cJson::orderDetail);
+    }
+
+    private Future<JsonObject> merchantListOrderShipments(RoutingContext ctx) {
+        MerchantPrincipal principal = requireMerchantPrincipal(ctx, ALL_ROLES);
+        String orderNo = ctx.pathParam("orderNo");
+        return shipmentService.listAdminOrderShipments(merchantScope(principal), orderNo)
+                .map(B2b2cJson::shipmentDetailList);
     }
 
     private Future<JsonObject> merchantCreateShipment(RoutingContext ctx) {
@@ -390,6 +640,19 @@ final class B2b2cHttpHandlers {
                 AfterSaleDecision.class, "decision");
         return afterSaleService.merchantReview(merchantScope(principal), afterSaleNo,
                         new ReviewAfterSaleCommand(decision, body.getString("remark")))
+                .map(B2b2cJson::afterSaleDetail);
+    }
+
+    private Future<JsonObject> merchantConfirmReturnReceipt(RoutingContext ctx) {
+        MerchantPrincipal principal = requireMerchantPrincipal(ctx, OPS_ROLES);
+        String afterSaleNo = ctx.pathParam("afterSaleNo");
+        JsonObject body = body(ctx);
+        Boolean restockOnRefund = body == null ? null : body.getBoolean("restockOnRefund");
+        String remark = body == null ? null : body.getString("remark");
+        MallScope scope = merchantScope(principal);
+        return requireGovernanceAllowed(scope, principal.merchantId(), MerchantOperationType.HANDLE_AFTER_SALE)
+                .compose(ignored -> afterSaleService.confirmReturnReceipt(scope, afterSaleNo,
+                        new ConfirmReturnReceiptCommand(restockOnRefund, remark)))
                 .map(B2b2cJson::afterSaleDetail);
     }
 
@@ -615,10 +878,54 @@ final class B2b2cHttpHandlers {
 
     private static AuthPrincipal requireAdminPrincipal(RoutingContext ctx) {
         AuthPrincipal principal = ctx.get("principal");
-        if (principal == null || principal instanceof MerchantPrincipal || !"admin".equals(principal.realm())) {
+        if (principal == null || !"admin".equals(principal.realm())) {
             throw ApiException.unauthorized();
         }
         return principal;
+    }
+
+    private Future<Void> requireGovernanceAllowed(MallScope scope, long merchantId,
+                                                  MerchantOperationType operationType) {
+        return governancePolicy.evaluateMerchantOperation(scope, merchantId, operationType)
+                .compose(decision -> {
+                    if (!decision.allowed()) {
+                        return Future.failedFuture(new B2b2cException(
+                                B2b2cErrorCode.MERCHANT_FROZEN, "merchantId", decision.reason()));
+                    }
+                    return Future.succeededFuture();
+                });
+    }
+
+    private static CreateSkuSpec parseSkuSpec(JsonObject obj) {
+        JsonObject specObj = obj.getJsonObject("spec");
+        Map<String, Object> specMap = specObj == null ? Map.of() : specObj.getMap();
+        return new CreateSkuSpec(
+                obj.getString("skuCode"),
+                obj.getString("skuName"),
+                specMap,
+                obj.getLong("salePriceCents"),
+                obj.getLong("marketPriceCents", 0L),
+                obj.getLong("costPriceCents", 0L),
+                obj.getInteger("weightGrams", 0),
+                obj.getString("warehouseCode"),
+                obj.getLong("initialStock", 0L));
+    }
+
+    private static List<ShippingTemplateRuleSpec> parseShippingRules(JsonArray array) {
+        if (array == null || array.isEmpty()) {
+            return List.of();
+        }
+        var list = new ArrayList<ShippingTemplateRuleSpec>(array.size());
+        for (int i = 0; i < array.size(); i++) {
+            JsonObject obj = array.getJsonObject(i);
+            list.add(new ShippingTemplateRuleSpec(
+                    obj.getString("regionCode"),
+                    obj.getLong("firstUnit", 1L),
+                    obj.getLong("firstFeeCents", 0L),
+                    obj.getLong("extraUnit", 1L),
+                    obj.getLong("extraFeeCents", 0L)));
+        }
+        return list;
     }
 
     private static MallScope merchantScope(MerchantPrincipal principal) {

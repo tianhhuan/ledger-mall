@@ -9,6 +9,7 @@ import WithdrawalsView from '@/views/b2b2c/WithdrawalsView.vue'
 import SettlementsView from '@/views/b2b2c/SettlementsView.vue'
 import MerchantsView from '@/views/b2b2c/MerchantsView.vue'
 import AdminAfterSalesView from '@/views/trade/AfterSalesView.vue'
+import MembersView from '@/views/members/MembersView.vue'
 
 function createMemoryStorage(): StorageLike {
   const store = new Map<string, string>()
@@ -740,5 +741,69 @@ describe('B2C & B2B2C workspace state machines & conflict error handling', () =>
     expect(settlementsWrapper.find('[data-testid="settlement-debt-advance"]').text()).toContain('100.00')
     expect(settlementsWrapper.find('[data-testid="settlement-debt-offset"]').text()).toContain('57.00')
     expect(settlementsWrapper.find('[data-testid="settlement-debt-balance-snapshot"]').text()).toContain('43.00')
+  })
+
+  it('supports Admin member status governance (ACTIVE <-> FROZEN with tokenVersion increment)', async () => {
+    let frozen = false
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+      const req = input as Request
+      const url = req.url
+      const method = (init?.method ?? req.method ?? 'GET').toUpperCase()
+      if (url.endsWith('/api/v1/mall/admin/members/101/status') && method === 'POST') {
+        frozen = true
+        return new Response(
+          JSON.stringify({
+            id: '101',
+            tenantId: 'default',
+            memberNo: 'MBR-101',
+            mobile: '13800000101',
+            nickname: '测试会员',
+            status: 'FROZEN',
+            registerChannel: 'H5',
+            tokenVersion: 2,
+            version: 2,
+            createdAt: '2026-01-01T00:00:00Z',
+            updatedAt: '2026-01-01T00:01:00Z',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        )
+      }
+      if (url.includes('/api/v1/mall/admin/members') && method === 'GET') {
+        return new Response(
+          JSON.stringify({
+            items: [
+              {
+                id: '101',
+                tenantId: 'default',
+                memberNo: 'MBR-101',
+                mobile: '13800000101',
+                nickname: '测试会员',
+                status: frozen ? 'FROZEN' : 'ACTIVE',
+                registerChannel: 'H5',
+                tokenVersion: frozen ? 2 : 1,
+                version: frozen ? 2 : 1,
+                createdAt: '2026-01-01T00:00:00Z',
+                updatedAt: '2026-01-01T00:00:00Z',
+              },
+            ],
+            total: 1,
+            page: 1,
+            pageSize: 20,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        )
+      }
+      throw new Error(`Unexpected URL: ${method} ${url}`)
+    })
+
+    const { pinia } = setupAuth(fetchMock, ['mall:member:read', 'mall:member:write'])
+    const wrapper = mount(MembersView, { global: { plugins: [pinia] } })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="member-status-101"]').text()).toContain('启用中')
+    await wrapper.find('[data-testid="freeze-member-101"]').trigger('click')
+    await flushPromises()
+    expect(frozen).toBe(true)
+    expect(wrapper.find('[data-testid="member-status-101"]').text()).toContain('已冻结')
+    wrapper.unmount()
   })
 })

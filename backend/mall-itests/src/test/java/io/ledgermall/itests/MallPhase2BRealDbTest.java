@@ -313,14 +313,29 @@ final class MallPhase2BRealDbTest {
             CONTRACT_A.validateResponse(OPS_A.get("mallAdminListOpsReconcileLogs"), recLogs);
             assertTrue(recLogs.getLong("total") >= 1L);
 
+            // Cross-prefix locks must NOT interfere with env's lock key
+            String otherPrefixReconcileLock = "other-prefix:mall:lock:reconcile_patrol";
+            String bareReconcileLock = "mall:lock:reconcile_patrol";
+            String envReconcileLock = env.prefix + "mall:lock:reconcile_patrol";
             await(env.redis.send(Request.cmd(Command.SET)
-                    .arg("mall:lock:reconcile_patrol").arg("external-lock-holder").arg("NX").arg("PX").arg("10000")));
+                    .arg(otherPrefixReconcileLock).arg("other-holder").arg("NX").arg("PX").arg("10000")));
+            await(env.redis.send(Request.cmd(Command.SET)
+                    .arg(bareReconcileLock).arg("bare-holder").arg("NX").arg("PX").arg("10000")));
+            try {
+                assertStatus(200, send(env, "POST", "/api/v1/mall/admin/ops/reconcile-now", adminToken, null));
+            } finally {
+                await(env.redis.send(Request.cmd(Command.DEL).arg(otherPrefixReconcileLock)));
+                await(env.redis.send(Request.cmd(Command.DEL).arg(bareReconcileLock)));
+            }
+
+            await(env.redis.send(Request.cmd(Command.SET)
+                    .arg(envReconcileLock).arg("external-lock-holder").arg("NX").arg("PX").arg("10000")));
             try {
                 HttpResponse<String> lockedResp = assertStatus(409,
                         send(env, "POST", "/api/v1/mall/admin/ops/reconcile-now", adminToken, null));
                 assertEquals("MALL_OPS_JOB_RUNNING", new JsonObject(lockedResp.body()).getString("errorCode"));
             } finally {
-                await(env.redis.send(Request.cmd(Command.DEL).arg("mall:lock:reconcile_patrol")));
+                await(env.redis.send(Request.cmd(Command.DEL).arg(envReconcileLock)));
             }
 
             // Final ledger reconciliation check
@@ -497,8 +512,23 @@ final class MallPhase2BRealDbTest {
                 CONTRACT_B.validateResponse(OPS_B.get("mallAdminDeleteMerchantCategoryCommission"), delResp);
                 assertTrue(delResp.getBoolean("deleted"));
 
+                String otherPrefixSettleLock = "other-prefix:mall:lock:b2b2c_auto_settle";
+                String bareSettleLock = "mall:lock:b2b2c_auto_settle";
+                String envSettleLock = env.prefix + "mall:lock:b2b2c_auto_settle";
                 await(env.redis.send(Request.cmd(Command.SET)
-                        .arg("mall:lock:b2b2c_auto_settle").arg("external-settle-holder")
+                        .arg(otherPrefixSettleLock).arg("other-holder").arg("NX").arg("PX").arg("10000")));
+                await(env.redis.send(Request.cmd(Command.SET)
+                        .arg(bareSettleLock).arg("bare-holder").arg("NX").arg("PX").arg("10000")));
+                try {
+                    assertStatus(200, send(env, "POST",
+                            "/api/v1/mall/admin/settlements/jobs/run", adminToken, null));
+                } finally {
+                    await(env.redis.send(Request.cmd(Command.DEL).arg(otherPrefixSettleLock)));
+                    await(env.redis.send(Request.cmd(Command.DEL).arg(bareSettleLock)));
+                }
+
+                await(env.redis.send(Request.cmd(Command.SET)
+                        .arg(envSettleLock).arg("external-settle-holder")
                         .arg("NX").arg("PX").arg("10000")));
                 try {
                     HttpResponse<String> lockedJobResp = assertStatus(409, send(env, "POST",
@@ -506,7 +536,7 @@ final class MallPhase2BRealDbTest {
                     assertEquals("MALL_SETTLEMENT_JOB_RUNNING",
                             new JsonObject(lockedJobResp.body()).getString("errorCode"));
                 } finally {
-                    await(env.redis.send(Request.cmd(Command.DEL).arg("mall:lock:b2b2c_auto_settle")));
+                    await(env.redis.send(Request.cmd(Command.DEL).arg(envSettleLock)));
                 }
 
                 ReconcileReport report = await(new LedgerFacade(checkPool).reconciliation().reconcile("mall-default"));

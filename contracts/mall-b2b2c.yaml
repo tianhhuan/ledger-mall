@@ -420,6 +420,91 @@ paths:
         default:
           $ref: '#/components/responses/Error'
 
+  /api/v1/mall/merchant/spus/{id}:
+    get:
+      tags:
+        - MallMerchantOperations
+      operationId: mallMerchantGetSpu
+      summary: 商户端查询本店 SPU 详情（含 SKU 列表）
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallSpuDetailView'
+        default:
+          $ref: '#/components/responses/Error'
+    put:
+      tags:
+        - MallMerchantOperations
+      operationId: mallMerchantUpdateSpu
+      summary: 商户端更新本店 SPU（OWNER/OPERATOR）
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallSpuUpdateRequest'
+      responses:
+        '200':
+          description: 更新成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallSpuDetailView'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/merchant/spus/{id}/skus:
+    post:
+      tags:
+        - MallMerchantOperations
+      operationId: mallMerchantAddSku
+      summary: 商户端为本店 SPU 追加 SKU（OWNER/OPERATOR）
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallSkuCreateRequest'
+      responses:
+        '201':
+          description: 创建成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallAdminSkuView'
+        default:
+          $ref: '#/components/responses/Error'
+
   /api/v1/mall/merchant/spus/{id}/publish:
     post:
       tags:
@@ -442,6 +527,251 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MallSpuDetailView'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/merchant/spus/{id}/sale-status:
+    post:
+      tags:
+        - MallMerchantOperations
+      operationId: mallMerchantChangeSpuSaleStatus
+      summary: 商户端上架/下架本店已过审 SPU（OWNER/OPERATOR，仅允许 ON_SALE / OFF_SALE）
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallMerchantSpuSaleStatusRequest'
+      responses:
+        '200':
+          description: 状态更新成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallSpuDetailView'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/merchant/inventory/{skuId}:
+    get:
+      tags:
+        - MallMerchantOperations
+      operationId: mallMerchantGetInventory
+      summary: 商户端查询本店 SKU 库存
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - name: skuId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallInventoryView'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/merchant/inventory/{skuId}/adjust:
+    post:
+      tags:
+        - MallMerchantOperations
+      operationId: mallMerchantAdjustInventory
+      summary: 商户端幂等调整本店 SKU 可用库存（OWNER/OPERATOR）
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - name: skuId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallInventoryAdjustRequest'
+      responses:
+        '200':
+          description: 调整成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallInventoryAdjustResponse'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/merchant/inventory/{skuId}/logs:
+    get:
+      tags:
+        - MallMerchantOperations
+      operationId: mallMerchantListInventoryLogs
+      summary: 商户端分页查询本店 SKU 库存流水
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - name: skuId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallInventoryLogPage'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/merchant/shipping-templates:
+    get:
+      tags:
+        - MallMerchantOperations
+      operationId: mallMerchantListShippingTemplates
+      summary: 商户端分页查询本店运费模板
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/MallShippingTemplateStatus'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallShippingTemplateDetailPage'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      tags:
+        - MallMerchantOperations
+      operationId: mallMerchantCreateShippingTemplate
+      summary: 商户端创建本店运费模板（OWNER/OPERATOR）
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallShippingTemplateCreateRequest'
+      responses:
+        '201':
+          description: 创建成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallShippingTemplateDetailView'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/merchant/shipping-templates/{id}:
+    put:
+      tags:
+        - MallMerchantOperations
+      operationId: mallMerchantUpdateShippingTemplate
+      summary: 商户端更新本店运费模板（OWNER/OPERATOR）
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallShippingTemplateUpdateRequest'
+      responses:
+        '200':
+          description: 更新成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallShippingTemplateDetailView'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/merchant/coupon-templates:
+    get:
+      tags:
+        - MallMerchantOperations
+      operationId: mallMerchantListCouponTemplates
+      summary: 商户端分页查询本店优惠券模板
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/MallCouponTemplateStatus'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallCouponTemplatePage'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      tags:
+        - MallMerchantOperations
+      operationId: mallMerchantCreateCouponTemplate
+      summary: 商户端创建本店全店优惠券模板（OWNER/OPERATOR，仅允许 MERCHANT 出资且 platformShareBps=0）
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallCreateCouponTemplateRequest'
+      responses:
+        '201':
+          description: 创建成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallCouponTemplateView'
         default:
           $ref: '#/components/responses/Error'
 
@@ -484,7 +814,57 @@ paths:
         default:
           $ref: '#/components/responses/Error'
 
+  /api/v1/mall/merchant/orders/{orderNo}:
+    get:
+      tags:
+        - MallMerchantOperations
+      operationId: mallMerchantGetOrder
+      summary: 商户端查询本店子订单详情（含订单项与促销分摊）
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - name: orderNo
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 64
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallOrderDetailView'
+        default:
+          $ref: '#/components/responses/Error'
+
   /api/v1/mall/merchant/orders/{orderNo}/shipments:
+    get:
+      tags:
+        - MallMerchantOperations
+      operationId: mallMerchantListOrderShipments
+      summary: 商户端查询本店子订单发货包裹列表
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - name: orderNo
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 64
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallShipmentDetailList'
+        default:
+          $ref: '#/components/responses/Error'
     post:
       tags:
         - MallMerchantOperations
@@ -606,6 +986,38 @@ paths:
       responses:
         '200':
           description: 初审完成。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallAfterSaleDetailView'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/merchant/after-sales/{afterSaleNo}/confirm-receipt:
+    post:
+      tags:
+        - MallMerchantOperations
+      operationId: mallMerchantConfirmReturnReceipt
+      summary: 商户端确认退货收货并触发退款（OWNER/OPERATOR）
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - name: afterSaleNo
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 64
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallConfirmReturnReceiptRequest'
+      responses:
+        '200':
+          description: 确认收货退款成功。
           content:
             application/json:
               schema:
@@ -1164,6 +1576,18 @@ components:
       bearerFormat: JWT
       description: 商户端操作员 JWT（realm=mall-merchant，使用独立密钥、Redis 会话与商户熔断校验）。
   schemas:
+    MallMerchantSpuSaleStatusRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - saleStatus
+      properties:
+        saleStatus:
+          type: string
+          enum:
+            - ON_SALE
+            - OFF_SALE
+
     MallB2b2cApplicationStatus:
       type: string
       enum:

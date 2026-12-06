@@ -391,6 +391,19 @@ async function handleToggleSale(spu: SpuView) {
   }
 }
 
+async function handleForceOffShelf(spu: SpuView) {
+  try {
+    const res = await api.changeSpuSaleStatus(spu.id, { saleStatus: 'FORCE_OFF_SHELF' })
+    toast.success(`商品「${spu.title}」已强制违规下架 (FORCE_OFF_SHELF)`)
+    await fetchSpus()
+    if (detailOpen.value && spuDetail.value?.spu.id === spu.id) {
+      spuDetail.value = res
+    }
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : '强制下架失败')
+  }
+}
+
 function openAuditModal(spu: SpuView, decision: 'APPROVED' | 'REJECTED' = 'APPROVED') {
   auditError.value = ''
   auditTarget.value = spu
@@ -591,6 +604,7 @@ onMounted(async () => {
             { label: '草稿 (DRAFT)', value: 'DRAFT' },
             { label: '在售中 (ON_SALE)', value: 'ON_SALE' },
             { label: '已下架 (OFF_SALE)', value: 'OFF_SALE' },
+            { label: '强制下架 (FORCE_OFF_SHELF)', value: 'FORCE_OFF_SHELF' },
           ]"
         />
         <Select
@@ -707,7 +721,7 @@ onMounted(async () => {
                       编辑
                     </Button>
                     <IdempotentButton
-                      v-if="canWrite && item.auditStatus !== 'APPROVED' && item.auditStatus !== 'PENDING'"
+                      v-if="canWrite && item.saleStatus !== 'FORCE_OFF_SHELF' && item.auditStatus !== 'APPROVED' && item.auditStatus !== 'PENDING'"
                       variant="secondary"
                       size="sm"
                       class="h-8 px-2.5 text-xs"
@@ -728,13 +742,23 @@ onMounted(async () => {
                       审核
                     </Button>
                     <IdempotentButton
-                      v-if="canWrite && item.auditStatus === 'APPROVED'"
+                      v-if="canWrite && item.auditStatus === 'APPROVED' && item.saleStatus !== 'FORCE_OFF_SHELF'"
                       variant="outline"
                       size="sm"
                       class="h-8 px-2.5 text-xs"
                       :action="() => handleToggleSale(item)"
                     >
                       {{ item.saleStatus === 'ON_SALE' ? '下架' : '上架' }}
+                    </IdempotentButton>
+                    <IdempotentButton
+                      v-if="canWrite && item.saleStatus !== 'FORCE_OFF_SHELF'"
+                      variant="destructive"
+                      size="sm"
+                      class="h-8 px-2.5 text-xs"
+                      :data-testid="`force-off-shelf-spu-${item.id}`"
+                      :action="() => handleForceOffShelf(item)"
+                    >
+                      强制下架
                     </IdempotentButton>
                   </div>
                 </TableCell>

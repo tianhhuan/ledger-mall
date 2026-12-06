@@ -5,9 +5,12 @@ import io.adminplatform.api.ExtensionContext;
 import io.adminplatform.api.ModuleDescriptor;
 import io.adminplatform.infra.BizIdGenerator;
 import io.ledgermall.core.service.AfterSaleService;
+import io.ledgermall.core.service.CouponService;
+import io.ledgermall.core.service.InventoryService;
 import io.ledgermall.core.service.OrderService;
 import io.ledgermall.core.service.ProductService;
 import io.ledgermall.core.service.ShipmentService;
+import io.ledgermall.core.service.ShippingTemplateService;
 import io.ledgermall.core.spi.GovernancePolicy;
 import io.ledgermall.core.spi.MallLedgerPort;
 import io.ledgermall.core.spi.MallOutboxPort;
@@ -95,6 +98,9 @@ public final class MallB2b2cExtension implements AdminExtension {
         MallOutboxPort outboxPort = context.requireService(MallOutboxPort.class);
         BizIdGenerator idGenerator = context.requireService(BizIdGenerator.class);
         ProductService productService = context.requireService(ProductService.class);
+        InventoryService inventoryService = context.requireService(InventoryService.class);
+        ShippingTemplateService shippingTemplateService = context.requireService(ShippingTemplateService.class);
+        CouponService couponService = context.requireService(CouponService.class);
         OrderService orderService = context.requireService(OrderService.class);
         ShipmentService shipmentService = context.requireService(ShipmentService.class);
         AfterSaleService afterSaleService = context.requireService(AfterSaleService.class);
@@ -153,7 +159,7 @@ public final class MallB2b2cExtension implements AdminExtension {
         long autoSettleWindowHours = parsePositiveLongSetting(
                 context, AUTO_SETTLE_WINDOW_HOURS_KEY, 24L);
         this.settlementBatchService = new B2b2cSettlementBatchService(
-                vertx, pool, redis, settlementService, idGenerator,
+                vertx, pool, redis, redisPrefix, settlementService, idGenerator,
                 autoSettleEnabled, autoSettleIntervalSeconds, autoSettleWindowHours);
         context.registerService(B2b2cSettlementBatchService.class, settlementBatchService);
         settlementBatchService.start();
@@ -161,7 +167,8 @@ public final class MallB2b2cExtension implements AdminExtension {
         this.httpHandlers = new B2b2cHttpHandlers(
                 onboardingService, portalAuthService, settlementService, withdrawalService,
                 categoryCommissionService, settlementBatchService, debtService,
-                productService, orderService, shipmentService, afterSaleService);
+                governancePolicy, productService, inventoryService, shippingTemplateService,
+                couponService, orderService, shipmentService, afterSaleService);
         LOG.info("MallB2b2cExtension initialized with {} contract handlers", httpHandlers.handlers().size());
     }
 

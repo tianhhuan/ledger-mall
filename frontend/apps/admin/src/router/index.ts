@@ -70,6 +70,16 @@ export const adminRoutes: RouteRecordRaw[] = [
         },
       },
       {
+        path: 'members',
+        name: 'members',
+        component: () => import('@/views/members/MembersView.vue'),
+        meta: {
+          title: '会员管理',
+          requiredModule: 'mall',
+          requiredPermission: 'mall:member:read',
+        },
+      },
+      {
         path: 'catalog/categories',
         name: 'catalog-categories',
         component: () => import('@/views/catalog/CategoriesView.vue'),

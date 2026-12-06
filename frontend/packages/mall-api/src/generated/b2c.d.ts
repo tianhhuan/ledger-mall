@@ -2622,6 +2622,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mall/coupons/templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["mallListCouponTemplates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mall/coupons/{templateId}/claim": {
         parameters: {
             query?: never;
@@ -5261,7 +5277,7 @@ export interface components {
         /** @enum {string} */
         MallItemType: "PHYSICAL" | "VIRTUAL";
         /** @enum {string} */
-        MallSaleStatus: "DRAFT" | "ON_SALE" | "OFF_SALE";
+        MallSaleStatus: "DRAFT" | "ON_SALE" | "OFF_SALE" | "FORCE_OFF_SHELF";
         /** @enum {string} */
         MallAuditStatus: "NOT_SUBMITTED" | "PENDING" | "APPROVED" | "REJECTED";
         /** @enum {string} */
@@ -5412,7 +5428,7 @@ export interface components {
         };
         MallSpuSaleStatusRequest: {
             /** @enum {string} */
-            saleStatus: "ON_SALE" | "OFF_SALE";
+            saleStatus: "ON_SALE" | "OFF_SALE" | "FORCE_OFF_SHELF";
         };
         MallSpuView: {
             id: components["schemas"]["Id"];
@@ -12020,6 +12036,32 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MallCouponTemplateView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallListCouponTemplates: {
+        parameters: {
+            query?: {
+                merchantId?: string;
+                /** @description 页码，从 1 开始。 */
+                page?: components["parameters"]["Page"];
+                /** @description 每页条目数，默认 20。 */
+                pageSize?: components["parameters"]["PageSize"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallCouponTemplatePage"];
                 };
             };
             default: components["responses"]["Error"];

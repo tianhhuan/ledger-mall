@@ -76,6 +76,8 @@ export type ShippingTemplateCreateRequest = AdminSchemas['MallShippingTemplateCr
 export type ShippingTemplateUpdateRequest = AdminSchemas['MallShippingTemplateUpdateRequest']
 
 // Members
+export type MemberStatus = AdminSchemas['MallMemberStatus']
+export type MemberStatusUpdateRequest = AdminSchemas['MallMemberStatusUpdateRequest']
 export type MemberView = AdminSchemas['MallMemberView']
 export type MemberPage = AdminSchemas['MallMemberPage']
 
@@ -387,16 +389,27 @@ export function createAdminApi(options: CreateAdminApiOptions = {}) {
       )
     },
 
-    // Members (read helper for B2C loyalty lookup, etc.)
+    // Members
     async listMembers(query?: {
       page?: number
       pageSize?: number
-      status?: AdminSchemas['MallMemberStatus']
+      status?: MemberStatus
       mobile?: string
     }): Promise<MemberPage> {
       return unwrapData(
         await client.GET('/api/v1/mall/admin/members', {
           params: { query },
+        }),
+      )
+    },
+    async updateMemberStatus(
+      id: string,
+      body: MemberStatusUpdateRequest,
+    ): Promise<MemberView> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/admin/members/{id}/status', {
+          params: { path: { id } },
+          body,
         }),
       )
     },

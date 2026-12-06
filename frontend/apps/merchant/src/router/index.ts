@@ -87,6 +87,24 @@ export const merchantRoutes: RouteRecordRaw[] = [
         },
       },
       {
+        path: 'shipping-templates',
+        name: 'shipping-templates',
+        component: () => import('@/views/shipping/ShippingTemplatesView.vue'),
+        meta: {
+          title: '运费模板管理',
+          allowedRoles: ['OWNER', 'OPERATOR'],
+        },
+      },
+      {
+        path: 'coupons',
+        name: 'coupons',
+        component: () => import('@/views/coupons/CouponsView.vue'),
+        meta: {
+          title: '店铺优惠券管理',
+          allowedRoles: ['OWNER', 'OPERATOR'],
+        },
+      },
+      {
         path: 'orders',
         name: 'orders',
         component: () => import('@/views/orders/OrdersView.vue'),

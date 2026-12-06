@@ -73,6 +73,22 @@ async function createMerchantProductUi(
   await harness.waitUntil(() => ctx.wrapper.find('[data-testid="open-create-spu-btn"]').exists(), 'open create spu btn')
   await ctx.wrapper.get('[data-testid="open-create-spu-btn"]').trigger('click')
   await harness.waitUntil(() => ctx.wrapper.find('[data-testid="create-spu-code"]').exists(), 'merchant create spu modal')
+  if (opts.categoryId) {
+    await harness.waitUntil(() => {
+      const el = ctx.wrapper.find('[data-testid="create-spu-category"]')
+      if (!el.exists()) return false
+      if (el.element.tagName !== 'SELECT') return true
+      return el.find(`option[value="${opts.categoryId}"]`).exists()
+    }, `category option ${opts.categoryId}`)
+  }
+  if (opts.shippingTemplateId) {
+    await harness.waitUntil(() => {
+      const el = ctx.wrapper.find('#spu-ship-tpl')
+      if (!el.exists()) return false
+      if (el.element.tagName !== 'SELECT') return true
+      return el.find(`option[value="${opts.shippingTemplateId}"]`).exists()
+    }, `shipping template option ${opts.shippingTemplateId}`)
+  }
   await ctx.wrapper.get('[data-testid="create-spu-code"]').setValue(opts.spuCode)
   await ctx.wrapper.get('[data-testid="create-spu-category"]').setValue(opts.categoryId)
   await ctx.wrapper.get('[data-testid="create-spu-title"]').setValue(opts.title)
@@ -486,14 +502,15 @@ describe('Path B (mall-app-b2b2c) Full-Stack Zero-Balance Tri-Portal E2E', () =>
       'ship btn for subOrderA',
     )
     await merchantOp.wrapper.get(`[data-testid="ship-order-${subOrderA.order.orderNo}"]`).trigger('click')
-    await harness.waitUntil(() => merchantOp.wrapper.find('[data-testid="ship-tracking-no"]').exists(), 'ship modal')
+    await harness.waitUntil(
+      () =>
+        merchantOp.wrapper.find('[data-testid="ship-tracking-no"]').exists() &&
+        merchantOp.wrapper.find('[data-testid="ship-item-check-0"]').exists() &&
+        merchantOp.wrapper.find('[data-testid="ship-item-check-1"]').exists(),
+      'ship modal with loaded order items',
+    )
     await merchantOp.wrapper.get('[data-testid="ship-tracking-no"]').setValue('SF-B2B-A001')
-    await merchantOp.wrapper.get('[data-testid="ship-item-id-0"]').setValue(subOrderA.items[0]!.id)
     await merchantOp.wrapper.get('[data-testid="ship-item-qty-0"]').setValue('1')
-    const addShipLineBtn = merchantOp.wrapper.findAll('button').find((b) => b.text().includes('添加明细行'))!
-    await addShipLineBtn.trigger('click')
-    await harness.waitUntil(() => merchantOp.wrapper.find('[data-testid="ship-item-id-1"]').exists(), 'second ship line')
-    await merchantOp.wrapper.get('[data-testid="ship-item-id-1"]').setValue(subOrderA.items[1]!.id)
     await merchantOp.wrapper.get('[data-testid="ship-item-qty-1"]').setValue('1')
     await merchantOp.wrapper.get('[data-testid="ship-submit-btn"]').trigger('click')
     await harness.waitUntil(
@@ -728,9 +745,13 @@ describe('Path B (mall-app-b2b2c) Full-Stack Zero-Balance Tri-Portal E2E', () =>
       'ship btn for subOrderB',
     )
     await merchantBeta.wrapper.get(`[data-testid="ship-order-${subOrderB.order.orderNo}"]`).trigger('click')
-    await harness.waitUntil(() => merchantBeta.wrapper.find('[data-testid="ship-tracking-no"]').exists(), 'ship modal for subOrderB')
+    await harness.waitUntil(
+      () =>
+        merchantBeta.wrapper.find('[data-testid="ship-tracking-no"]').exists() &&
+        merchantBeta.wrapper.find('[data-testid="ship-item-check-0"]').exists(),
+      'ship modal for subOrderB',
+    )
     await merchantBeta.wrapper.get('[data-testid="ship-tracking-no"]').setValue('SF-B2B-B001')
-    await merchantBeta.wrapper.get('[data-testid="ship-item-id-0"]').setValue(subOrderB.items[0]!.id)
     await merchantBeta.wrapper.get('[data-testid="ship-item-qty-0"]').setValue('1')
     await merchantBeta.wrapper.get('[data-testid="ship-submit-btn"]').trigger('click')
     await harness.waitUntil(
@@ -1168,11 +1189,12 @@ describe('Path B (mall-app-b2b2c) Full-Stack Zero-Balance Tri-Portal E2E', () =>
     )
     await merchantBetaShip2.wrapper.get(`[data-testid="ship-order-${subOrderB2.order.orderNo}"]`).trigger('click')
     await harness.waitUntil(
-      () => merchantBetaShip2.wrapper.find('[data-testid="ship-tracking-no"]').exists(),
+      () =>
+        merchantBetaShip2.wrapper.find('[data-testid="ship-tracking-no"]').exists() &&
+        merchantBetaShip2.wrapper.find('[data-testid="ship-item-check-0"]').exists(),
       'ship modal for subOrderB2',
     )
     await merchantBetaShip2.wrapper.get('[data-testid="ship-tracking-no"]').setValue('SF-B2B-B002')
-    await merchantBetaShip2.wrapper.get('[data-testid="ship-item-id-0"]').setValue(subOrderB2.items[0]!.id)
     await merchantBetaShip2.wrapper.get('[data-testid="ship-item-qty-0"]').setValue('1')
     await merchantBetaShip2.wrapper.get('[data-testid="ship-submit-btn"]').trigger('click')
     await harness.waitUntil(

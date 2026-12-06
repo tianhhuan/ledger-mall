@@ -25,6 +25,7 @@ const STATUS_MAP: Record<string, StatusPreset> = {
   DRAFT: { label: '草稿', variant: 'neutral' },
   ON_SALE: { label: '在售中', variant: 'success' },
   OFF_SALE: { label: '已下架', variant: 'neutral' },
+  FORCE_OFF_SHELF: { label: '平台强制下架', variant: 'danger' },
   NOT_SUBMITTED: { label: '未提审', variant: 'neutral' },
   PENDING: { label: '待审核', variant: 'warning' },
   APPROVED: { label: '已通过', variant: 'success' },

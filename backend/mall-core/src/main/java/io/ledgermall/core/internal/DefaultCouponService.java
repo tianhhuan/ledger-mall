@@ -51,6 +51,15 @@ public final class DefaultCouponService implements CouponService {
             String name = requireNonBlank(command.name(), "name", 128);
             require(command.discountType() != null, "discountType", "discountType is required");
             require(command.fundingParty() != null, "fundingParty", "fundingParty is required");
+            if (!scope.isAdminPlatform()) {
+                if (command.fundingParty() != FundingParty.MERCHANT) {
+                    return Future.failedFuture(new MallException(
+                            MallErrorCode.MERCHANT_SCOPE_DENIED, "fundingParty",
+                            "Merchant coupon templates only support fundingParty=MERCHANT"));
+                }
+                require(command.platformShareBps() == 0, "platformShareBps",
+                        "Merchant coupon templates require platformShareBps = 0");
+            }
             validateFundingShare(command.fundingParty(), command.platformShareBps());
             require(command.thresholdCents() >= 0, "thresholdCents", "thresholdCents must be >= 0");
             require(command.discountValue() > 0, "discountValue", "discountValue must be positive");
@@ -111,6 +120,18 @@ public final class DefaultCouponService implements CouponService {
                 return merchantGuard.merchantFilter(scope, "merchant_id")
                         .compose(filter -> repository.listTemplates(pool, scope.tenantId(), filter, query));
             });
+        });
+    }
+
+    @Override
+    public Future<PageResult<CouponTemplate>> listStoreTemplates(MallScope scope, Long merchantId,
+                                                                 int page, int pageSize) {
+        return checked(() -> {
+            require(scope != null, "scope", "scope is required");
+            require(page >= 1, "page", "page must be >= 1");
+            require(pageSize >= 1 && pageSize <= 100, "pageSize", "pageSize must be between 1 and 100");
+            require(merchantId == null || merchantId >= 0, "merchantId", "merchantId must be >= 0");
+            return repository.listStoreTemplates(pool, scope.tenantId(), merchantId, page, pageSize);
         });
     }
 

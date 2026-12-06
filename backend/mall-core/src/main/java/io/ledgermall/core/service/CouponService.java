@@ -23,6 +23,8 @@ public interface CouponService {
 
     Future<PageResult<CouponTemplate>> listAdminTemplates(MallScope scope, ListCouponTemplatesQuery query);
 
+    Future<PageResult<CouponTemplate>> listStoreTemplates(MallScope scope, Long merchantId, int page, int pageSize);
+
     Future<UserCoupon> claimCoupon(MallScope scope, long memberId, long templateId);
 
     Future<UserCoupon> claimCouponWithConnection(SqlConnection conn, MallScope scope, long memberId, long templateId);

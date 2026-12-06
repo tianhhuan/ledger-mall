@@ -9,6 +9,8 @@ export interface MerchantNavItem {
     | 'overview'
     | 'operators'
     | 'products'
+    | 'shipping'
+    | 'coupons'
     | 'orders'
     | 'afterSales'
     | 'settlements'
@@ -55,6 +57,22 @@ export const MERCHANT_NAVIGATION: MerchantNavGroup[] = [
         path: '/products',
         routeName: 'products',
         icon: 'products',
+        allowedRoles: ['OWNER', 'OPERATOR'],
+      },
+      {
+        id: 'shipping-templates',
+        title: '运费模板管理',
+        path: '/shipping-templates',
+        routeName: 'shipping-templates',
+        icon: 'shipping',
+        allowedRoles: ['OWNER', 'OPERATOR'],
+      },
+      {
+        id: 'coupons',
+        title: '店铺优惠券',
+        path: '/coupons',
+        routeName: 'coupons',
+        icon: 'coupons',
         allowedRoles: ['OWNER', 'OPERATOR'],
       },
       {

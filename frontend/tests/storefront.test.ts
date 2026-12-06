@@ -10,6 +10,7 @@ import StorefrontShell from '@storefront/layout/StorefrontShell.vue'
 import CartView from '@storefront/views/cart/CartView.vue'
 import PayView from '@storefront/views/pay/PayView.vue'
 import LoyaltyView from '@storefront/views/loyalty/LoyaltyView.vue'
+import CouponsView from '@storefront/views/coupons/CouponsView.vue'
 import OrderDetailView from '@storefront/views/orders/OrderDetailView.vue'
 
 function createMemoryStorage(): StorageLike {
@@ -700,6 +701,232 @@ describe('Storefront paths, realm isolation, cart grouping, mock pay gate, loyal
     expect(wrapper.find('[data-testid="shipment-card-YTO200002"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="confirm-receipt-btn"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="after-sale-status-AS-401"]').text()).toContain('待商户审核')
+    expect(wrapper.get('[data-testid="inspect-after-sale-AS-401"]').exists()).toBe(true)
     wrapper.unmount()
+  })
+
+  it('lists public claimable coupons on CouponsView and displays order after-sale detail logs', async () => {
+    const storage = createMemoryStorage()
+    const tokenStore = createRealmTokenStore('member', storage)
+    tokenStore.setSession({ accessToken: 'member-jwt' })
+
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = typeof input === 'string' ? input : (input as Request).url
+      if (url.endsWith('/api/v1/system/modules')) {
+        return jsonResponse({ items: [{ code: 'mall', enabled: true, source: 'config' }] })
+      }
+      if (url.endsWith('/api/v1/mall/members/me')) return jsonResponse(sampleMember)
+      if (url.includes('/api/v1/mall/cart')) {
+        return jsonResponse({ memberId: '1001', items: [], selectedSubtotalCents: 0, selectedTotalQty: 0 })
+      }
+      if (url.includes('/api/v1/mall/coupons/templates')) {
+        return jsonResponse({
+          items: [
+            {
+              id: '501',
+              tenantId: 'default',
+              merchantId: '0',
+              templateCode: 'PUB_CPN_1',
+              name: '公开测试满减券',
+              discountType: 'FIXED_AMOUNT',
+              fundingParty: 'PLATFORM',
+              platformShareBps: 10000,
+              thresholdCents: 5000,
+              discountValue: 500,
+              maxDiscountCents: 0,
+              totalQuota: 50,
+              issuedQty: 5,
+              perMemberLimit: 1,
+              validFrom: '2026-01-01T00:00:00Z',
+              validTo: '2026-12-31T23:59:59Z',
+              status: 'ACTIVE',
+              version: 1,
+              createdAt: '2026-01-01T00:00:00Z',
+              updatedAt: '2026-01-01T00:00:00Z',
+            },
+          ],
+          total: 1,
+          page: 1,
+          pageSize: 20,
+        })
+      }
+      if (url.endsWith('/api/v1/mall/coupons/501/claim')) {
+        return jsonResponse({
+          id: '9001',
+          tenantId: 'default',
+          couponNo: 'CPN-PUB-9001',
+          templateId: '501',
+          templateName: '公开测试满减券',
+          memberId: '1001',
+          merchantId: '0',
+          discountType: 'FIXED_AMOUNT',
+          fundingParty: 'PLATFORM',
+          platformShareBps: 10000,
+          thresholdCents: 5000,
+          discountValue: 500,
+          maxDiscountCents: 0,
+          status: 'AVAILABLE',
+          validFrom: '2026-01-01T00:00:00Z',
+          validTo: '2026-12-31T23:59:59Z',
+          version: 1,
+          createdAt: '2026-01-01T00:00:00Z',
+        })
+      }
+      if (url.includes('/api/v1/mall/coupons/mine')) {
+        return jsonResponse({ items: [] })
+      }
+      if (url.endsWith('/api/v1/mall/after-sales/AS-401')) {
+        return jsonResponse({
+          afterSale: {
+            id: '401',
+            tenantId: 'default',
+            afterSaleNo: 'AS-401',
+            idempotencyKey: 'as_401',
+            orderId: '801',
+            orderNo: 'ORD-801',
+            payOrderNo: 'PAY-901',
+            memberId: '1001',
+            merchantId: '2001',
+            afterSaleType: 'REFUND_ONLY',
+            status: 'MERCHANT_REVIEWING',
+            reasonCode: 'QUALITY_ISSUE',
+            orderSettledSnapshot: false,
+            refundGoodsCents: 9750,
+            refundShippingCents: 0,
+            refundBuyerCents: 9750,
+            refundPlatformPromoCents: 250,
+            refundMerchantPromoCents: 0,
+            refundCommissionCents: 0,
+            restockOnRefund: true,
+            version: 1,
+            createdAt: '2026-01-01T03:00:00.000Z',
+            updatedAt: '2026-01-01T03:00:00.000Z',
+          },
+          items: [
+            {
+              id: '4011',
+              afterSaleId: '401',
+              afterSaleNo: 'AS-401',
+              orderId: '801',
+              orderItemId: '991',
+              skuId: '101',
+              quantity: 1,
+              refundBuyerCents: 9750,
+              refundPlatformPromoCents: 250,
+              refundMerchantPromoCents: 0,
+              createdAt: '2026-01-01T03:00:00.000Z',
+            },
+          ],
+          logs: [
+            {
+              id: '11',
+              afterSaleId: '401',
+              action: 'BUYER_APPLY',
+              toStatus: 'MERCHANT_REVIEWING',
+              actorType: 'BUYER',
+              actorId: '1001',
+              remark: '买错颜色',
+              createdAt: '2026-01-01T03:00:00.000Z',
+            },
+          ],
+        })
+      }
+      if (url.endsWith('/api/v1/mall/orders/ORD-801')) {
+        return jsonResponse({
+          order: {
+            id: '801',
+            tenantId: 'default',
+            orderNo: 'ORD-801',
+            payOrderId: '901',
+            payOrderNo: 'PAY-901',
+            memberId: '1001',
+            merchantId: '2001',
+            goodsAmountCents: 10000,
+            shippingAmountCents: 0,
+            totalDiscountCents: 0,
+            platformDiscountCents: 0,
+            merchantDiscountCents: 0,
+            payableAmountCents: 10000,
+            refundedAmountCents: 0,
+            shippingRefundedCents: 0,
+            settledPlatformPromoCents: 0,
+            settledCommissionCents: 0,
+            refundedPlatformPromoCents: 0,
+            refundedCommissionCents: 0,
+            status: 'SHIPPED',
+            receiverName: '张三',
+            receiverMobile: '13800000000',
+            receiverAddress: '上海市',
+            version: 1,
+            createdAt: '2026-01-01T00:00:00Z',
+            updatedAt: '2026-01-01T00:00:00Z',
+          },
+          items: [],
+          promoAllocations: [],
+        })
+      }
+      if (url.endsWith('/api/v1/mall/orders/ORD-801/shipments')) return jsonResponse({ items: [] })
+      if (url.includes('/api/v1/mall/after-sales')) {
+        return jsonResponse({
+          items: [
+            {
+              id: '401',
+              tenantId: 'default',
+              afterSaleNo: 'AS-401',
+              idempotencyKey: 'as_401',
+              orderId: '801',
+              orderNo: 'ORD-801',
+              payOrderNo: 'PAY-901',
+              memberId: '1001',
+              merchantId: '2001',
+              afterSaleType: 'REFUND_ONLY',
+              status: 'MERCHANT_REVIEWING',
+              reasonCode: 'QUALITY_ISSUE',
+              orderSettledSnapshot: false,
+              refundGoodsCents: 9750,
+              refundShippingCents: 0,
+              refundBuyerCents: 9750,
+              refundPlatformPromoCents: 250,
+              refundMerchantPromoCents: 0,
+              refundCommissionCents: 0,
+              restockOnRefund: true,
+              version: 1,
+              createdAt: '2026-01-01T03:00:00.000Z',
+              updatedAt: '2026-01-01T03:00:00.000Z',
+            },
+          ],
+          total: 1,
+          page: 1,
+          pageSize: 50,
+        })
+      }
+      return jsonResponse({}, 404)
+    })
+
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    configureStorefrontApi(createStorefrontApi({ storage, fetch: fetchMock }))
+    const router = createStorefrontRouter(pinia, { history: createTestRouterHistory() })
+
+    await router.push('/coupons')
+    await router.isReady()
+    const cpnW = mount(CouponsView, { global: { plugins: [pinia, router] } })
+    await flushPromises()
+    expect(cpnW.find('[data-testid="claimable-template-card-501"]').exists()).toBe(true)
+    await cpnW.find('[data-testid="claim-template-btn-501"]').trigger('click')
+    await flushPromises()
+    expect(cpnW.find('[data-testid="recently-claimed-card"]').exists()).toBe(true)
+    cpnW.unmount()
+
+    await router.push('/orders/ORD-801')
+    await router.isReady()
+    const odW = mount(OrderDetailView, {
+      global: { plugins: [pinia, router], stubs: { DialogPortal: { template: '<div><slot /></div>' } } },
+    })
+    await flushPromises()
+    await odW.find('[data-testid="inspect-after-sale-AS-401"]').trigger('click')
+    await flushPromises()
+    expect(odW.find('[data-testid="storefront-as-log-11"]').text()).toContain('买错颜色')
+    odW.unmount()
   })
 })

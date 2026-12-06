@@ -34,6 +34,8 @@ export type SpuView = MerchantSchemas['MallSpuView']
 export type SpuDetailView = MerchantSchemas['MallSpuDetailView']
 export type SpuPage = MerchantSchemas['MallSpuPage']
 export type SpuCreateRequest = MerchantSchemas['MallSpuCreateRequest']
+export type SpuUpdateRequest = MerchantSchemas['MallSpuUpdateRequest']
+export type MerchantSpuSaleStatusRequest = MerchantSchemas['MallMerchantSpuSaleStatusRequest']
 export type SkuCreateRequest = MerchantSchemas['MallSkuCreateRequest']
 export type AdminSkuView = MerchantSchemas['MallAdminSkuView']
 export type SaleStatus = MerchantSchemas['MallSaleStatus']
@@ -41,8 +43,30 @@ export type AuditStatus = MerchantSchemas['MallAuditStatus']
 export type ItemType = MerchantSchemas['MallItemType']
 export type StoreSpuDetailView = MerchantSchemas['MallStoreSpuDetailView']
 
+export type InventoryView = MerchantSchemas['MallInventoryView']
+export type InventoryAdjustRequest = MerchantSchemas['MallInventoryAdjustRequest']
+export type InventoryAdjustResponse = MerchantSchemas['MallInventoryAdjustResponse']
+export type InventoryLogView = MerchantSchemas['MallInventoryLogView']
+export type InventoryLogPage = MerchantSchemas['MallInventoryLogPage']
+
+export type ShippingChargeType = MerchantSchemas['MallShippingChargeType']
+export type ShippingTemplateStatus = MerchantSchemas['MallShippingTemplateStatus']
+export type ShippingTemplateRuleInput = MerchantSchemas['MallShippingTemplateRuleInput']
+export type ShippingTemplateDetailView = MerchantSchemas['MallShippingTemplateDetailView']
+export type ShippingTemplateDetailPage = MerchantSchemas['MallShippingTemplateDetailPage']
+export type ShippingTemplateCreateRequest = MerchantSchemas['MallShippingTemplateCreateRequest']
+export type ShippingTemplateUpdateRequest = MerchantSchemas['MallShippingTemplateUpdateRequest']
+
+export type CouponDiscountType = MerchantSchemas['MallCouponDiscountType']
+export type CouponTemplateStatus = MerchantSchemas['MallCouponTemplateStatus']
+export type CouponTemplateView = MerchantSchemas['MallCouponTemplateView']
+export type CouponTemplatePage = MerchantSchemas['MallCouponTemplatePage']
+export type CreateCouponTemplateRequest = MerchantSchemas['MallCreateCouponTemplateRequest']
+
 export type OrderStatus = MerchantSchemas['MallOrderStatus']
 export type OrderView = MerchantSchemas['MallOrderView']
+export type OrderItemView = MerchantSchemas['MallOrderItemView']
+export type OrderDetailView = MerchantSchemas['MallOrderDetailView']
 export type OrderPage = MerchantSchemas['MallOrderPage']
 export type CreateShipmentRequest = MerchantSchemas['MallCreateShipmentRequest']
 export type ShipmentItemInput = MerchantSchemas['MallShipmentItemInput']
@@ -54,6 +78,7 @@ export type AfterSaleView = MerchantSchemas['MallAfterSaleView']
 export type AfterSalePage = MerchantSchemas['MallAfterSalePage']
 export type AfterSaleDetailView = MerchantSchemas['MallAfterSaleDetailView']
 export type ReviewAfterSaleRequest = MerchantSchemas['MallReviewAfterSaleRequest']
+export type ConfirmReturnReceiptRequest = MerchantSchemas['MallConfirmReturnReceiptRequest']
 
 export type SettlementStatus = MerchantSchemas['MallB2b2cSettlementStatus']
 export type SettlementView = MerchantSchemas['MallB2b2cSettlementView']
@@ -219,10 +244,44 @@ export function createMerchantApi(options: CreateMerchantApiOptions = {}) {
     async createSpu(body: SpuCreateRequest): Promise<SpuDetailView> {
       return unwrapData(await client.POST('/api/v1/mall/merchant/spus', { body }))
     },
+    async getSpu(id: string): Promise<SpuDetailView> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/merchant/spus/{id}', {
+          params: { path: { id } },
+        }),
+      )
+    },
+    async updateSpu(id: string, body: SpuUpdateRequest): Promise<SpuDetailView> {
+      return unwrapData(
+        await client.PUT('/api/v1/mall/merchant/spus/{id}', {
+          params: { path: { id } },
+          body,
+        }),
+      )
+    },
+    async addSku(spuId: string, body: SkuCreateRequest): Promise<AdminSkuView> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/merchant/spus/{id}/skus', {
+          params: { path: { id: spuId } },
+          body,
+        }),
+      )
+    },
     async publishSpu(id: string): Promise<SpuDetailView> {
       return unwrapData(
         await client.POST('/api/v1/mall/merchant/spus/{id}/publish', {
           params: { path: { id } },
+        }),
+      )
+    },
+    async changeSpuSaleStatus(
+      id: string,
+      body: MerchantSpuSaleStatusRequest,
+    ): Promise<SpuDetailView> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/merchant/spus/{id}/sale-status', {
+          params: { path: { id } },
+          body,
         }),
       )
     },
@@ -231,6 +290,87 @@ export function createMerchantApi(options: CreateMerchantApiOptions = {}) {
         await client.GET('/api/v1/mall/spus/{id}', {
           params: { path: { id } },
         }),
+      )
+    },
+
+    // Inventory
+    async getInventory(skuId: string): Promise<InventoryView> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/merchant/inventory/{skuId}', {
+          params: { path: { skuId } },
+        }),
+      )
+    },
+    async adjustInventory(
+      skuId: string,
+      body: InventoryAdjustRequest,
+    ): Promise<InventoryAdjustResponse> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/merchant/inventory/{skuId}/adjust', {
+          params: { path: { skuId } },
+          body,
+        }),
+      )
+    },
+    async listInventoryLogs(
+      skuId: string,
+      query?: { page?: number; pageSize?: number },
+    ): Promise<InventoryLogPage> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/merchant/inventory/{skuId}/logs', {
+          params: { path: { skuId }, query },
+        }),
+      )
+    },
+
+    // Shipping templates
+    async listShippingTemplates(query?: {
+      page?: number
+      pageSize?: number
+      status?: ShippingTemplateStatus
+    }): Promise<ShippingTemplateDetailPage> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/merchant/shipping-templates', {
+          params: { query },
+        }),
+      )
+    },
+    async createShippingTemplate(
+      body: ShippingTemplateCreateRequest,
+    ): Promise<ShippingTemplateDetailView> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/merchant/shipping-templates', { body }),
+      )
+    },
+    async updateShippingTemplate(
+      id: string,
+      body: ShippingTemplateUpdateRequest,
+    ): Promise<ShippingTemplateDetailView> {
+      return unwrapData(
+        await client.PUT('/api/v1/mall/merchant/shipping-templates/{id}', {
+          params: { path: { id } },
+          body,
+        }),
+      )
+    },
+
+    // Coupon templates (MERCHANT funded only, platformShareBps=0)
+    async listCouponTemplates(query?: {
+      page?: number
+      pageSize?: number
+      status?: CouponTemplateStatus
+    }): Promise<CouponTemplatePage> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/merchant/coupon-templates', {
+          params: { query },
+        }),
+      )
+    },
+    async createCouponTemplate(
+      body: CreateCouponTemplateRequest,
+    ): Promise<CouponTemplateView> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/merchant/coupon-templates', { body }),
       )
     },
 
@@ -247,6 +387,21 @@ export function createMerchantApi(options: CreateMerchantApiOptions = {}) {
           params: { query },
         }),
       )
+    },
+    async getOrder(orderNo: string): Promise<OrderDetailView> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/merchant/orders/{orderNo}', {
+          params: { path: { orderNo } },
+        }),
+      )
+    },
+    async listOrderShipments(orderNo: string): Promise<ShipmentDetailView[]> {
+      const res = unwrapData(
+        await client.GET('/api/v1/mall/merchant/orders/{orderNo}/shipments', {
+          params: { path: { orderNo } },
+        }),
+      )
+      return res.items
     },
     async createShipment(
       orderNo: string,
@@ -289,6 +444,17 @@ export function createMerchantApi(options: CreateMerchantApiOptions = {}) {
         await client.POST('/api/v1/mall/merchant/after-sales/{afterSaleNo}/review', {
           params: { path: { afterSaleNo } },
           body,
+        }),
+      )
+    },
+    async confirmReturnReceipt(
+      afterSaleNo: string,
+      body?: ConfirmReturnReceiptRequest,
+    ): Promise<AfterSaleDetailView> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/merchant/after-sales/{afterSaleNo}/confirm-receipt', {
+          params: { path: { afterSaleNo } },
+          body: body ?? {},
         }),
       )
     },

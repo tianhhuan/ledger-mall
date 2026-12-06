@@ -8,6 +8,8 @@ import {
   ShieldCheck,
   ShoppingBag,
   Store,
+  Tag,
+  Truck,
   Users,
   Wallet,
 } from '@lucide/vue'
@@ -33,6 +35,8 @@ const iconMap: Record<MerchantNavItem['icon'], unknown> = {
   overview: LayoutDashboard,
   operators: Users,
   products: Package,
+  shipping: Truck,
+  coupons: Tag,
   orders: ShoppingBag,
   afterSales: ShieldCheck,
   settlements: ReceiptText,

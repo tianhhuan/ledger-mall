@@ -2,6 +2,7 @@ package io.ledgermall.extension;
 
 import io.adminplatform.api.ApiException;
 import io.adminplatform.infra.BizIdGenerator;
+import io.adminplatform.infra.RedisDistributedLock;
 import io.ledgermall.core.model.PageResult;
 import io.ledgermall.core.spi.MallLedgerPort;
 import io.ledgermall.core.spi.MallLedgerPort.AccountMismatchSummary;
@@ -32,12 +33,13 @@ import org.slf4j.LoggerFactory;
  */
 public final class MallOpsReconcileService {
     private static final Logger LOG = LoggerFactory.getLogger(MallOpsReconcileService.class);
-    public static final String LOCK_NAME = "reconcile_patrol";
+    public static final String LOCK_NAME = "mall:lock:reconcile_patrol";
     private static final long LOCK_TTL_MS = 60_000L;
 
     private final Vertx vertx;
     private final Pool pool;
     private final RedisDistributedLock distributedLock;
+    private final String lockKey;
     private final MallLedgerPort ledgerPort;
     private final BizIdGenerator idGenerator;
     private final String ledgerCode;
@@ -55,9 +57,23 @@ public final class MallOpsReconcileService {
                                    String ledgerCode,
                                    boolean scheduleEnabled,
                                    long intervalSeconds) {
+        this(vertx, pool, redis, "admin-platform:", ledgerPort, idGenerator,
+                ledgerCode, scheduleEnabled, intervalSeconds);
+    }
+
+    public MallOpsReconcileService(Vertx vertx,
+                                   Pool pool,
+                                   Redis redis,
+                                   String redisPrefix,
+                                   MallLedgerPort ledgerPort,
+                                   BizIdGenerator idGenerator,
+                                   String ledgerCode,
+                                   boolean scheduleEnabled,
+                                   long intervalSeconds) {
         this.vertx = Objects.requireNonNull(vertx, "vertx");
         this.pool = Objects.requireNonNull(pool, "pool");
         this.distributedLock = new RedisDistributedLock(Objects.requireNonNull(redis, "redis"));
+        this.lockKey = normalizePrefix(redisPrefix) + LOCK_NAME;
         this.ledgerPort = Objects.requireNonNull(ledgerPort, "ledgerPort");
         this.idGenerator = Objects.requireNonNull(idGenerator, "idGenerator");
         this.ledgerCode = (ledgerCode == null || ledgerCode.isBlank()) ? "mall-default" : ledgerCode.strip();
@@ -139,13 +155,13 @@ public final class MallOpsReconcileService {
         if (stopped) {
             return Future.succeededFuture(null);
         }
-        return distributedLock.tryAcquire(LOCK_NAME, LOCK_TTL_MS).compose(maybeLease -> {
+        return distributedLock.tryAcquire(lockKey, LOCK_TTL_MS).compose(maybeLease -> {
             if (maybeLease.isEmpty()) {
                 if (manual) {
                     return Future.failedFuture(new ApiException(
                             409, "MALL_OPS_JOB_RUNNING", "Reconciliation patrol job is already running"));
                 }
-                LOG.debug("Skipping scheduled reconciliation patrol; lock {} is held", LOCK_NAME);
+                LOG.debug("Skipping scheduled reconciliation patrol; lock {} is held", lockKey);
                 return Future.succeededFuture(null);
             }
             RedisDistributedLock.LockLease lease = maybeLease.get();
@@ -265,6 +281,11 @@ public final class MallOpsReconcileService {
 
     private static LocalDateTime utc(Instant instant) {
         return LocalDateTime.ofInstant(instant.truncatedTo(ChronoUnit.MILLIS), ZoneOffset.UTC);
+    }
+
+    private static String normalizePrefix(String rawPrefix) {
+        String prefix = rawPrefix == null || rawPrefix.isBlank() ? "admin-platform:" : rawPrefix.strip();
+        return prefix.endsWith(":") ? prefix : prefix + ":";
     }
 
     public record ReconcileLogRecord(

@@ -165,6 +165,34 @@ final class CouponRepository {
         });
     }
 
+    Future<PageResult<CouponTemplate>> listStoreTemplates(SqlClient client, String tenantId, Long merchantId,
+                                                          int page, int pageSize) {
+        var where = new StringBuilder(
+                " WHERE tenant_id = ? AND status = 'ACTIVE' AND valid_to > UTC_TIMESTAMP(3) AND issued_qty < total_quota");
+        var params = new ArrayList<Object>();
+        params.add(tenantId);
+        if (merchantId != null) {
+            where.append(" AND merchant_id = ?");
+            params.add(merchantId);
+        }
+        String countSql = "SELECT COUNT(*) FROM mall_coupon_template" + where;
+        int offset = (page - 1) * pageSize;
+        var dataParams = new ArrayList<Object>(params);
+        dataParams.add(pageSize);
+        dataParams.add(offset);
+        String dataSql = "SELECT " + TEMPLATE_COLUMNS + " FROM mall_coupon_template" + where
+                + " ORDER BY id DESC LIMIT ? OFFSET ?";
+        return client.preparedQuery(countSql).execute(io.vertx.sqlclient.Tuple.from(params)).compose(countRs -> {
+            long total = countRs.iterator().next().getLong(0);
+            if (total == 0) {
+                return Future.succeededFuture(new PageResult<>(List.of(), 0L, page, pageSize));
+            }
+            return client.preparedQuery(dataSql).execute(io.vertx.sqlclient.Tuple.from(dataParams))
+                    .map(rs -> new PageResult<>(rows(rs, CouponRepository::mapTemplate),
+                            total, page, pageSize));
+        });
+    }
+
     static CouponTemplate mapTemplate(Row row) {
         return new CouponTemplate(
                 row.getLong("id"),

@@ -189,9 +189,11 @@ describe('Path A (mall-app-b2c) Full-Stack Tri-Portal E2E', () => {
     await harness.waitUntil(() => storefront.wrapper.find('[data-testid="cart-badge"]').text() === '2', 'cart badge 2')
 
     await storefront.navigate('/coupons')
-    await harness.waitUntil(() => storefront.wrapper.find('[data-testid="claim-template-id"]').exists(), 'claim coupon input')
-    await storefront.wrapper.get('[data-testid="claim-template-id"]').setValue(couponTemplateId)
-    await storefront.wrapper.get('[data-testid="claim-coupon-btn"]').trigger('click')
+    await harness.waitUntil(
+      () => storefront.wrapper.find(`[data-testid="claim-template-btn-${couponTemplateId}"]`).exists(),
+      'claimable coupon card button',
+    )
+    await storefront.wrapper.get(`[data-testid="claim-template-btn-${couponTemplateId}"]`).trigger('click')
     await harness.waitUntil(
       () => storefront.wrapper.find('[data-testid="recently-claimed-card"]').exists(),
       'recently claimed card',

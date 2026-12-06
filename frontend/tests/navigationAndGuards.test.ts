@@ -77,6 +77,7 @@ describe('Dynamic module discovery & route guard matrix', () => {
     expect(b2cPaths).toEqual([
       '/',
       '/ops/reconcile',
+      '/members',
       '/catalog/categories',
       '/catalog/products',
       '/trade/orders',
@@ -96,6 +97,7 @@ describe('Dynamic module discovery & route guard matrix', () => {
     expect(b2b2cPaths).toEqual([
       '/',
       '/ops/reconcile',
+      '/members',
       '/catalog/categories',
       '/catalog/products',
       '/trade/orders',
@@ -197,6 +199,10 @@ describe('Dynamic module discovery & route guard matrix', () => {
 
     await router.push('/ops/reconcile')
     expect(router.currentRoute.value.path).toBe('/ops/reconcile')
+
+    await router.push('/members')
+    expect(router.currentRoute.value.path).toBe('/403')
+    expect(router.currentRoute.value.query.permission).toBe('mall:member:read')
 
     const calledUrls = fetchSpy.mock.calls.map(([input]) => (input as Request).url)
     expect(calledUrls.some((u) => u.includes('/b2c/'))).toBe(false)

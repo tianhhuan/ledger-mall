@@ -196,7 +196,7 @@ public final class MallExtension implements AdminExtension {
         String effectiveLedgerCode = (ledgerCodeOverride == null || ledgerCodeOverride.isBlank())
                 ? "mall-default" : ledgerCodeOverride.strip();
         var reconcileService = new MallOpsReconcileService(
-                vertx, pool, redis, ledgerPort, idGenerator,
+                vertx, pool, redis, redisPrefix, ledgerPort, idGenerator,
                 effectiveLedgerCode, reconcileEnabled, reconcileIntervalSeconds);
         context.registerService(MallOpsReconcileService.class, reconcileService);
     }

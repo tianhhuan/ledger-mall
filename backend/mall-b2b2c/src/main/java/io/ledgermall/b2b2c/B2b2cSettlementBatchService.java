@@ -33,6 +33,7 @@ public final class B2b2cSettlementBatchService {
     private final Vertx vertx;
     private final Pool pool;
     private final RedisDistributedLock distributedLock;
+    private final String lockKey;
     private final MerchantSettlementService settlementService;
     private final BizIdGenerator idGenerator;
     private final boolean scheduleEnabled;
@@ -50,9 +51,23 @@ public final class B2b2cSettlementBatchService {
                                        boolean scheduleEnabled,
                                        long intervalSeconds,
                                        long windowHours) {
+        this(vertx, pool, redis, "admin-platform:", settlementService, idGenerator,
+                scheduleEnabled, intervalSeconds, windowHours);
+    }
+
+    public B2b2cSettlementBatchService(Vertx vertx,
+                                       Pool pool,
+                                       Redis redis,
+                                       String redisPrefix,
+                                       MerchantSettlementService settlementService,
+                                       BizIdGenerator idGenerator,
+                                       boolean scheduleEnabled,
+                                       long intervalSeconds,
+                                       long windowHours) {
         this.vertx = Objects.requireNonNull(vertx, "vertx");
         this.pool = Objects.requireNonNull(pool, "pool");
         this.distributedLock = new RedisDistributedLock(Objects.requireNonNull(redis, "redis"));
+        this.lockKey = normalizePrefix(redisPrefix) + LOCK_KEY;
         this.settlementService = Objects.requireNonNull(settlementService, "settlementService");
         this.idGenerator = Objects.requireNonNull(idGenerator, "idGenerator");
         this.scheduleEnabled = scheduleEnabled;
@@ -141,14 +156,14 @@ public final class B2b2cSettlementBatchService {
         if (stopped) {
             return Future.succeededFuture(null);
         }
-        return distributedLock.tryAcquire(LOCK_KEY, LOCK_TTL_MS).compose(maybeLease -> {
+        return distributedLock.tryAcquire(lockKey, LOCK_TTL_MS).compose(maybeLease -> {
             if (maybeLease.isEmpty()) {
                 if (manual) {
                     return Future.failedFuture(new B2b2cException(
                             B2b2cErrorCode.SETTLEMENT_JOB_RUNNING, "job",
                             "Settlement batch job is already running"));
                 }
-                LOG.debug("Skipping scheduled B2B2C auto-settlement; lock {} is held", LOCK_KEY);
+                LOG.debug("Skipping scheduled B2B2C auto-settlement; lock {} is held", lockKey);
                 return Future.succeededFuture(null);
             }
             RedisDistributedLock.LockLease lease = maybeLease.get();
@@ -262,6 +277,11 @@ public final class B2b2cSettlementBatchService {
                 instant(row, "started_at"),
                 instant(row, "finished_at"),
                 instant(row, "created_at"));
+    }
+
+    private static String normalizePrefix(String rawPrefix) {
+        String prefix = rawPrefix == null || rawPrefix.isBlank() ? "admin-platform:" : rawPrefix.strip();
+        return prefix.endsWith(":") ? prefix : prefix + ":";
     }
 
     private static final class BatchAccumulator {

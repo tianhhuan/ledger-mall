@@ -15,6 +15,10 @@ import OnboardingView from '@merchant/views/onboarding/OnboardingView.vue'
 import OverviewView from '@merchant/views/overview/OverviewView.vue'
 import WithdrawalsView from '@merchant/views/withdrawals/WithdrawalsView.vue'
 import MerchantAfterSalesView from '@merchant/views/after-sales/AfterSalesView.vue'
+import MerchantProductsView from '@merchant/views/products/ProductsView.vue'
+import MerchantOrdersView from '@merchant/views/orders/OrdersView.vue'
+import MerchantCouponsView from '@merchant/views/coupons/CouponsView.vue'
+import MerchantShippingTemplatesView from '@merchant/views/shipping/ShippingTemplatesView.vue'
 
 function createMemoryStorage(): StorageLike {
   const store = new Map<string, string>()
@@ -97,11 +101,21 @@ describe('Merchant Portal role guards, B2C isolation, 401 eviction, onboarding &
   it('filters navigation and enforces three-role route guard matrix with zero unauthorized API calls', async () => {
     expect(
       filterMerchantNavigation(MERCHANT_NAVIGATION, 'OWNER').flatMap((g) => g.items.map((i) => i.path)),
-    ).toEqual(['/', '/operators', '/products', '/orders', '/after-sales', '/settlements', '/withdrawals'])
+    ).toEqual([
+      '/',
+      '/operators',
+      '/products',
+      '/shipping-templates',
+      '/coupons',
+      '/orders',
+      '/after-sales',
+      '/settlements',
+      '/withdrawals',
+    ])
 
     expect(
       filterMerchantNavigation(MERCHANT_NAVIGATION, 'OPERATOR').flatMap((g) => g.items.map((i) => i.path)),
-    ).toEqual(['/', '/products', '/orders', '/after-sales'])
+    ).toEqual(['/', '/products', '/shipping-templates', '/coupons', '/orders', '/after-sales'])
 
     expect(
       filterMerchantNavigation(MERCHANT_NAVIGATION, 'FINANCE').flatMap((g) => g.items.map((i) => i.path)),
@@ -114,18 +128,28 @@ describe('Merchant Portal role guards, B2C isolation, 401 eviction, onboarding &
     }> = [
       {
         role: 'OWNER',
-        allowed: ['/', '/operators', '/products', '/orders', '/after-sales', '/settlements', '/withdrawals'],
+        allowed: [
+          '/',
+          '/operators',
+          '/products',
+          '/shipping-templates',
+          '/coupons',
+          '/orders',
+          '/after-sales',
+          '/settlements',
+          '/withdrawals',
+        ],
         forbidden: [],
       },
       {
         role: 'OPERATOR',
-        allowed: ['/', '/products', '/orders', '/after-sales'],
+        allowed: ['/', '/products', '/shipping-templates', '/coupons', '/orders', '/after-sales'],
         forbidden: ['/operators', '/settlements', '/withdrawals'],
       },
       {
         role: 'FINANCE',
         allowed: ['/', '/settlements', '/withdrawals'],
-        forbidden: ['/operators', '/products', '/orders', '/after-sales'],
+        forbidden: ['/operators', '/products', '/shipping-templates', '/coupons', '/orders', '/after-sales'],
       },
     ]
 
@@ -765,5 +789,497 @@ describe('Merchant Portal role guards, B2C isolation, 401 eviction, onboarding &
 
     expect(retried).toBe(true)
     expect(wrapper.text()).toContain('已退款')
+  })
+
+  it('supports merchant self-service shipping templates, coupons (MERCHANT/0), FORCE_OFF_SHELF rectify, inventory adjust, order shipments and return confirm-receipt', async () => {
+    const meOp = makeMe('OPERATOR')
+    let couponCreatePayload: Record<string, unknown> | null = null
+    let spuUpdated = false
+    let adjusted = false
+    let receiptConfirmed = false
+
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+      const req = input as Request
+      const url = req.url
+      const method = (init?.method ?? req.method ?? 'GET').toUpperCase()
+      const jsonOk = (data: unknown, status = 200) =>
+        new Response(JSON.stringify(data), {
+          status,
+          headers: { 'Content-Type': 'application/json' },
+        })
+
+      if (url.includes('/api/v1/mall/categories')) {
+        return jsonOk({ items: [] })
+      }
+      if (url.includes('/api/v1/mall/merchant/shipping-templates') && method === 'GET') {
+        return jsonOk({
+          items: [
+            {
+              template: {
+                id: '88',
+                tenantId: 'default',
+                merchantId: '2001',
+                templateCode: 'TPL_MCH',
+                name: '商户自定义运费',
+                chargeType: 'FLAT',
+                freeThresholdCents: 9900,
+                status: 'ACTIVE',
+                version: 1,
+                createdAt: '2026-01-01T00:00:00Z',
+                updatedAt: '2026-01-01T00:00:00Z',
+              },
+              rules: [
+                {
+                  id: '1',
+                  templateId: '88',
+                  regionCode: 'DEFAULT',
+                  firstUnit: 1,
+                  firstFeeCents: 800,
+                  extraUnit: 1,
+                  extraFeeCents: 200,
+                },
+              ],
+            },
+          ],
+          total: 1,
+          page: 1,
+          pageSize: 20,
+        })
+      }
+      if (url.includes('/api/v1/mall/merchant/coupon-templates') && method === 'GET') {
+        return jsonOk({ items: [], total: 0, page: 1, pageSize: 20 })
+      }
+      if (url.endsWith('/api/v1/mall/merchant/coupon-templates') && method === 'POST') {
+        couponCreatePayload = JSON.parse(String(await req.clone().text()))
+        return jsonOk(
+          {
+            id: '701',
+            tenantId: 'default',
+            merchantId: '2001',
+            templateCode: couponCreatePayload?.templateCode,
+            name: couponCreatePayload?.name,
+            discountType: couponCreatePayload?.discountType,
+            fundingParty: 'MERCHANT',
+            platformShareBps: 0,
+            thresholdCents: 5000,
+            discountValue: 1000,
+            maxDiscountCents: 0,
+            totalQuota: 100,
+            issuedQty: 0,
+            perMemberLimit: 1,
+            validFrom: '2026-01-01T00:00:00Z',
+            validTo: '2026-02-01T00:00:00Z',
+            status: 'ACTIVE',
+            version: 1,
+            createdAt: '2026-01-01T00:00:00Z',
+            updatedAt: '2026-01-01T00:00:00Z',
+          },
+          201,
+        )
+      }
+      if (url.includes('/api/v1/mall/merchant/spus/301') && method === 'GET') {
+        return jsonOk({
+          spu: {
+            id: '301',
+            tenantId: 'default',
+            merchantId: '2001',
+            categoryId: '10',
+            spuCode: 'SPU-FORCE-1',
+            title: '合规待整改商品',
+            itemType: 'PHYSICAL',
+            saleStatus: spuUpdated ? 'OFF_SALE' : 'FORCE_OFF_SHELF',
+            auditStatus: spuUpdated ? 'NOT_SUBMITTED' : 'APPROVED',
+            auditRemark: spuUpdated ? null : '违规标题整改',
+            minPriceCents: 1990,
+            maxPriceCents: 1990,
+            version: spuUpdated ? 2 : 1,
+            createdAt: '2026-01-01T00:00:00Z',
+            updatedAt: '2026-01-01T00:00:00Z',
+          },
+          skus: [
+            {
+              id: '3001',
+              tenantId: 'default',
+              merchantId: '2001',
+              spuId: '301',
+              skuCode: 'SKU-3001',
+              skuName: '默认款',
+              spec: { label: '默认' },
+              specHash: 'h',
+              salePriceCents: 1990,
+              marketPriceCents: 2490,
+              costPriceCents: 0,
+              weightGrams: 500,
+              warehouseCode: 'DEFAULT',
+              status: 'ACTIVE',
+              availableQty: adjusted ? 20 : 10,
+              reservedQty: 0,
+              soldQty: 0,
+              version: 1,
+              createdAt: '2026-01-01T00:00:00Z',
+              updatedAt: '2026-01-01T00:00:00Z',
+            },
+          ],
+        })
+      }
+      if (url.endsWith('/api/v1/mall/merchant/spus/301') && method === 'PUT') {
+        spuUpdated = true
+        return jsonOk({
+          spu: {
+            id: '301',
+            tenantId: 'default',
+            merchantId: '2001',
+            categoryId: '10',
+            spuCode: 'SPU-FORCE-1',
+            title: '合规整改后标题',
+            itemType: 'PHYSICAL',
+            saleStatus: 'OFF_SALE',
+            auditStatus: 'NOT_SUBMITTED',
+            auditRemark: null,
+            minPriceCents: 1990,
+            maxPriceCents: 1990,
+            version: 2,
+            createdAt: '2026-01-01T00:00:00Z',
+            updatedAt: '2026-01-01T00:00:00Z',
+          },
+          skus: [],
+        })
+      }
+      if (url.includes('/api/v1/mall/merchant/spus') && method === 'GET') {
+        return jsonOk({
+          items: [
+            {
+              id: '301',
+              tenantId: 'default',
+              merchantId: '2001',
+              categoryId: '10',
+              spuCode: 'SPU-FORCE-1',
+              title: spuUpdated ? '合规整改后标题' : '合规待整改商品',
+              itemType: 'PHYSICAL',
+              saleStatus: spuUpdated ? 'OFF_SALE' : 'FORCE_OFF_SHELF',
+              auditStatus: spuUpdated ? 'NOT_SUBMITTED' : 'APPROVED',
+              auditRemark: spuUpdated ? null : '违规标题整改',
+              minPriceCents: 1990,
+              maxPriceCents: 1990,
+              version: spuUpdated ? 2 : 1,
+              createdAt: '2026-01-01T00:00:00Z',
+              updatedAt: '2026-01-01T00:00:00Z',
+            },
+          ],
+          total: 1,
+          page: 1,
+          pageSize: 20,
+        })
+      }
+      if (url.endsWith('/api/v1/mall/merchant/inventory/3001')) {
+        return jsonOk({
+          skuId: '3001',
+          tenantId: 'default',
+          merchantId: '2001',
+          warehouseCode: 'DEFAULT',
+          availableQty: adjusted ? 20 : 10,
+          reservedQty: 0,
+          soldQty: 0,
+          version: adjusted ? 2 : 1,
+          updatedAt: '2026-01-01T00:00:00Z',
+        })
+      }
+      if (url.includes('/api/v1/mall/merchant/inventory/3001/logs')) {
+        return jsonOk({ items: [], total: 0, page: 1, pageSize: 10 })
+      }
+      if (url.endsWith('/api/v1/mall/merchant/inventory/3001/adjust') && method === 'POST') {
+        adjusted = true
+        return jsonOk({
+          inventory: {
+            skuId: '3001',
+            tenantId: 'default',
+            merchantId: '2001',
+            warehouseCode: 'DEFAULT',
+            availableQty: 20,
+            reservedQty: 0,
+            soldQty: 0,
+            version: 2,
+            updatedAt: '2026-01-01T00:00:00Z',
+          },
+          idempotentReplay: false,
+        })
+      }
+      if (url.endsWith('/api/v1/mall/merchant/orders/ORD-MCH-1/shipments')) {
+        return jsonOk({ items: [] })
+      }
+      if (url.endsWith('/api/v1/mall/merchant/orders/ORD-MCH-1')) {
+        return jsonOk({
+          order: {
+            id: '501',
+            tenantId: 'default',
+            orderNo: 'ORD-MCH-1',
+            payOrderId: '601',
+            payOrderNo: 'PAY-601',
+            memberId: '1001',
+            merchantId: '2001',
+            goodsAmountCents: 1990,
+            shippingAmountCents: 0,
+            totalDiscountCents: 0,
+            platformDiscountCents: 0,
+            merchantDiscountCents: 0,
+            payableAmountCents: 1990,
+            refundedAmountCents: 0,
+            shippingRefundedCents: 0,
+            settledPlatformPromoCents: 0,
+            settledCommissionCents: 0,
+            refundedPlatformPromoCents: 0,
+            refundedCommissionCents: 0,
+            status: 'PAID',
+            receiverName: '李买家',
+            receiverMobile: '13900000001',
+            receiverAddress: '杭州市西湖区',
+            version: 1,
+            createdAt: '2026-01-01T00:00:00Z',
+            updatedAt: '2026-01-01T00:00:00Z',
+          },
+          items: [
+            {
+              id: '5001',
+              orderId: '501',
+              orderNo: 'ORD-MCH-1',
+              payOrderNo: 'PAY-601',
+              merchantId: '2001',
+              spuId: '301',
+              skuId: '3001',
+              spuTitle: '测试商品',
+              skuName: '默认款',
+              specSnapshot: {},
+              itemType: 'PHYSICAL',
+              warehouseCode: 'DEFAULT',
+              unitPriceCents: 1990,
+              quantity: 2,
+              lineSubtotalCents: 3980,
+              totalDiscountCents: 0,
+              platformDiscountCents: 0,
+              merchantDiscountCents: 0,
+              payableAmountCents: 3980,
+              refundedQty: 0,
+              refundedAmountCents: 0,
+              shippedQty: 0,
+              refundedPlatformDiscountCents: 0,
+              refundedMerchantDiscountCents: 0,
+              createdAt: '2026-01-01T00:00:00Z',
+            },
+          ],
+          promoAllocations: [],
+        })
+      }
+      if (url.includes('/api/v1/mall/merchant/orders') && method === 'GET') {
+        return jsonOk({
+          items: [
+            {
+              id: '501',
+              tenantId: 'default',
+              orderNo: 'ORD-MCH-1',
+              payOrderId: '601',
+              payOrderNo: 'PAY-601',
+              memberId: '1001',
+              merchantId: '2001',
+              goodsAmountCents: 1990,
+              shippingAmountCents: 0,
+              totalDiscountCents: 0,
+              platformDiscountCents: 0,
+              merchantDiscountCents: 0,
+              payableAmountCents: 1990,
+              refundedAmountCents: 0,
+              shippingRefundedCents: 0,
+              settledPlatformPromoCents: 0,
+              settledCommissionCents: 0,
+              refundedPlatformPromoCents: 0,
+              refundedCommissionCents: 0,
+              status: 'PAID',
+              receiverName: '李买家',
+              receiverMobile: '13900000001',
+              receiverAddress: '杭州市西湖区',
+              version: 1,
+              createdAt: '2026-01-01T00:00:00Z',
+              updatedAt: '2026-01-01T00:00:00Z',
+            },
+          ],
+          total: 1,
+          page: 1,
+          pageSize: 20,
+        })
+      }
+      if (url.endsWith('/api/v1/mall/merchant/after-sales/AS-RET-1/confirm-receipt') && method === 'POST') {
+        receiptConfirmed = true
+        return jsonOk({
+          afterSale: {
+            id: '901',
+            tenantId: 'default',
+            afterSaleNo: 'AS-RET-1',
+            idempotencyKey: 'k1',
+            orderId: '501',
+            orderNo: 'ORD-MCH-1',
+            payOrderNo: 'PAY-601',
+            memberId: '1001',
+            merchantId: '2001',
+            afterSaleType: 'RETURN_REFUND',
+            status: 'REFUNDED',
+            reasonCode: 'SIZE_ISSUE',
+            orderSettledSnapshot: false,
+            refundGoodsCents: 1990,
+            refundShippingCents: 0,
+            refundBuyerCents: 1990,
+            refundPlatformPromoCents: 0,
+            refundMerchantPromoCents: 0,
+            refundCommissionCents: 0,
+            restockOnRefund: true,
+            version: 3,
+            createdAt: '2026-01-01T00:00:00Z',
+            updatedAt: '2026-01-01T00:00:00Z',
+          },
+          items: [],
+          logs: [],
+        })
+      }
+      if (url.endsWith('/api/v1/mall/merchant/after-sales/AS-RET-1')) {
+        return jsonOk({
+          afterSale: {
+            id: '901',
+            tenantId: 'default',
+            afterSaleNo: 'AS-RET-1',
+            idempotencyKey: 'k1',
+            orderId: '501',
+            orderNo: 'ORD-MCH-1',
+            payOrderNo: 'PAY-601',
+            memberId: '1001',
+            merchantId: '2001',
+            afterSaleType: 'RETURN_REFUND',
+            status: receiptConfirmed ? 'REFUNDED' : 'BUYER_RETURNED',
+            reasonCode: 'SIZE_ISSUE',
+            orderSettledSnapshot: false,
+            refundGoodsCents: 1990,
+            refundShippingCents: 0,
+            refundBuyerCents: 1990,
+            refundPlatformPromoCents: 0,
+            refundMerchantPromoCents: 0,
+            refundCommissionCents: 0,
+            restockOnRefund: true,
+            returnCarrierCode: 'SF',
+            returnTrackingNo: 'SF-RET-99',
+            version: 2,
+            createdAt: '2026-01-01T00:00:00Z',
+            updatedAt: '2026-01-01T00:00:00Z',
+          },
+          items: [],
+          logs: [],
+        })
+      }
+      if (url.includes('/api/v1/mall/merchant/after-sales') && method === 'GET') {
+        return jsonOk({
+          items: [
+            {
+              id: '901',
+              tenantId: 'default',
+              afterSaleNo: 'AS-RET-1',
+              idempotencyKey: 'k1',
+              orderId: '501',
+              orderNo: 'ORD-MCH-1',
+              payOrderNo: 'PAY-601',
+              memberId: '1001',
+              merchantId: '2001',
+              afterSaleType: 'RETURN_REFUND',
+              status: receiptConfirmed ? 'REFUNDED' : 'BUYER_RETURNED',
+              reasonCode: 'SIZE_ISSUE',
+              orderSettledSnapshot: false,
+              refundGoodsCents: 1990,
+              refundShippingCents: 0,
+              refundBuyerCents: 1990,
+              refundPlatformPromoCents: 0,
+              refundMerchantPromoCents: 0,
+              refundCommissionCents: 0,
+              restockOnRefund: true,
+              version: 2,
+              createdAt: '2026-01-01T00:00:00Z',
+              updatedAt: '2026-01-01T00:00:00Z',
+            },
+          ],
+          total: 1,
+          page: 1,
+          pageSize: 20,
+        })
+      }
+      throw new Error(`Unexpected URL: ${method} ${url}`)
+    })
+
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const api = createMerchantApi({
+      baseUrl: 'http://localhost',
+      storage: createMemoryStorage(),
+      fetch: fetchMock,
+    })
+    api.tokenStore.setSession({ accessToken: 'op-jwt' })
+    configureMerchantApi(api)
+    const auth = useMerchantAuthStore(pinia)
+    auth.operator = meOp.operator
+    auth.merchant = meOp.merchant
+    auth.bootstrapped = true
+
+    const stubs = { DialogPortal: { template: '<div><slot /></div>' } }
+
+    // 1. Shipping Templates
+    const shipW = mount(MerchantShippingTemplatesView, { global: { plugins: [pinia], stubs } })
+    await flushPromises()
+    expect(shipW.text()).toContain('商户自定义运费')
+    shipW.unmount()
+
+    // 2. Coupons (MERCHANT + platformShareBps = 0 enforced)
+    const cpnW = mount(MerchantCouponsView, { global: { plugins: [pinia], stubs } })
+    await flushPromises()
+    await cpnW.find('[data-testid="create-coupon-template-btn"]').trigger('click')
+    await cpnW.find('[data-testid="coupon-code-input"]').setValue('MCH_SAVE_10')
+    await cpnW.find('[data-testid="coupon-name-input"]').setValue('店铺满50减10')
+    await cpnW.find('[data-testid="submit-coupon-template-btn"]').trigger('click')
+    await flushPromises()
+    expect(couponCreatePayload?.fundingParty).toBe('MERCHANT')
+    expect(couponCreatePayload?.platformShareBps).toBe(0)
+    cpnW.unmount()
+
+    // 3. Products (FORCE_OFF_SHELF rectify + inventory adjust via real API)
+    const prodW = mount(MerchantProductsView, { global: { plugins: [pinia], stubs } })
+    await flushPromises()
+    expect(prodW.find('[data-testid="rectify-spu-SPU-FORCE-1"]').exists()).toBe(true)
+    await prodW.find('[data-testid="detail-spu-SPU-FORCE-1"]').trigger('click')
+    await flushPromises()
+    expect(prodW.find('[data-testid="force-off-shelf-banner"]').exists()).toBe(true)
+    await prodW.find('[data-testid="sku-inventory-btn-SKU-3001"]').trigger('click')
+    await flushPromises()
+    await prodW.find('[data-testid="inventory-adjust-submit"]').trigger('click')
+    await flushPromises()
+    expect(adjusted).toBe(true)
+    await prodW.find('[data-testid="drawer-rectify-spu-btn"]').trigger('click')
+    await prodW.find('[data-testid="edit-spu-title"]').setValue('合规整改后标题')
+    await prodW.find('[data-testid="edit-spu-submit"]').trigger('click')
+    await flushPromises()
+    expect(spuUpdated).toBe(true)
+    prodW.unmount()
+
+    // 4. Orders (select order item checkboxes loaded from getOrder, no manual orderItemId input)
+    const ordW = mount(MerchantOrdersView, { global: { plugins: [pinia], stubs } })
+    await flushPromises()
+    await ordW.find('[data-testid="ship-order-ORD-MCH-1"]').trigger('click')
+    await flushPromises()
+    expect(ordW.find('[data-testid="ship-item-check-0"]').exists()).toBe(true)
+    expect(ordW.find('[data-testid="ship-item-id-0"]').exists()).toBe(false)
+    ordW.unmount()
+
+    // 5. After-sales BUYER_RETURNED confirm return receipt
+    const asW = mount(MerchantAfterSalesView, { global: { plugins: [pinia], stubs } })
+    await flushPromises()
+    await asW.find('[data-testid="merchant-as-inspect-AS-RET-1"]').trigger('click')
+    await flushPromises()
+    expect(asW.find('[data-testid="merchant-after-sale-confirm-receipt-btn"]').exists()).toBe(true)
+    await asW.find('[data-testid="merchant-after-sale-confirm-receipt-btn"]').trigger('click')
+    await asW.find('[data-testid="merchant-after-sale-confirm-receipt-submit"]').trigger('click')
+    await flushPromises()
+    expect(receiptConfirmed).toBe(true)
+    asW.unmount()
   })
 })

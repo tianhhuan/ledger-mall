@@ -112,7 +112,7 @@ final class B2cHttpHandlers {
 
     private static AuthPrincipal requireAdminPrincipal(RoutingContext ctx) {
         AuthPrincipal principal = ctx.get("principal");
-        if (principal == null || MALL_MEMBER_REALM.equals(principal.realm())) {
+        if (principal == null || !"admin".equals(principal.realm())) {
             throw ApiException.unauthorized();
         }
         return principal;

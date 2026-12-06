@@ -29,6 +29,8 @@ export type UpsertCartItemRequest = MallSchemas['MallUpsertCartItemRequest']
 
 export type UserCouponStatus = MallSchemas['MallUserCouponStatus']
 export type UserCouponView = MallSchemas['MallUserCouponView']
+export type CouponTemplateView = MallSchemas['MallCouponTemplateView']
+export type CouponTemplatePage = MallSchemas['MallCouponTemplatePage']
 
 export type PreviewOrderRequest = MallSchemas['MallPreviewOrderRequest']
 export type OrderPreviewResponse = MallSchemas['MallOrderPreviewResponse']
@@ -185,6 +187,17 @@ export function createStorefrontApi(options: CreateStorefrontApiOptions = {}) {
     },
 
     // Coupons
+    async listCouponTemplates(query?: {
+      merchantId?: string
+      page?: number
+      pageSize?: number
+    }): Promise<CouponTemplatePage> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/coupons/templates', {
+          params: { query },
+        }),
+      )
+    },
     async claimCoupon(templateId: string): Promise<UserCouponView> {
       return unwrapData(
         await client.POST('/api/v1/mall/coupons/{templateId}/claim', {

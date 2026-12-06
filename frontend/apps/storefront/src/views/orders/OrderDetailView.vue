@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import {
   ArrowLeft,
   CheckCircle2,
+  Eye,
   MapPin,
   PackageCheck,
   RefreshCw,
@@ -28,6 +29,12 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  Drawer,
+  DrawerBody,
+  DrawerContent,
+  DrawerDescription,
+  DrawerHeader,
+  DrawerTitle,
   EmptyState,
   ErrorState,
   IdempotentButton,
@@ -103,6 +110,25 @@ const escalateDialogOpen = ref(false)
 const escalateTargetAsNo = ref('')
 const escalateReason = ref('')
 const escalateError = ref('')
+
+const asDetailOpen = ref(false)
+const asDetailLoading = ref(false)
+const asDetailError = ref('')
+const activeAsDetail = shallowRef<Awaited<ReturnType<typeof api.getMyAfterSale>> | null>(null)
+
+async function openAfterSaleDetail(afterSaleNo: string) {
+  asDetailOpen.value = true
+  asDetailLoading.value = true
+  asDetailError.value = ''
+  activeAsDetail.value = null
+  try {
+    activeAsDetail.value = await api.getMyAfterSale(afterSaleNo)
+  } catch (error) {
+    asDetailError.value = error instanceof Error ? error.message : '加载售后单明细失败'
+  } finally {
+    asDetailLoading.value = false
+  }
+}
 
 const order = computed(() => detail.value?.order ?? null)
 const canConfirmReceipt = computed(() => order.value?.status === 'SHIPPED')
@@ -545,6 +571,16 @@ onMounted(() => {
 
               <div class="flex flex-wrap items-center gap-2">
                 <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  :data-testid="`inspect-after-sale-${as.afterSaleNo}`"
+                  @click="openAfterSaleDetail(as.afterSaleNo)"
+                >
+                  <Eye class="size-3.5" />
+                  进度与明细
+                </Button>
+                <Button
                   v-if="as.status === 'WAIT_BUYER_RETURN'"
                   type="button"
                   size="sm"
@@ -745,5 +781,71 @@ onMounted(() => {
         </DialogFooter>
       </DialogContent>
     </Dialog>
+
+    <!-- After-Sale Detail Drawer -->
+    <Drawer v-model:open="asDetailOpen">
+      <DrawerContent>
+        <DrawerHeader>
+          <DrawerTitle>售后单进度与明细</DrawerTitle>
+          <DrawerDescription>{{ activeAsDetail?.afterSale.afterSaleNo || '加载中...' }}</DrawerDescription>
+        </DrawerHeader>
+        <DrawerBody class="space-y-4 text-xs">
+          <div v-if="asDetailLoading" class="space-y-2">
+            <Skeleton class="h-16 w-full" />
+            <Skeleton class="h-24 w-full" />
+          </div>
+          <ErrorState v-else-if="asDetailError" :message="asDetailError" />
+          <template v-else-if="activeAsDetail">
+            <div class="grid grid-cols-2 gap-3 rounded-xl border border-border p-3.5">
+              <div>
+                <p class="text-muted-foreground">当前状态</p>
+                <div class="mt-1"><StatusBadge :status="activeAsDetail.afterSale.status" /></div>
+              </div>
+              <div>
+                <p class="text-muted-foreground">应退买家实付</p>
+                <p class="mt-1 font-semibold">
+                  <MoneyText :cents="activeAsDetail.afterSale.refundBuyerCents" />
+                </p>
+              </div>
+              <div v-if="activeAsDetail.afterSale.returnTrackingNo" class="col-span-2">
+                <p class="text-muted-foreground">退货物流</p>
+                <p class="mt-0.5 text-foreground">
+                  {{ activeAsDetail.afterSale.returnCarrierCode || '—' }} · {{ activeAsDetail.afterSale.returnTrackingNo }}
+                </p>
+              </div>
+            </div>
+
+            <div v-if="activeAsDetail.items.length > 0" class="space-y-1.5">
+              <h4 class="font-semibold text-foreground">退货商品项</h4>
+              <div
+                v-for="item in activeAsDetail.items"
+                :key="item.id"
+                class="flex items-center justify-between rounded-lg border border-border px-3 py-2"
+              >
+                <span>订单项 #{{ item.orderItemId }} × {{ item.quantity }}</span>
+                <MoneyText :cents="item.refundBuyerCents" />
+              </div>
+            </div>
+
+            <div v-if="activeAsDetail.logs.length > 0" class="space-y-1.5">
+              <h4 class="font-semibold text-foreground">进度流转日志</h4>
+              <div
+                v-for="log in activeAsDetail.logs"
+                :key="log.id"
+                :data-testid="`storefront-as-log-${log.id}`"
+                class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border px-3 py-2"
+              >
+                <div class="flex items-center gap-2">
+                  <StatusBadge :status="log.toStatus" />
+                  <span class="font-medium">{{ log.action }}</span>
+                  <span v-if="log.remark" class="text-muted-foreground">· {{ log.remark }}</span>
+                </div>
+                <UtcDateTime :value="log.createdAt" class="text-muted-foreground" />
+              </div>
+            </div>
+          </template>
+        </DrawerBody>
+      </DrawerContent>
+    </Drawer>
   </div>
 </template>

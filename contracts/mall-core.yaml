@@ -705,6 +705,29 @@ paths:
                 $ref: '#/components/schemas/MallCouponTemplatePage'
         default:
           $ref: '#/components/responses/Error'
+  /api/v1/mall/coupons/templates:
+    get:
+      operationId: mallListCouponTemplates
+      x-extension: true
+      security: [
+        ]
+      parameters:
+      - name: merchantId
+        in: query
+        required: false
+        schema:
+          type: string
+          pattern: ^(0|[1-9][0-9]{0,19})$
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallCouponTemplatePage'
+        default:
+          $ref: '#/components/responses/Error'
   /api/v1/mall/coupons/{templateId}/claim:
     post:
       operationId: mallClaimCoupon
@@ -1562,6 +1585,7 @@ components:
       - DRAFT
       - ON_SALE
       - OFF_SALE
+      - FORCE_OFF_SHELF
     MallAuditStatus:
       type: string
       enum:
@@ -2057,6 +2081,7 @@ components:
           enum:
           - ON_SALE
           - OFF_SALE
+          - FORCE_OFF_SHELF
     MallSpuView:
       type: object
       additionalProperties: false

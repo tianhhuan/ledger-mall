@@ -2622,6 +2622,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mall/coupons/templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["mallListCouponTemplates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mall/coupons/{templateId}/claim": {
         parameters: {
             query?: never;
@@ -3309,6 +3325,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mall/merchant/spus/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 商户端查询本店 SPU 详情（含 SKU 列表） */
+        get: operations["mallMerchantGetSpu"];
+        /** 商户端更新本店 SPU（OWNER/OPERATOR） */
+        put: operations["mallMerchantUpdateSpu"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/merchant/spus/{id}/skus": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 商户端为本店 SPU 追加 SKU（OWNER/OPERATOR） */
+        post: operations["mallMerchantAddSku"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mall/merchant/spus/{id}/publish": {
         parameters: {
             query?: never;
@@ -3320,6 +3371,127 @@ export interface paths {
         put?: never;
         /** 商户端提审发布本店 SPU（OWNER/OPERATOR） */
         post: operations["mallMerchantPublishSpu"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/merchant/spus/{id}/sale-status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 商户端上架/下架本店已过审 SPU（OWNER/OPERATOR，仅允许 ON_SALE / OFF_SALE） */
+        post: operations["mallMerchantChangeSpuSaleStatus"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/merchant/inventory/{skuId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 商户端查询本店 SKU 库存 */
+        get: operations["mallMerchantGetInventory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/merchant/inventory/{skuId}/adjust": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 商户端幂等调整本店 SKU 可用库存（OWNER/OPERATOR） */
+        post: operations["mallMerchantAdjustInventory"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/merchant/inventory/{skuId}/logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 商户端分页查询本店 SKU 库存流水 */
+        get: operations["mallMerchantListInventoryLogs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/merchant/shipping-templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 商户端分页查询本店运费模板 */
+        get: operations["mallMerchantListShippingTemplates"];
+        put?: never;
+        /** 商户端创建本店运费模板（OWNER/OPERATOR） */
+        post: operations["mallMerchantCreateShippingTemplate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/merchant/shipping-templates/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 商户端更新本店运费模板（OWNER/OPERATOR） */
+        put: operations["mallMerchantUpdateShippingTemplate"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/merchant/coupon-templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 商户端分页查询本店优惠券模板 */
+        get: operations["mallMerchantListCouponTemplates"];
+        put?: never;
+        /** 商户端创建本店全店优惠券模板（OWNER/OPERATOR，仅允许 MERCHANT 出资且 platformShareBps=0） */
+        post: operations["mallMerchantCreateCouponTemplate"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3343,6 +3515,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mall/merchant/orders/{orderNo}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 商户端查询本店子订单详情（含订单项与促销分摊） */
+        get: operations["mallMerchantGetOrder"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mall/merchant/orders/{orderNo}/shipments": {
         parameters: {
             query?: never;
@@ -3350,7 +3539,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** 商户端查询本店子订单发货包裹列表 */
+        get: operations["mallMerchantListOrderShipments"];
         put?: never;
         /** 商户端拆单发货（OWNER/OPERATOR） */
         post: operations["mallMerchantCreateShipment"];
@@ -3405,6 +3595,23 @@ export interface paths {
         put?: never;
         /** 商户端售后初审（OWNER/OPERATOR） */
         post: operations["mallMerchantReviewAfterSale"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/merchant/after-sales/{afterSaleNo}/confirm-receipt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 商户端确认退货收货并触发退款（OWNER/OPERATOR） */
+        post: operations["mallMerchantConfirmReturnReceipt"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5772,7 +5979,7 @@ export interface components {
         /** @enum {string} */
         MallItemType: "PHYSICAL" | "VIRTUAL";
         /** @enum {string} */
-        MallSaleStatus: "DRAFT" | "ON_SALE" | "OFF_SALE";
+        MallSaleStatus: "DRAFT" | "ON_SALE" | "OFF_SALE" | "FORCE_OFF_SHELF";
         /** @enum {string} */
         MallAuditStatus: "NOT_SUBMITTED" | "PENDING" | "APPROVED" | "REJECTED";
         /** @enum {string} */
@@ -5923,7 +6130,7 @@ export interface components {
         };
         MallSpuSaleStatusRequest: {
             /** @enum {string} */
-            saleStatus: "ON_SALE" | "OFF_SALE";
+            saleStatus: "ON_SALE" | "OFF_SALE" | "FORCE_OFF_SHELF";
         };
         MallSpuView: {
             id: components["schemas"]["Id"];
@@ -6628,6 +6835,10 @@ export interface components {
             total: number;
             page: components["schemas"]["PageNumber"];
             pageSize: components["schemas"]["PageSize"];
+        };
+        MallMerchantSpuSaleStatusRequest: {
+            /** @enum {string} */
+            saleStatus: "ON_SALE" | "OFF_SALE";
         };
         /** @enum {string} */
         MallB2b2cApplicationStatus: "SUBMITTED" | "APPROVED" | "REJECTED";
@@ -12804,6 +13015,32 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    mallListCouponTemplates: {
+        parameters: {
+            query?: {
+                merchantId?: string;
+                /** @description 页码，从 1 开始。 */
+                page?: components["parameters"]["Page"];
+                /** @description 每页条目数，默认 20。 */
+                pageSize?: components["parameters"]["PageSize"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallCouponTemplatePage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     mallClaimCoupon: {
         parameters: {
             query?: never;
@@ -13941,6 +14178,83 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    mallMerchantGetSpu: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallSpuDetailView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallMerchantUpdateSpu: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallSpuUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description 更新成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallSpuDetailView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallMerchantAddSku: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallSkuCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description 创建成功。 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallAdminSkuView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     mallMerchantPublishSpu: {
         parameters: {
             query?: never;
@@ -13959,6 +14273,242 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MallSpuDetailView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallMerchantChangeSpuSaleStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallMerchantSpuSaleStatusRequest"];
+            };
+        };
+        responses: {
+            /** @description 状态更新成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallSpuDetailView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallMerchantGetInventory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                skuId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallInventoryView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallMerchantAdjustInventory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                skuId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallInventoryAdjustRequest"];
+            };
+        };
+        responses: {
+            /** @description 调整成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallInventoryAdjustResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallMerchantListInventoryLogs: {
+        parameters: {
+            query?: {
+                /** @description 页码，从 1 开始。 */
+                page?: components["parameters"]["Page"];
+                /** @description 每页条目数，默认 20。 */
+                pageSize?: components["parameters"]["PageSize"];
+            };
+            header?: never;
+            path: {
+                skuId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallInventoryLogPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallMerchantListShippingTemplates: {
+        parameters: {
+            query?: {
+                status?: components["schemas"]["MallShippingTemplateStatus"];
+                /** @description 页码，从 1 开始。 */
+                page?: components["parameters"]["Page"];
+                /** @description 每页条目数，默认 20。 */
+                pageSize?: components["parameters"]["PageSize"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallShippingTemplateDetailPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallMerchantCreateShippingTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallShippingTemplateCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description 创建成功。 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallShippingTemplateDetailView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallMerchantUpdateShippingTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallShippingTemplateUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description 更新成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallShippingTemplateDetailView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallMerchantListCouponTemplates: {
+        parameters: {
+            query?: {
+                status?: components["schemas"]["MallCouponTemplateStatus"];
+                /** @description 页码，从 1 开始。 */
+                page?: components["parameters"]["Page"];
+                /** @description 每页条目数，默认 20。 */
+                pageSize?: components["parameters"]["PageSize"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallCouponTemplatePage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallMerchantCreateCouponTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallCreateCouponTemplateRequest"];
+            };
+        };
+        responses: {
+            /** @description 创建成功。 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallCouponTemplateView"];
                 };
             };
             default: components["responses"]["Error"];
@@ -13988,6 +14538,52 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MallOrderPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallMerchantGetOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderNo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallOrderDetailView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallMerchantListOrderShipments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderNo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallShipmentDetailList"];
                 };
             };
             default: components["responses"]["Error"];
@@ -14088,6 +14684,33 @@ export interface operations {
         };
         responses: {
             /** @description 初审完成。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallAfterSaleDetailView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallMerchantConfirmReturnReceipt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                afterSaleNo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["MallConfirmReturnReceiptRequest"];
+            };
+        };
+        responses: {
+            /** @description 确认收货退款成功。 */
             200: {
                 headers: {
                     [name: string]: unknown;

@@ -154,18 +154,18 @@ final class ProductRepository {
     }
 
     Future<Boolean> updateSpu(SqlConnection conn, String tenantId, long spuId, long categoryId, String title,
-                              String subtitle, String mainImageUrl, ItemType itemType, AuditStatus auditStatus,
-                              String auditRemark, String auditedBy, Instant auditedAt,
+                              String subtitle, String mainImageUrl, ItemType itemType, SaleStatus saleStatus,
+                              AuditStatus auditStatus, String auditRemark, String auditedBy, Instant auditedAt,
                               Long shippingTemplateId, Map<String, Object> attributes, long expectedVersion) {
         var now = now();
         return query(conn, """
                 UPDATE mall_spu
                 SET category_id = ?, title = ?, subtitle = ?, main_image_url = ?, item_type = ?,
-                    audit_status = ?, audit_remark = ?, audited_by = ?, audited_at = ?,
+                    sale_status = ?, audit_status = ?, audit_remark = ?, audited_by = ?, audited_at = ?,
                     shipping_template_id = ?, attributes_json = ?, version = version + 1, updated_at = ?
                 WHERE tenant_id = ? AND id = ? AND version = ?
                 """, categoryId, title, subtitle, mainImageUrl, itemType.name(),
-                auditStatus.name(), auditRemark, auditedBy, utc(auditedAt),
+                saleStatus.name(), auditStatus.name(), auditRemark, auditedBy, utc(auditedAt),
                 shippingTemplateId, encodeJson(attributes), now, tenantId, spuId, expectedVersion)
                 .map(res -> res.rowCount() > 0);
     }

@@ -11,6 +11,7 @@ export interface AdminNavItem {
   icon:
     | 'overview'
     | 'reconcile'
+    | 'members'
     | 'categories'
     | 'products'
     | 'orders'
@@ -25,7 +26,6 @@ export interface AdminNavItem {
     | 'withdrawals'
   requiredModule?: MallModuleRequirement
   requiredPermission?: string
-  placeholder?: boolean
   badgeText?: string
 }
 
@@ -58,6 +58,15 @@ export const ADMIN_NAVIGATION: AdminNavGroup[] = [
         icon: 'reconcile',
         requiredModule: 'mall',
         requiredPermission: 'mall:ops:read',
+      },
+      {
+        id: 'members',
+        title: '会员管理',
+        path: '/members',
+        routeName: 'members',
+        icon: 'members',
+        requiredModule: 'mall',
+        requiredPermission: 'mall:member:read',
       },
     ],
   },

@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { onMounted, ref, shallowRef } from 'vue'
-import { useRoute } from 'vue-router'
 import { RefreshCw, Ticket } from '@lucide/vue'
 import { ApiError } from '@ledgermall/api'
 import {
@@ -14,8 +13,8 @@ import {
   EmptyState,
   ErrorState,
   IdempotentButton,
-  Input,
   MoneyText,
+  Pagination,
   Skeleton,
   StatusBadge,
   Tabs,
@@ -25,19 +24,26 @@ import {
   UtcDateTime,
   toast,
 } from '@ledgermall/ui'
-import type { UserCouponStatus, UserCouponView } from '@/api/storefrontClient'
+import type {
+  CouponTemplateView,
+  UserCouponStatus,
+  UserCouponView,
+} from '@/api/storefrontClient'
 import { getStorefrontApi } from '@/stores/auth'
 
-const route = useRoute()
 const api = getStorefrontApi()
 
 const activeTab = ref<string>('claim')
-const templateIdInput = ref(
-  typeof route.query.templateId === 'string' ? route.query.templateId : '',
-)
 const claimError = ref('')
-const claiming = ref(false)
+const claimingId = ref<string | null>(null)
 const recentlyClaimed = shallowRef<UserCouponView | null>(null)
+
+const tplLoading = ref(true)
+const tplError = ref('')
+const templates = shallowRef<CouponTemplateView[]>([])
+const tplTotal = ref(0)
+const tplPage = ref(1)
+const tplPageSize = 20
 
 const loading = ref(true)
 const errorMessage = ref('')
@@ -57,6 +63,23 @@ function fundingLabel(party: UserCouponView['fundingParty']): string {
   }
 }
 
+async function fetchClaimableTemplates() {
+  tplLoading.value = true
+  tplError.value = ''
+  try {
+    const res = await api.listCouponTemplates({
+      page: tplPage.value,
+      pageSize: tplPageSize,
+    })
+    templates.value = res.items
+    tplTotal.value = res.total
+  } catch (error) {
+    tplError.value = error instanceof Error ? error.message : '加载可领优惠券失败'
+  } finally {
+    tplLoading.value = false
+  }
+}
+
 async function fetchMyCoupons() {
   loading.value = true
   errorMessage.value = ''
@@ -69,20 +92,15 @@ async function fetchMyCoupons() {
   }
 }
 
-async function handleClaim() {
-  if (claiming.value) return
+async function handleClaimTemplate(tpl: CouponTemplateView) {
+  if (claimingId.value) return
   claimError.value = ''
-  const tplId = templateIdInput.value.trim()
-  if (!tplId || !/^[1-9][0-9]*$/.test(tplId)) {
-    claimError.value = '请输入有效的数字优惠券模板 ID'
-    return
-  }
-  claiming.value = true
+  claimingId.value = tpl.id
   try {
-    const claimed = await api.claimCoupon(tplId)
+    const claimed = await api.claimCoupon(tpl.id)
     recentlyClaimed.value = claimed
     toast.success(`成功领取优惠券：${claimed.templateName}`)
-    await fetchMyCoupons()
+    await Promise.all([fetchClaimableTemplates(), fetchMyCoupons()])
   } catch (error) {
     if (error instanceof ApiError) {
       claimError.value = `${error.errorCode ? `[${error.errorCode}] ` : ''}${error.message}`
@@ -90,7 +108,7 @@ async function handleClaim() {
     }
     claimError.value = error instanceof Error ? error.message : '领取优惠券失败'
   } finally {
-    claiming.value = false
+    claimingId.value = null
   }
 }
 
@@ -100,7 +118,7 @@ function setStatusFilter(next: '' | UserCouponStatus) {
 }
 
 onMounted(() => {
-  void fetchMyCoupons()
+  void Promise.all([fetchClaimableTemplates(), fetchMyCoupons()])
 })
 </script>
 
@@ -110,10 +128,15 @@ onMounted(() => {
       <div>
         <h1 class="text-xl font-semibold tracking-tight text-foreground">领券中心与我的优惠券</h1>
         <p class="mt-0.5 text-xs text-muted-foreground">
-          支持按优惠券模板 ID 领取平台或商户券，结算时自动匹配分摊策略。
+          浏览当前可领取的平台通用券与店铺活动券，一键领取并在结算时自动匹配最优分摊。
         </p>
       </div>
-      <Button type="button" variant="outline" size="sm" @click="fetchMyCoupons">
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        @click="() => { void fetchClaimableTemplates(); void fetchMyCoupons() }"
+      >
         <RefreshCw class="size-3.5" />
         刷新券包
       </Button>
@@ -130,34 +153,85 @@ onMounted(() => {
       <TabsContent value="claim" class="space-y-4">
         <Card class="rounded-2xl border border-border shadow-panel">
           <CardHeader>
-            <CardTitle class="text-base">输入优惠券模板 ID 立即领取</CardTitle>
+            <CardTitle class="text-base">公开可领优惠券</CardTitle>
             <CardDescription>
               领取后可在「我的优惠券」查看有效期及出资方，并在结算确认页勾选抵扣。
             </CardDescription>
           </CardHeader>
           <CardContent class="space-y-4">
-            <form class="flex flex-col gap-3 sm:flex-row sm:items-end" @submit.prevent="handleClaim">
-              <div class="flex-1 space-y-1.5">
-                <label for="coupon-template-id" class="block text-xs font-medium text-foreground">
-                  券模板 ID (templateId)
-                </label>
-                <Input
-                  id="coupon-template-id"
-                  v-model="templateIdInput"
-                  placeholder="例如：1"
-                  data-testid="claim-template-id"
-                />
-              </div>
-              <IdempotentButton
-                type="button"
-                :loading="claiming"
-                :action="handleClaim"
-                data-testid="claim-coupon-btn"
+            <div v-if="tplLoading" class="space-y-2">
+              <Skeleton class="h-20 w-full rounded-xl" />
+              <Skeleton class="h-20 w-full rounded-xl" />
+            </div>
+            <ErrorState
+              v-else-if="tplError"
+              :message="tplError"
+              @retry="fetchClaimableTemplates"
+            />
+            <EmptyState
+              v-else-if="templates.length === 0"
+              title="暂无可领取优惠券"
+              description="当前没有正在生效且有剩余配额的公开优惠券活动。"
+            />
+            <div v-else class="grid gap-3 md:grid-cols-2">
+              <div
+                v-for="tpl in templates"
+                :key="tpl.id"
+                :data-testid="`claimable-template-card-${tpl.id}`"
+                class="flex flex-col justify-between gap-3 rounded-xl border border-border bg-card p-4"
               >
-                <Ticket class="size-4" />
-                立即领取
-              </IdempotentButton>
-            </form>
+                <div class="flex items-start justify-between gap-3">
+                  <div class="space-y-1">
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <span class="text-sm font-semibold text-foreground">{{ tpl.name }}</span>
+                      <Badge variant="outline">{{ fundingLabel(tpl.fundingParty) }}</Badge>
+                      <Badge variant="neutral">
+                        {{ tpl.merchantId && tpl.merchantId !== '0' ? `店铺 #${tpl.merchantId}` : '全平台券' }}
+                      </Badge>
+                    </div>
+                    <p class="font-mono text-[11px] text-muted-foreground">
+                      {{ tpl.templateCode }} · 剩余 {{ Math.max(0, tpl.totalQuota - tpl.issuedQty) }} / {{ tpl.totalQuota }} (限领 {{ tpl.perMemberLimit }}/人)
+                    </p>
+                    <p class="text-[11px] text-muted-foreground">
+                      有效期至：<UtcDateTime :value="tpl.validTo" />
+                    </p>
+                  </div>
+                  <div class="text-right shrink-0">
+                    <div class="text-lg font-bold text-primary tabular-nums">
+                      <template v-if="tpl.discountType === 'FIXED_AMOUNT'">
+                        -<MoneyText :cents="tpl.discountValue" class="text-primary" />
+                      </template>
+                      <template v-else>
+                        {{ (tpl.discountValue / 1000).toFixed(1).replace(/\.0$/, '') }}折
+                      </template>
+                    </div>
+                    <div class="text-[11px] text-muted-foreground">
+                      满 <MoneyText :cents="tpl.thresholdCents" tone="muted" /> 可用
+                    </div>
+                  </div>
+                </div>
+                <div class="flex justify-end">
+                  <IdempotentButton
+                    type="button"
+                    size="sm"
+                    :loading="claimingId === tpl.id"
+                    :data-testid="`claim-template-btn-${tpl.id}`"
+                    :action="() => handleClaimTemplate(tpl)"
+                  >
+                    <Ticket class="size-4" />
+                    立即领取
+                  </IdempotentButton>
+                </div>
+              </div>
+            </div>
+
+            <Pagination
+              v-if="tplTotal > tplPageSize"
+              :page="tplPage"
+              :page-size="tplPageSize"
+              :total="tplTotal"
+              @update:page="(p) => { tplPage = p; void fetchClaimableTemplates() }"
+            />
 
             <p
               v-if="claimError"

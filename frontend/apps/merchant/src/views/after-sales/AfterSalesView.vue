@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref, shallowRef } from 'vue'
 import {
   AlertTriangle,
   CheckCircle2,
+  PackageCheck,
   RefreshCw,
   RotateCcw,
   ShieldCheck,
@@ -18,6 +19,12 @@ import {
   CardHeader,
   CardTitle,
   ConfirmDialog,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
   Drawer,
   DrawerBody,
   DrawerContent,
@@ -57,6 +64,8 @@ const api = getMerchantApi()
 const STATUS_TABS: Array<{ label: string; value: '' | AfterSaleStatus }> = [
   { label: '全部', value: '' },
   { label: '待商户审核', value: 'MERCHANT_REVIEWING' },
+  { label: '待买家退货', value: 'WAIT_BUYER_RETURN' },
+  { label: '买家已寄回', value: 'BUYER_RETURNED' },
   { label: '退款处理中', value: 'REFUNDING' },
   { label: '平台仲裁中', value: 'PLATFORM_ARBITRATING' },
   { label: '已退款', value: 'REFUNDED' },
@@ -84,6 +93,10 @@ const detailActionError = ref('')
 
 const confirmOpen = ref(false)
 const confirmDecision = ref<AfterSaleDecision>('APPROVE')
+
+const confirmReceiptOpen = ref(false)
+const confirmReceiptRestock = ref(true)
+const confirmReceiptRemark = ref('')
 
 const confirmMeta = computed(() => {
   if (confirmDecision.value === 'APPROVE') {
@@ -204,6 +217,34 @@ async function handleRetryRefund() {
     await fetchAfterSales()
   } catch (error) {
     detailActionError.value = formatApiError(error, '重试退款入账失败')
+    await fetchAfterSales()
+  }
+}
+
+function openConfirmReceiptModal() {
+  if (!activeDetail.value) return
+  confirmReceiptRestock.value = activeDetail.value.afterSale.restockOnRefund ?? true
+  confirmReceiptRemark.value = ''
+  confirmReceiptOpen.value = true
+}
+
+async function handleConfirmReturnReceipt() {
+  if (!activeDetail.value) return
+  const no = activeDetail.value.afterSale.afterSaleNo
+  detailActionError.value = ''
+  try {
+    const updated = await api.confirmReturnReceipt(no, {
+      restockOnRefund: confirmReceiptRestock.value,
+      remark: confirmReceiptRemark.value.trim() || null,
+    })
+    activeDetail.value = updated
+    confirmReceiptOpen.value = false
+    toast.success(`售后单 ${no} 已确认收货并触发退款（${updated.afterSale.status}）`)
+    await fetchAfterSales()
+  } catch (error) {
+    const formatted = formatApiError(error, '确认收货退款失败')
+    detailActionError.value = formatted
+    confirmReceiptOpen.value = false
     await fetchAfterSales()
   }
 }
@@ -443,6 +484,17 @@ onMounted(() => {
                     驳回并填原因
                   </Button>
                 </template>
+                <template v-else-if="activeDetail.afterSale.status === 'BUYER_RETURNED' || activeDetail.afterSale.status === 'WAIT_BUYER_RETURN'">
+                  <Button
+                    type="button"
+                    size="sm"
+                    data-testid="merchant-after-sale-confirm-receipt-btn"
+                    @click="openConfirmReceiptModal"
+                  >
+                    <PackageCheck class="size-3.5" />
+                    确认收货并退款
+                  </Button>
+                </template>
                 <template v-else-if="activeDetail.afterSale.status === 'REFUNDING'">
                   <IdempotentButton
                     size="sm"
@@ -494,6 +546,9 @@ onMounted(() => {
                 <p v-if="activeDetail.afterSale.merchantDeadlineAt" class="mt-1 text-[11px] text-muted-foreground">
                   初审截止：<UtcDateTime :value="activeDetail.afterSale.merchantDeadlineAt" />
                 </p>
+                <p v-if="activeDetail.afterSale.returnTrackingNo" class="mt-1 text-[11px] text-foreground">
+                  退货物流：{{ activeDetail.afterSale.returnCarrierCode || '—' }} · {{ activeDetail.afterSale.returnTrackingNo }}
+                </p>
               </div>
             </div>
 
@@ -531,5 +586,43 @@ onMounted(() => {
       :confirm-text="confirmMeta.confirmText"
       :on-confirm="executeReview"
     />
+
+    <Dialog v-model:open="confirmReceiptOpen">
+      <DialogContent class="max-w-md">
+        <DialogHeader>
+          <DialogTitle>确认退货收货并退款</DialogTitle>
+          <DialogDescription>
+            确认已收到买家退回商品，系统将冻结商户资金并自动发起退款（若余额不足将安全拦截）。
+          </DialogDescription>
+        </DialogHeader>
+        <div class="space-y-3 text-xs">
+          <label class="flex items-center gap-2">
+            <input
+              v-model="confirmReceiptRestock"
+              type="checkbox"
+              data-testid="confirm-receipt-restock"
+            />
+            <span class="font-medium text-foreground">退货商品入库并恢复可售库存 (restockOnRefund)</span>
+          </label>
+          <div class="space-y-1">
+            <label class="font-medium text-foreground">验货/收货备注（可选）</label>
+            <Input
+              v-model="confirmReceiptRemark"
+              data-testid="confirm-receipt-remark"
+              placeholder="如 商品完好已验收入库"
+            />
+          </div>
+        </div>
+        <DialogFooter>
+          <Button type="button" variant="outline" @click="confirmReceiptOpen = false">取消</Button>
+          <IdempotentButton
+            data-testid="merchant-after-sale-confirm-receipt-submit"
+            :action="handleConfirmReturnReceipt"
+          >
+            确认收货退款
+          </IdempotentButton>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   </div>
 </template>

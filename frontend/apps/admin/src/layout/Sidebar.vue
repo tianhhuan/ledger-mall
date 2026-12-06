@@ -16,6 +16,7 @@ import {
   Store,
   Tag,
   Truck,
+  Users,
   Wallet,
 } from '@lucide/vue'
 import { Badge, cn } from '@ledgermall/ui'
@@ -45,6 +46,7 @@ const modeLabel = computed(() => {
 const iconMap: Record<AdminNavItem['icon'], unknown> = {
   overview: LayoutDashboard,
   reconcile: Scale,
+  members: Users,
   categories: FolderTree,
   products: Package,
   orders: ShoppingBag,

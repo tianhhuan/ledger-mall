@@ -1,7 +1,17 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, shallowRef } from 'vue'
-import { Eye, Package, Plus, RefreshCw, Send, Trash2 } from '@lucide/vue'
-import { ApiError } from '@ledgermall/api'
+import {
+  AlertTriangle,
+  Boxes,
+  Edit,
+  Eye,
+  Package,
+  Plus,
+  RefreshCw,
+  Send,
+  Trash2,
+} from '@lucide/vue'
+import { ApiError, createIdempotencyKey } from '@ledgermall/api'
 import {
   Badge,
   Button,
@@ -42,8 +52,11 @@ import type {
   AdminSkuView,
   AuditStatus,
   CategoryTreeNode,
+  InventoryLogView,
+  InventoryView,
   ItemType,
   SaleStatus,
+  ShippingTemplateDetailView,
   SpuDetailView,
   SpuView,
 } from '@/api/merchantClient'
@@ -74,7 +87,7 @@ const page = ref(1)
 const pageSize = 20
 
 const categoryOptions = shallowRef<FlatCategoryOption[]>([])
-const skuCache = new Map<string, AdminSkuView[]>()
+const shippingTemplates = shallowRef<ShippingTemplateDetailView[]>([])
 
 const filters = reactive({
   auditStatus: '' as '' | AuditStatus,
@@ -99,10 +112,42 @@ const createForm = reactive({
   skus: [] as SkuDraftRow[],
 })
 
+const editOpen = ref(false)
+const editError = ref('')
+const editingSpu = shallowRef<SpuView | null>(null)
+const editForm = reactive({
+  categoryId: '',
+  title: '',
+  subtitle: '',
+  itemType: 'PHYSICAL' as ItemType,
+  shippingTemplateId: '',
+  version: 0,
+})
+
 const detailOpen = ref(false)
+const detailLoading = ref(false)
 const detailSpu = shallowRef<SpuView | null>(null)
 const detailSkus = shallowRef<AdminSkuView[]>([])
 const detailStoreHint = ref('')
+
+const addSkuOpen = ref(false)
+const addSkuError = ref('')
+const addSkuForm = reactive({
+  skuCode: '',
+  skuName: '',
+  specLabel: '',
+  salePriceCents: 1990 as number | null,
+  marketPriceCents: 2490 as number | null,
+  initialStock: '20',
+})
+
+const activeInventorySku = shallowRef<AdminSkuView | null>(null)
+const inventoryLoading = ref(false)
+const inventoryView = shallowRef<InventoryView | null>(null)
+const inventoryLogs = shallowRef<InventoryLogView[]>([])
+const adjustDelta = ref('10')
+const adjustRemark = ref('')
+const adjustError = ref('')
 
 function flattenCategories(nodes: readonly CategoryTreeNode[], depth = 0): FlatCategoryOption[] {
   const out: FlatCategoryOption[] = []
@@ -120,23 +165,43 @@ function flattenCategories(nodes: readonly CategoryTreeNode[], depth = 0): FlatC
   return out
 }
 
-function emptySkuRow(index = 1): SkuDraftRow {
-  return {
-    skuCode: `SKU-${Date.now().toString().slice(-4)}-${index}`,
-    skuName: `规格 ${index}`,
-    specLabel: '标准版',
-    salePriceCents: 10_000,
-    marketPriceCents: 12_000,
-    initialStock: '20',
-  }
-}
-
 async function fetchCategories() {
   try {
     const tree = await api.listCategories()
     categoryOptions.value = flattenCategories(tree)
   } catch {
-    // Non-fatal; allow manual categoryId fallback if needed
+    categoryOptions.value = []
+  }
+}
+
+async function fetchShippingTemplates() {
+  try {
+    const res = await api.listShippingTemplates({ page: 1, pageSize: 100 })
+    shippingTemplates.value = res.items
+  } catch {
+    shippingTemplates.value = []
+  }
+}
+
+const shippingTemplateOptions = computed(() => {
+  const opts = [{ label: '留空则免运费/默认', value: '' }]
+  for (const item of shippingTemplates.value) {
+    opts.push({
+      label: `${item.template.name} (${item.template.templateCode})`,
+      value: item.template.id,
+    })
+  }
+  return opts
+})
+
+function emptySkuRow(): SkuDraftRow {
+  return {
+    skuCode: '',
+    skuName: '',
+    specLabel: '默认',
+    salePriceCents: 1990,
+    marketPriceCents: 2490,
+    initialStock: '50',
   }
 }
 
@@ -155,7 +220,7 @@ async function fetchSpus() {
     spus.value = res.items
     total.value = res.total
   } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : '加载本店商品失败'
+    errorMessage.value = error instanceof ApiError ? error.message : '加载商品列表失败'
   } finally {
     loading.value = false
   }
@@ -171,64 +236,65 @@ function resetFilters() {
   filters.saleStatus = ''
   filters.categoryId = ''
   filters.keyword = ''
-  page.value = 1
-  void fetchSpus()
+  applyFilters()
 }
 
 function openCreateModal() {
   createError.value = ''
-  createForm.spuCode = `SPU-${Date.now().toString().slice(-6)}`
+  createForm.spuCode = ''
   createForm.categoryId = categoryOptions.value[0]?.id ?? ''
   createForm.title = ''
   createForm.subtitle = ''
   createForm.itemType = 'PHYSICAL'
   createForm.shippingTemplateId = ''
-  createForm.skus = [emptySkuRow(1)]
+  createForm.skus = [emptySkuRow()]
   createOpen.value = true
+  if (shippingTemplates.value.length === 0) {
+    void fetchShippingTemplates()
+  }
 }
 
 function addSkuRow() {
-  createForm.skus.push(emptySkuRow(createForm.skus.length + 1))
+  createForm.skus.push(emptySkuRow())
 }
 
 function removeSkuRow(idx: number) {
-  if (createForm.skus.length <= 1) return
-  createForm.skus.splice(idx, 1)
+  if (createForm.skus.length > 1) {
+    createForm.skus.splice(idx, 1)
+  }
 }
 
 async function handleCreateSpu() {
   createError.value = ''
-  if (!createForm.spuCode.trim() || !createForm.categoryId.trim() || !createForm.title.trim()) {
-    createError.value = '请完整填写 SPU 编码、所属类目与商品标题'
-    return
-  }
-  if (createForm.skus.length === 0) {
-    createError.value = '请至少添加一个 SKU 规格'
+  if (!createForm.spuCode.trim() || !createForm.title.trim() || !createForm.categoryId.trim()) {
+    createError.value = '请填写 SPU 编码、商品标题与类目'
     return
   }
 
   const parsedSkus = []
   for (const row of createForm.skus) {
-    if (!row.skuCode.trim() || !row.skuName.trim()) {
-      createError.value = '每个 SKU 均须填写编码和名称'
-      return
-    }
-    if (row.salePriceCents === null || row.salePriceCents <= 0) {
-      createError.value = `SKU ${row.skuCode} 销售价必须大于 0`
-      return
-    }
-    const stock = Number.parseInt(row.initialStock.trim() || '0', 10)
-    if (!Number.isSafeInteger(stock) || stock < 0) {
-      createError.value = `SKU ${row.skuCode} 初始库存必须是非负整数`
+    const initialStock = Number(row.initialStock)
+    if (
+      !row.skuCode.trim() ||
+      !row.skuName.trim() ||
+      row.salePriceCents == null ||
+      row.salePriceCents <= 0 ||
+      !Number.isInteger(initialStock) ||
+      initialStock < 0
+    ) {
+      createError.value = '请完整填写每个 SKU 的编码、名称、售价（>0 分）及非负整数库存'
       return
     }
     parsedSkus.push({
       skuCode: row.skuCode.trim(),
       skuName: row.skuName.trim(),
-      spec: { 规格: row.specLabel.trim() || row.skuName.trim() },
+      spec: row.specLabel.trim() ? { label: row.specLabel.trim() } : { label: row.skuName.trim() },
       salePriceCents: row.salePriceCents,
-      marketPriceCents: row.marketPriceCents ?? 0,
-      initialStock: stock,
+      marketPriceCents: row.marketPriceCents ?? row.salePriceCents,
+      costPriceCents: 0,
+      weightGrams: 500,
+      warehouseCode: 'DEFAULT',
+      initialStock,
     })
   }
 
@@ -242,7 +308,6 @@ async function handleCreateSpu() {
       shippingTemplateId: createForm.shippingTemplateId.trim() || null,
       skus: parsedSkus,
     })
-    skuCache.set(detail.spu.id, detail.skus)
     toast.success(`商品 ${detail.spu.title} 创建成功，请点击「提交审核」发起平台审核`)
     createOpen.value = false
     page.value = 1
@@ -256,10 +321,61 @@ async function handleCreateSpu() {
   }
 }
 
+function openEditModal(spu: SpuView) {
+  editingSpu.value = spu
+  editForm.categoryId = spu.categoryId
+  editForm.title = spu.title
+  editForm.subtitle = spu.subtitle ?? ''
+  editForm.itemType = spu.itemType
+  editForm.shippingTemplateId = spu.shippingTemplateId ?? ''
+  editForm.version = spu.version
+  editError.value = ''
+  editOpen.value = true
+  if (shippingTemplates.value.length === 0) {
+    void fetchShippingTemplates()
+  }
+}
+
+async function handleUpdateSpu() {
+  if (!editingSpu.value) return
+  editError.value = ''
+  if (!editForm.title.trim() || !editForm.categoryId.trim()) {
+    editError.value = '商品标题与类目不能为空'
+    return
+  }
+  try {
+    const updated = await api.updateSpu(editingSpu.value.id, {
+      categoryId: editForm.categoryId.trim(),
+      title: editForm.title.trim(),
+      subtitle: editForm.subtitle.trim() || null,
+      itemType: editForm.itemType,
+      shippingTemplateId: editForm.shippingTemplateId.trim() || null,
+      attributes: editingSpu.value.attributes ?? null,
+      version: editForm.version,
+    })
+    toast.success(
+      editingSpu.value.saleStatus === 'FORCE_OFF_SHELF'
+        ? `商品 ${updated.spu.title} 已整改保存并重置为未提审（OFF_SALE），可重新提审`
+        : `商品 ${updated.spu.title} 更新成功`,
+    )
+    editOpen.value = false
+    await fetchSpus()
+    if (detailSpu.value?.id === updated.spu.id) {
+      detailSpu.value = updated.spu
+      detailSkus.value = updated.skus
+    }
+  } catch (error) {
+    if (error instanceof ApiError) {
+      editError.value = `${error.errorCode ? `[${error.errorCode}] ` : ''}${error.message}`
+      return
+    }
+    editError.value = error instanceof Error ? error.message : '更新商品失败'
+  }
+}
+
 async function handlePublishSpu(spu: SpuView) {
   try {
     const updated = await api.publishSpu(spu.id)
-    skuCache.set(updated.spu.id, updated.skus)
     toast.success(`商品 ${updated.spu.title} 已提交平台审核（${updated.spu.auditStatus}）`)
     await fetchSpus()
     if (detailSpu.value?.id === updated.spu.id) {
@@ -267,53 +383,154 @@ async function handlePublishSpu(spu: SpuView) {
       detailSkus.value = updated.skus
     }
   } catch (error) {
-    toast.error(error instanceof Error ? error.message : '提审商品失败')
+    toast.error(error instanceof ApiError ? error.message : '提审商品失败')
+  }
+}
+
+async function handleToggleSaleStatus(spu: SpuView) {
+  const target: 'ON_SALE' | 'OFF_SALE' = spu.saleStatus === 'ON_SALE' ? 'OFF_SALE' : 'ON_SALE'
+  try {
+    const updated = await api.changeSpuSaleStatus(spu.id, { saleStatus: target })
+    toast.success(
+      target === 'ON_SALE'
+        ? `商品 ${updated.spu.title} 已上架销售`
+        : `商品 ${updated.spu.title} 已下架`,
+    )
+    await fetchSpus()
+    if (detailSpu.value?.id === updated.spu.id) {
+      detailSpu.value = updated.spu
+      detailSkus.value = updated.skus
+    }
+  } catch (error) {
+    toast.error(error instanceof ApiError ? error.message : '切换上下架状态失败')
+  }
+}
+
+async function refreshDetail(spuId: string) {
+  detailLoading.value = true
+  detailStoreHint.value = ''
+  try {
+    const detail = await api.getSpu(spuId)
+    detailSpu.value = detail.spu
+    detailSkus.value = detail.skus
+  } catch (error) {
+    detailStoreHint.value = error instanceof ApiError ? error.message : '获取 SPU 详情失败'
+  } finally {
+    detailLoading.value = false
   }
 }
 
 async function openDetail(spu: SpuView) {
   detailSpu.value = spu
-  detailSkus.value = skuCache.get(spu.id) ?? []
-  detailStoreHint.value = ''
+  detailSkus.value = []
+  addSkuOpen.value = false
+  activeInventorySku.value = null
+  inventoryView.value = null
+  inventoryLogs.value = []
   detailOpen.value = true
+  await refreshDetail(spu.id)
+}
 
-  if (detailSkus.value.length === 0 && spu.auditStatus === 'APPROVED' && spu.saleStatus === 'ON_SALE') {
-    try {
-      const storeDetail = await api.getStoreSpuDetail(spu.id)
-      detailSkus.value = storeDetail.skus.map((s) => ({
-        id: s.id,
-        tenantId: spu.tenantId,
-        merchantId: spu.merchantId,
-        spuId: s.spuId,
-        skuCode: s.skuCode,
-        skuName: s.skuName,
-        spec: s.spec,
-        specHash: '',
-        salePriceCents: s.salePriceCents,
-        marketPriceCents: s.marketPriceCents,
-        costPriceCents: 0,
-        weightGrams: s.weightGrams,
-        warehouseCode: 'DEFAULT',
-        status: s.status,
-        availableQty: s.availableQty,
-        reservedQty: 0,
-        soldQty: 0,
-        version: 1,
-        createdAt: spu.createdAt,
-        updatedAt: spu.updatedAt,
-      }))
-    } catch {
-      detailStoreHint.value = '在售 SKU 明细暂不可用'
-    }
+async function handleAddSku() {
+  if (!detailSpu.value) return
+  addSkuError.value = ''
+  const initialStock = Number(addSkuForm.initialStock)
+  if (
+    !addSkuForm.skuCode.trim() ||
+    !addSkuForm.skuName.trim() ||
+    addSkuForm.salePriceCents == null ||
+    addSkuForm.salePriceCents <= 0 ||
+    !Number.isInteger(initialStock) ||
+    initialStock < 0
+  ) {
+    addSkuError.value = '请填写 SKU 编码、名称、正整数售价与非负初始库存'
+    return
+  }
+  try {
+    await api.addSku(detailSpu.value.id, {
+      skuCode: addSkuForm.skuCode.trim(),
+      skuName: addSkuForm.skuName.trim(),
+      spec: addSkuForm.specLabel.trim()
+        ? { label: addSkuForm.specLabel.trim() }
+        : { label: addSkuForm.skuName.trim() },
+      salePriceCents: addSkuForm.salePriceCents,
+      marketPriceCents: addSkuForm.marketPriceCents ?? addSkuForm.salePriceCents,
+      costPriceCents: 0,
+      weightGrams: 500,
+      warehouseCode: 'DEFAULT',
+      initialStock,
+    })
+    toast.success(`SKU ${addSkuForm.skuName.trim()} 追加成功`)
+    addSkuOpen.value = false
+    addSkuForm.skuCode = ''
+    addSkuForm.skuName = ''
+    addSkuForm.specLabel = ''
+    await refreshDetail(detailSpu.value.id)
+    await fetchSpus()
+  } catch (error) {
+    addSkuError.value = error instanceof ApiError ? error.message : '追加 SKU 失败'
+  }
+}
+
+async function openSkuInventory(sku: AdminSkuView) {
+  activeInventorySku.value = sku
+  inventoryLoading.value = true
+  adjustError.value = ''
+  adjustDelta.value = '10'
+  adjustRemark.value = ''
+  try {
+    const [inv, logsPage] = await Promise.all([
+      api.getInventory(sku.id),
+      api.listInventoryLogs(sku.id, { page: 1, pageSize: 10 }),
+    ])
+    inventoryView.value = inv
+    inventoryLogs.value = logsPage.items
+  } catch (error) {
+    adjustError.value = error instanceof ApiError ? error.message : '读取库存与流水失败'
+  } finally {
+    inventoryLoading.value = false
+  }
+}
+
+async function handleAdjustInventory() {
+  if (!activeInventorySku.value || !detailSpu.value) return
+  adjustError.value = ''
+  const delta = Number(adjustDelta.value)
+  if (!Number.isInteger(delta) || delta === 0) {
+    adjustError.value = '增减数量必须为非零整数'
+    return
+  }
+  try {
+    const res = await api.adjustInventory(activeInventorySku.value.id, {
+      deltaQty: delta,
+      idempotencyKey: createIdempotencyKey(),
+      remark: adjustRemark.value.trim() || null,
+    })
+    inventoryView.value = res.inventory
+    toast.success(`库存已更新为可用 ${res.inventory.availableQty}`)
+    adjustRemark.value = ''
+    const logsPage = await api.listInventoryLogs(activeInventorySku.value.id, { page: 1, pageSize: 10 })
+    inventoryLogs.value = logsPage.items
+    await refreshDetail(detailSpu.value.id)
+  } catch (error) {
+    adjustError.value = error instanceof ApiError ? error.message : '调整库存失败'
   }
 }
 
 function canPublish(spu: SpuView): boolean {
-  return spu.auditStatus !== 'APPROVED' && spu.auditStatus !== 'PENDING'
+  return (
+    spu.saleStatus !== 'FORCE_OFF_SHELF' &&
+    spu.auditStatus !== 'APPROVED' &&
+    spu.auditStatus !== 'PENDING'
+  )
+}
+
+function canToggleSaleStatus(spu: SpuView): boolean {
+  return spu.auditStatus === 'APPROVED' && spu.saleStatus !== 'FORCE_OFF_SHELF'
 }
 
 onMounted(async () => {
-  await Promise.all([fetchCategories(), fetchSpus()])
+  await Promise.all([fetchCategories(), fetchShippingTemplates(), fetchSpus()])
 })
 </script>
 
@@ -323,7 +540,7 @@ onMounted(async () => {
       <div>
         <h1 class="text-2xl font-semibold tracking-tight text-foreground">商品与库存管理</h1>
         <p class="mt-1 text-sm text-muted-foreground">
-          创建归属当前商户的 SPU 与 SKU 并提审；商户 ID 严格由服务端从登录令牌自动绑定。
+          维护本店 SPU/SKU、库存增减、运费模板绑定与提审上架；商户 ID 由登录令牌自动绑定。
         </p>
       </div>
 
@@ -347,7 +564,7 @@ onMounted(async () => {
           data-testid="filter-audit-status"
           :options="[
             { label: '全部审核状态', value: '' },
-            { label: '草稿 / 未提审 (DRAFT)', value: 'DRAFT' },
+            { label: '草稿 (DRAFT)', value: 'DRAFT' },
             { label: '未提审 (NOT_SUBMITTED)', value: 'NOT_SUBMITTED' },
             { label: '待审核 (PENDING)', value: 'PENDING' },
             { label: '已通过 (APPROVED)', value: 'APPROVED' },
@@ -356,10 +573,12 @@ onMounted(async () => {
         />
         <Select
           v-model="filters.saleStatus"
+          data-testid="filter-sale-status"
           :options="[
             { label: '全部上下架状态', value: '' },
             { label: '在售中 (ON_SALE)', value: 'ON_SALE' },
             { label: '已下架 (OFF_SALE)', value: 'OFF_SALE' },
+            { label: '平台强制下架 (FORCE_OFF_SHELF)', value: 'FORCE_OFF_SHELF' },
           ]"
         />
         <Select
@@ -422,13 +641,46 @@ onMounted(async () => {
                 <StatusBadge :status="spu.auditStatus" :data-testid="`spu-audit-${spu.spuCode}`" />
               </TableCell>
               <TableCell>
-                <StatusBadge :status="spu.saleStatus" />
+                <StatusBadge :status="spu.saleStatus" :data-testid="`spu-sale-${spu.spuCode}`" />
               </TableCell>
               <TableCell class="text-xs">
                 <UtcDateTime :value="spu.updatedAt" />
               </TableCell>
               <TableCell class="text-right">
-                <div class="inline-flex items-center gap-2">
+                <div class="inline-flex flex-wrap items-center justify-end gap-1.5">
+                  <Button
+                    v-if="spu.saleStatus === 'FORCE_OFF_SHELF'"
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    :data-testid="`rectify-spu-${spu.spuCode}`"
+                    @click="openEditModal(spu)"
+                  >
+                    <Edit class="size-3.5" />
+                    整改编辑
+                  </Button>
+                  <Button
+                    v-else
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    :data-testid="`edit-spu-${spu.spuCode}`"
+                    @click="openEditModal(spu)"
+                  >
+                    <Edit class="size-3.5" />
+                    编辑
+                  </Button>
+
+                  <IdempotentButton
+                    v-if="canToggleSaleStatus(spu)"
+                    size="sm"
+                    variant="outline"
+                    :data-testid="`toggle-sale-spu-${spu.spuCode}`"
+                    :action="() => handleToggleSaleStatus(spu)"
+                  >
+                    {{ spu.saleStatus === 'ON_SALE' ? '下架' : '上架' }}
+                  </IdempotentButton>
+
                   <IdempotentButton
                     v-if="canPublish(spu)"
                     size="sm"
@@ -446,7 +698,7 @@ onMounted(async () => {
                     @click="openDetail(spu)"
                   >
                     <Eye class="size-3.5" />
-                    详情
+                    详情与库存
                   </Button>
                 </div>
               </TableCell>
@@ -466,15 +718,12 @@ onMounted(async () => {
 
     <!-- Create SPU + SKU Modal -->
     <Dialog v-model:open="createOpen">
-      <DialogContent class="max-w-2xl">
+      <DialogContent class="max-w-2xl max-h-[85vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>新建本店商品（SPU + SKU）</DialogTitle>
-          <DialogDescription>
-            商品提交后初始状态为未提审/草稿，需点击「提交审核」推进至 PENDING 等待平台审核上架。
-          </DialogDescription>
+          <DialogTitle>新建商品 (SPU &amp; SKU)</DialogTitle>
+          <DialogDescription>创建商品草稿并初始化 SKU 库存，随后可提交审核。</DialogDescription>
         </DialogHeader>
-
-        <div class="max-h-[65vh] space-y-4 overflow-y-auto pr-1">
+        <div class="space-y-4">
           <div class="grid gap-3 sm:grid-cols-2">
             <div class="space-y-1.5">
               <label for="spu-code" class="text-xs font-medium text-foreground">SPU 编码 *</label>
@@ -518,8 +767,15 @@ onMounted(async () => {
               />
             </div>
             <div class="space-y-1.5">
-              <label for="spu-ship-tpl" class="text-xs font-medium text-foreground">运费模板 ID（可选）</label>
+              <label for="spu-ship-tpl" class="text-xs font-medium text-foreground">运费模板（可选）</label>
+              <Select
+                v-if="shippingTemplates.length > 0"
+                id="spu-ship-tpl"
+                v-model="createForm.shippingTemplateId"
+                :options="shippingTemplateOptions"
+              />
               <Input
+                v-else
                 id="spu-ship-tpl"
                 v-model="createForm.shippingTemplateId"
                 placeholder="留空则免运费/默认"
@@ -568,13 +824,17 @@ onMounted(async () => {
                   <label class="text-[11px] font-medium text-muted-foreground">初始库存 *</label>
                   <Input v-model="row.initialStock" inputmode="numeric" :data-testid="`sku-stock-${idx}`" />
                 </div>
-                <div class="space-y-1 sm:col-span-2">
-                  <label class="text-[11px] font-medium text-muted-foreground">销售价（元，自动转整数分）*</label>
+                <div class="space-y-1">
+                  <label class="text-[11px] font-medium text-muted-foreground">售价 *</label>
                   <MoneyInput v-model="row.salePriceCents" :min-cents="1" :data-testid="`sku-price-${idx}`" />
                 </div>
                 <div class="space-y-1">
-                  <label class="text-[11px] font-medium text-muted-foreground">规格值</label>
-                  <Input v-model="row.specLabel" placeholder="标准版" />
+                  <label class="text-[11px] font-medium text-muted-foreground">划线价</label>
+                  <MoneyInput v-model="row.marketPriceCents" />
+                </div>
+                <div class="space-y-1">
+                  <label class="text-[11px] font-medium text-muted-foreground">规格标签</label>
+                  <Input v-model="row.specLabel" />
                 </div>
               </div>
             </div>
@@ -589,7 +849,6 @@ onMounted(async () => {
             {{ createError }}
           </p>
         </div>
-
         <DialogFooter>
           <Button type="button" variant="outline" @click="createOpen = false">取消</Button>
           <IdempotentButton data-testid="create-spu-submit" :action="handleCreateSpu">
@@ -599,7 +858,73 @@ onMounted(async () => {
       </DialogContent>
     </Dialog>
 
-    <!-- Detail Drawer -->
+    <!-- Edit / Rectify SPU Modal -->
+    <Dialog v-model:open="editOpen">
+      <DialogContent class="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>
+            {{ editingSpu?.saleStatus === 'FORCE_OFF_SHELF' ? '违规商品整改编辑' : '编辑商品信息' }}
+          </DialogTitle>
+          <DialogDescription>
+            SPU：{{ editingSpu?.spuCode }} (v{{ editForm.version }})。保存修改后将重置为 OFF_SALE + 未提审，需重新提审发布。
+          </DialogDescription>
+        </DialogHeader>
+
+        <div class="space-y-3">
+          <div
+            v-if="editingSpu?.saleStatus === 'FORCE_OFF_SHELF'"
+            class="flex items-start gap-2 rounded-lg border border-danger/30 bg-danger/10 p-3 text-xs text-danger"
+          >
+            <AlertTriangle class="mt-0.5 size-4 shrink-0" />
+            <div>
+              <p class="font-semibold">该商品已被平台强制下架</p>
+              <p class="mt-0.5">平台备注：{{ editingSpu.auditRemark || '请按合规规范整改标题与属性后重提审核' }}</p>
+            </div>
+          </div>
+
+          <div class="space-y-1.5">
+            <label class="text-xs font-medium text-foreground">商品标题 *</label>
+            <Input v-model="editForm.title" data-testid="edit-spu-title" />
+          </div>
+          <div class="space-y-1.5">
+            <label class="text-xs font-medium text-foreground">副标题</label>
+            <Input v-model="editForm.subtitle" data-testid="edit-spu-subtitle" />
+          </div>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <div class="space-y-1.5">
+              <label class="text-xs font-medium text-foreground">类目 *</label>
+              <Select
+                v-if="categoryOptions.length > 0"
+                v-model="editForm.categoryId"
+                :options="categoryOptions.map((c) => ({ label: c.label, value: c.id }))"
+              />
+              <Input v-else v-model="editForm.categoryId" />
+            </div>
+            <div class="space-y-1.5">
+              <label class="text-xs font-medium text-foreground">运费模板</label>
+              <Select
+                v-if="shippingTemplates.length > 0"
+                v-model="editForm.shippingTemplateId"
+                :options="shippingTemplateOptions"
+              />
+              <Input v-else v-model="editForm.shippingTemplateId" />
+            </div>
+          </div>
+          <p v-if="editError" class="rounded-md bg-danger/10 px-3 py-2 text-xs text-danger">
+            {{ editError }}
+          </p>
+        </div>
+
+        <DialogFooter>
+          <Button type="button" variant="outline" @click="editOpen = false">取消</Button>
+          <IdempotentButton data-testid="edit-spu-submit" :action="handleUpdateSpu">
+            保存修改
+          </IdempotentButton>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+
+    <!-- Detail & Inventory Drawer -->
     <Drawer v-model:open="detailOpen">
       <DrawerContent>
         <DrawerHeader>
@@ -609,6 +934,25 @@ onMounted(async () => {
           </DrawerDescription>
         </DrawerHeader>
         <DrawerBody class="space-y-4">
+          <div
+            v-if="detailSpu?.saleStatus === 'FORCE_OFF_SHELF'"
+            data-testid="force-off-shelf-banner"
+            class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-danger/30 bg-danger/10 p-3 text-xs text-danger"
+          >
+            <div>
+              <p class="font-semibold">已被平台强制下架 (FORCE_OFF_SHELF)</p>
+              <p class="mt-0.5">原因：{{ detailSpu.auditRemark || '平台风控处置' }}</p>
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              data-testid="drawer-rectify-spu-btn"
+              @click="() => { if (detailSpu) openEditModal(detailSpu) }"
+            >
+              去整改编辑
+            </Button>
+          </div>
+
           <div v-if="detailSpu" class="grid grid-cols-2 gap-3 rounded-xl border border-border p-4 text-xs">
             <div>
               <p class="text-muted-foreground">审核状态</p>
@@ -631,12 +975,45 @@ onMounted(async () => {
           </div>
 
           <div class="space-y-2">
-            <h3 class="text-sm font-semibold text-foreground">SKU 与库存快照</h3>
-            <div v-if="detailSkus.length > 0" class="space-y-2">
+            <div class="flex items-center justify-between">
+              <h3 class="text-sm font-semibold text-foreground">SKU 与实时库存</h3>
+              <Button
+                v-if="detailSpu"
+                type="button"
+                size="sm"
+                variant="outline"
+                data-testid="toggle-add-sku-btn"
+                @click="addSkuOpen = !addSkuOpen"
+              >
+                <Plus class="size-3.5" />
+                {{ addSkuOpen ? '收起' : '追加 SKU' }}
+              </Button>
+            </div>
+
+            <div v-if="addSkuOpen" class="space-y-3 rounded-xl border border-border bg-muted/20 p-3 text-xs">
+              <div class="grid gap-2 sm:grid-cols-2">
+                <Input v-model="addSkuForm.skuCode" data-testid="add-sku-code" placeholder="SKU 编码" />
+                <Input v-model="addSkuForm.skuName" data-testid="add-sku-name" placeholder="SKU 名称" />
+                <MoneyInput v-model="addSkuForm.salePriceCents" :min-cents="1" data-testid="add-sku-price" />
+                <Input v-model="addSkuForm.initialStock" type="number" min="0" data-testid="add-sku-stock" placeholder="初始库存" />
+              </div>
+              <p v-if="addSkuError" class="text-danger">{{ addSkuError }}</p>
+              <div class="flex justify-end">
+                <IdempotentButton size="sm" data-testid="add-sku-submit" :action="handleAddSku">
+                  确认追加 SKU
+                </IdempotentButton>
+              </div>
+            </div>
+
+            <div v-if="detailLoading" class="space-y-2">
+              <Skeleton class="h-14 w-full" />
+              <Skeleton class="h-14 w-full" />
+            </div>
+            <div v-else-if="detailSkus.length > 0" class="space-y-2">
               <div
                 v-for="sku in detailSkus"
                 :key="sku.id"
-                class="flex items-center justify-between rounded-lg border border-border p-3 text-xs"
+                class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-3 text-xs"
               >
                 <div>
                   <p class="font-medium text-foreground">{{ sku.skuName }}（{{ sku.skuCode }}）</p>
@@ -644,12 +1021,81 @@ onMounted(async () => {
                     可用 {{ sku.availableQty }} · 预占 {{ sku.reservedQty }} · 已售 {{ sku.soldQty }}
                   </p>
                 </div>
-                <MoneyText :cents="sku.salePriceCents" />
+                <div class="flex items-center gap-2">
+                  <MoneyText :cents="sku.salePriceCents" />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    :data-testid="`sku-inventory-btn-${sku.skuCode}`"
+                    @click="openSkuInventory(sku)"
+                  >
+                    <Boxes class="size-3.5" />
+                    库存
+                  </Button>
+                </div>
               </div>
             </div>
             <p v-else class="rounded-lg border border-border bg-muted/30 p-3 text-xs text-muted-foreground">
-              {{ detailStoreHint || '新建或提审商品时已缓存的 SKU 会展示于此；商品审批上架后亦可实时拉取在售 SKU 库存。' }}
+              {{ detailStoreHint || '当前 SPU 暂无 SKU 明细。' }}
             </p>
+          </div>
+
+          <div
+            v-if="activeInventorySku"
+            data-testid="sku-inventory-panel"
+            class="space-y-3 rounded-xl border border-border p-3 text-xs"
+          >
+            <div class="flex items-center justify-between">
+              <span class="font-semibold text-foreground">
+                库存管理：{{ activeInventorySku.skuName }} ({{ activeInventorySku.skuCode }})
+              </span>
+              <Badge v-if="inventoryView" variant="outline">
+                可用 {{ inventoryView.availableQty }} · 预占 {{ inventoryView.reservedQty }}
+              </Badge>
+            </div>
+            <div class="grid gap-2 sm:grid-cols-3">
+              <Input
+                v-model="adjustDelta"
+                data-testid="inventory-delta-input"
+                type="number"
+                placeholder="增减数量 (+/-)"
+              />
+              <Input
+                v-model="adjustRemark"
+                data-testid="inventory-remark-input"
+                placeholder="调整备注（可选）"
+              />
+              <IdempotentButton
+                size="sm"
+                data-testid="inventory-adjust-submit"
+                :action="handleAdjustInventory"
+              >
+                幂等调库存
+              </IdempotentButton>
+            </div>
+            <p v-if="adjustError" class="text-danger">{{ adjustError }}</p>
+            <div v-if="inventoryLoading">
+              <Skeleton class="h-12 w-full" />
+            </div>
+            <div v-else-if="inventoryLogs.length > 0" class="space-y-1.5">
+              <p class="font-medium text-muted-foreground">最近库存流水</p>
+              <div
+                v-for="log in inventoryLogs"
+                :key="log.id"
+                class="flex items-center justify-between rounded border border-border/60 px-2.5 py-1.5"
+              >
+                <div>
+                  <span class="font-mono font-medium">{{ log.changeType }}</span>
+                  <span class="ml-2 text-muted-foreground">{{ log.remark || log.bizNo || '—' }}</span>
+                </div>
+                <div class="font-mono">
+                  <span :class="log.deltaAvailable >= 0 ? 'text-primary' : 'text-danger'">
+                    {{ log.deltaAvailable >= 0 ? `+${log.deltaAvailable}` : log.deltaAvailable }}
+                  </span>
+                </div>
+              </div>
+            </div>
           </div>
         </DrawerBody>
       </DrawerContent>

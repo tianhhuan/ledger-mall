@@ -151,6 +151,7 @@ final class MallHttpHandlers {
                 Map.entry("mallRemoveCartItem", this::removeCartItem),
                 Map.entry("mallAdminCreateCouponTemplate", this::adminCreateCouponTemplate),
                 Map.entry("mallAdminListCouponTemplates", this::adminListCouponTemplates),
+                Map.entry("mallListCouponTemplates", this::listCouponTemplates),
                 Map.entry("mallClaimCoupon", this::claimCoupon),
                 Map.entry("mallListMyCoupons", this::listMyCoupons),
                 Map.entry("mallPreviewOrder", this::previewOrder),
@@ -506,6 +507,15 @@ final class MallHttpHandlers {
                 CouponTemplateStatus.class, "status", null);
         return couponService.listAdminTemplates(adminScope(principal),
                 new ListCouponTemplatesQuery(merchantId, status, page, pageSize)).map(MallJson::couponTemplatePage);
+    }
+
+    private Future<JsonObject> listCouponTemplates(RoutingContext ctx) {
+        Map<String, Object> params = parameters(ctx);
+        int page = ((Number) params.getOrDefault("page", 1)).intValue();
+        int pageSize = ((Number) params.getOrDefault("pageSize", 20)).intValue();
+        Long merchantId = parseOptionalNonNegativeId((String) params.get("merchantId"), "merchantId");
+        return couponService.listStoreTemplates(storefrontScope(ctx), merchantId, page, pageSize)
+                .map(MallJson::couponTemplatePage);
     }
 
     private Future<JsonObject> claimCoupon(RoutingContext ctx) {
@@ -944,7 +954,7 @@ final class MallHttpHandlers {
 
     private static AuthPrincipal requireAdminPrincipal(RoutingContext ctx) {
         AuthPrincipal principal = ctx.get("principal");
-        if (principal == null || principal instanceof MallPrincipal) {
+        if (principal == null || !"admin".equals(principal.realm())) {
             throw ApiException.unauthorized();
         }
         return principal;

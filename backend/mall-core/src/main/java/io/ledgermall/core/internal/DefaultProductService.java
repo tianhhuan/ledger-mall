@@ -134,7 +134,8 @@ public final class DefaultProductService implements ProductService {
                         }
                         return merchantGuard.assertWriteAllowed(scope, current.merchantId()).compose(ignored -> {
                             if (current.saleStatus() != SaleStatus.DRAFT
-                                    && current.saleStatus() != SaleStatus.OFF_SALE) {
+                                    && current.saleStatus() != SaleStatus.OFF_SALE
+                                    && current.saleStatus() != SaleStatus.FORCE_OFF_SHELF) {
                                 return Future.failedFuture(new MallException(
                                         MallErrorCode.SPU_EDIT_NOT_ALLOWED,
                                         "Cannot edit SPU while saleStatus is " + current.saleStatus().name()));
@@ -150,18 +151,22 @@ public final class DefaultProductService implements ProductService {
                             Future<Void> tplCheck = verifyShippingTemplate(
                                     conn, scope.tenantId(), current.merchantId(), command.shippingTemplateId());
                             return catCheck.compose(v -> tplCheck).compose(v -> {
+                                boolean wasForceOffShelf = current.saleStatus() == SaleStatus.FORCE_OFF_SHELF;
                                 boolean keyFieldsChanged = !Objects.equals(current.title(), title)
                                         || current.categoryId() != command.categoryId()
                                         || current.itemType() != command.itemType();
-                                AuditStatus nextAuditStatus = keyFieldsChanged
+                                boolean resetAudit = wasForceOffShelf || keyFieldsChanged;
+                                SaleStatus nextSaleStatus = wasForceOffShelf
+                                        ? SaleStatus.OFF_SALE : current.saleStatus();
+                                AuditStatus nextAuditStatus = resetAudit
                                         ? AuditStatus.NOT_SUBMITTED : current.auditStatus();
-                                String nextRemark = keyFieldsChanged ? null : current.auditRemark();
-                                String nextAuditedBy = keyFieldsChanged ? null : current.auditedBy();
-                                Instant nextAuditedAt = keyFieldsChanged ? null : current.auditedAt();
+                                String nextRemark = resetAudit ? null : current.auditRemark();
+                                String nextAuditedBy = resetAudit ? null : current.auditedBy();
+                                Instant nextAuditedAt = resetAudit ? null : current.auditedAt();
 
                                 return repository.updateSpu(
                                         conn, scope.tenantId(), current.id(), command.categoryId(), title,
-                                        subtitle, mainImageUrl, command.itemType(), nextAuditStatus,
+                                        subtitle, mainImageUrl, command.itemType(), nextSaleStatus, nextAuditStatus,
                                         nextRemark, nextAuditedBy, nextAuditedAt,
                                         command.shippingTemplateId(), command.attributes(), command.version())
                                         .compose(updated -> {
@@ -221,7 +226,14 @@ public final class DefaultProductService implements ProductService {
                                     MallErrorCode.SPU_NOT_FOUND, "SPU does not exist: " + spuId));
                         }
                         return merchantGuard.assertWriteAllowed(scope, spu.merchantId())
-                                .compose(ignored -> repository.countActiveSkus(conn, scope.tenantId(), spu.id()))
+                                .compose(ignored -> {
+                                    if (spu.saleStatus() == SaleStatus.FORCE_OFF_SHELF) {
+                                        return Future.failedFuture(new MallException(
+                                                MallErrorCode.SPU_EDIT_NOT_ALLOWED,
+                                                "Force off-shelf SPU cannot be published directly; rectify via updateSpu first"));
+                                    }
+                                    return repository.countActiveSkus(conn, scope.tenantId(), spu.id());
+                                })
                                 .compose(activeCount -> {
                                     if (activeCount <= 0) {
                                         return Future.failedFuture(new MallException(
@@ -315,8 +327,15 @@ public final class DefaultProductService implements ProductService {
         return checked(() -> {
             require(scope != null, "scope", "scope is required");
             require(spuId > 0, "spuId", "spuId must be positive");
-            require(targetStatus == SaleStatus.ON_SALE || targetStatus == SaleStatus.OFF_SALE,
-                    "saleStatus", "targetStatus must be ON_SALE or OFF_SALE");
+            require(targetStatus == SaleStatus.ON_SALE
+                            || targetStatus == SaleStatus.OFF_SALE
+                            || targetStatus == SaleStatus.FORCE_OFF_SHELF,
+                    "saleStatus", "targetStatus must be ON_SALE, OFF_SALE, or FORCE_OFF_SHELF");
+            if (targetStatus == SaleStatus.FORCE_OFF_SHELF && !scope.isAdminPlatform()) {
+                return Future.failedFuture(new MallException(
+                        MallErrorCode.MERCHANT_SCOPE_DENIED, "saleStatus",
+                        "Only platform admin can set FORCE_OFF_SHELF"));
+            }
 
             return pool.withTransaction(conn -> repository.lockSpuById(conn, scope.tenantId(), spuId)
                     .compose(spu -> {
@@ -325,6 +344,11 @@ public final class DefaultProductService implements ProductService {
                                     MallErrorCode.SPU_NOT_FOUND, "SPU does not exist: " + spuId));
                         }
                         return merchantGuard.assertWriteAllowed(scope, spu.merchantId()).compose(ignored -> {
+                            if (spu.saleStatus() == SaleStatus.FORCE_OFF_SHELF && !scope.isAdminPlatform()) {
+                                return Future.failedFuture(new MallException(
+                                        MallErrorCode.SPU_EDIT_NOT_ALLOWED,
+                                        "Force off-shelf SPU cannot change saleStatus directly; rectify via updateSpu first"));
+                            }
                             Future<Void> preCheck = Future.succeededFuture();
                             if (targetStatus == SaleStatus.ON_SALE) {
                                 if (spu.auditStatus() != AuditStatus.APPROVED) {
