@@ -1,0 +1,17 @@
+{
+  "name": "LedgerMall 精选商城",
+  "short_name": "LedgerMall",
+  "description": "LedgerMall 移动端精选商城 H5",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f5f7fb",
+  "theme_color": "#007aff",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

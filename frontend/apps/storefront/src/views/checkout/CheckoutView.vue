@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, shallowRef } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
-import { AlertCircle, CheckCircle2, MapPin, Split, Store, Ticket } from '@lucide/vue'
+import { AlertCircle, CheckCircle2, ChevronRight, MapPin, Split, Store, Ticket } from '@lucide/vue'
 import { ApiError, createIdempotencyKey } from '@ledgermall/api'
 import {
   Badge,
@@ -11,6 +11,10 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
   EmptyState,
   ErrorState,
   IdempotentButton,
@@ -49,6 +53,8 @@ const availableCoupons = shallowRef<UserCouponView[]>([])
 const availableChannels = shallowRef<PaymentChannelView[]>([])
 const savedAddressBook = shallowRef<MemberAddressView[]>([])
 const selectedAddressId = ref<string>('')
+const addressDrawerOpen = ref(false)
+const couponDrawerOpen = ref(false)
 const selectedCouponNo = ref<string>('')
 const selectedPlatformCouponNo = ref<string>('')
 const selectedStoreCoupons = reactive<Record<string, string>>({})
@@ -363,6 +369,17 @@ onMounted(() => {
               <CardDescription>可选用地址簿默认地址或手填临时地址，快照将锁定写入子订单。</CardDescription>
             </div>
             <div class="flex items-center gap-1.5">
+              <Button
+                v-if="savedAddressBook.length > 0"
+                type="button"
+                variant="outline"
+                size="sm"
+                class="md:hidden"
+                data-testid="mobile-open-address-drawer"
+                @click="addressDrawerOpen = true"
+              >
+                切换地址
+              </Button>
               <RouterLink to="/addresses">
                 <Button type="button" variant="outline" size="sm">管理地址簿</Button>
               </RouterLink>
@@ -520,6 +537,22 @@ onMounted(() => {
             </CardTitle>
           </CardHeader>
           <CardContent class="space-y-4">
+            <!-- Mobile Coupon Drawer Trigger -->
+            <button
+              type="button"
+              data-testid="mobile-open-coupon-drawer"
+              class="flex w-full items-center justify-between rounded-xl border border-border bg-muted/30 px-3.5 py-2.5 text-left text-xs md:hidden"
+              @click="couponDrawerOpen = true"
+            >
+              <div>
+                <span class="font-medium text-foreground">多券叠加选择</span>
+                <span class="ml-2 text-muted-foreground">
+                  {{ activeCouponNos.length > 0 ? `已选 ${activeCouponNos.length} 张` : `${availableCoupons.length} 张可用` }}
+                </span>
+              </div>
+              <ChevronRight class="size-4 text-muted-foreground" />
+            </button>
+
             <div class="space-y-1.5">
               <label for="checkout-coupon-select" class="block text-xs font-medium text-foreground">
                 选择可用优惠券 ({{ availableCoupons.length }})
@@ -718,7 +751,7 @@ onMounted(() => {
             </p>
 
             <IdempotentButton
-              class="h-11 w-full"
+              class="hidden h-11 w-full md:inline-flex"
               :disabled="previewLoading"
               data-testid="place-order-btn"
               :action="handlePlaceOrder"
@@ -729,5 +762,125 @@ onMounted(() => {
         </Card>
       </div>
     </div>
+
+    <!-- Mobile Sticky Bottom Checkout Bar -->
+    <div
+      v-if="preview && preview.groups.length > 0"
+      class="glass pb-safe fixed inset-x-0 bottom-0 z-30 border-t border-border px-4 py-2.5 md:hidden"
+      data-testid="mobile-checkout-bar"
+    >
+      <div class="flex items-center justify-between gap-3">
+        <div>
+          <div class="text-[11px] text-muted-foreground">合共应付（{{ preview.groups.length }} 笔子单）</div>
+          <MoneyText :cents="preview.payAmountCents" class="text-lg font-bold text-primary" />
+        </div>
+        <IdempotentButton
+          class="h-10 px-5"
+          :disabled="previewLoading"
+          data-testid="mobile-place-order-btn"
+          :action="handlePlaceOrder"
+        >
+          提交订单
+        </IdempotentButton>
+      </div>
+    </div>
+
+    <!-- Mobile Bottom Address Picker Drawer -->
+    <Dialog v-model:open="addressDrawerOpen">
+      <DialogContent side="bottom" data-testid="mobile-address-drawer">
+        <div class="flex max-h-[80dvh] flex-col">
+          <DialogHeader class="border-b border-border px-5 py-4 text-left">
+            <DialogTitle class="text-base font-semibold">选择收货地址</DialogTitle>
+          </DialogHeader>
+          <div class="flex-1 space-y-2.5 overflow-y-auto px-5 py-4">
+            <button
+              v-for="addr in savedAddressBook"
+              :key="addr.id"
+              type="button"
+              class="flex w-full flex-col items-start gap-1 rounded-xl border p-3 text-left transition-all"
+              :class="selectedAddressId === addr.id
+                ? 'border-primary bg-primary/5 ring-1 ring-primary'
+                : 'border-border bg-card'"
+              @click="selectAddressBookItem(addr); addressDrawerOpen = false"
+            >
+              <div class="flex w-full items-center justify-between gap-2">
+                <span class="text-xs font-semibold text-foreground">
+                  {{ addr.receiverName }} · {{ addr.receiverMobile }}
+                </span>
+                <CheckCircle2 v-if="selectedAddressId === addr.id" class="size-3.5 text-primary" />
+              </div>
+              <span class="text-xs text-muted-foreground">
+                {{ addr.provinceName }} {{ addr.cityName }} {{ addr.districtName }} {{ addr.detailAddress }}
+              </span>
+            </button>
+            <Button
+              type="button"
+              variant="outline"
+              class="w-full"
+              @click="switchManualAddress(); addressDrawerOpen = false"
+            >
+              改为手动输入临时地址
+            </Button>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+
+    <!-- Mobile Bottom Multi-Coupon Stacking Drawer -->
+    <Dialog v-model:open="couponDrawerOpen">
+      <DialogContent side="bottom" data-testid="mobile-coupon-drawer">
+        <div v-if="preview" class="flex max-h-[80dvh] flex-col">
+          <DialogHeader class="border-b border-border px-5 py-4 text-left">
+            <DialogTitle class="text-base font-semibold">多券叠加选择</DialogTitle>
+          </DialogHeader>
+          <div class="flex-1 space-y-4 overflow-y-auto px-5 py-4">
+            <div v-if="platformCoupons.length > 0" class="space-y-1.5">
+              <label class="block text-xs font-medium text-foreground">
+                平台通用券 ({{ platformCoupons.length }})
+              </label>
+              <Select v-model="selectedPlatformCouponNo" @change="handleStackedCouponChange">
+                <option value="">不叠加平台券</option>
+                <option v-for="c in platformCoupons" :key="c.couponNo" :value="c.couponNo">
+                  {{ c.templateName }} ({{ c.couponNo }})
+                </option>
+              </Select>
+            </div>
+
+            <template v-for="grp in preview.groups" :key="`msc-${grp.merchantId}`">
+              <div
+                v-if="availableCoupons.some((c) => c.merchantId === grp.merchantId)"
+                class="space-y-1.5"
+              >
+                <label class="block text-xs font-medium text-foreground">
+                  {{ formatMerchantLabel(grp.merchantId, auth.deploymentPath) }} 店铺券
+                </label>
+                <Select
+                  v-model="selectedStoreCoupons[grp.merchantId]"
+                  @change="handleStackedCouponChange"
+                >
+                  <option value="">不使用店铺券</option>
+                  <option
+                    v-for="c in availableCoupons.filter((c) => c.merchantId === grp.merchantId)"
+                    :key="c.couponNo"
+                    :value="c.couponNo"
+                  >
+                    {{ c.templateName }} ({{ c.couponNo }})
+                  </option>
+                </Select>
+              </div>
+            </template>
+
+            <div v-if="availableCoupons.length === 0" class="text-xs text-muted-foreground">
+              暂无可用优惠券
+            </div>
+          </div>
+          <div class="border-t border-border px-5 py-3">
+            <Button type="button" class="w-full" @click="couponDrawerOpen = false">
+              完成（已优惠 <MoneyText :cents="preview.platformDiscountCents + preview.merchantDiscountCents" />）
+            </Button>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
   </div>
 </template>

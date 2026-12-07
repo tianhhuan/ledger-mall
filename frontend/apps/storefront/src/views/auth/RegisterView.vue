@@ -17,6 +17,7 @@ import type { PlatformAgreementView } from '@/api/storefrontClient'
 import { safeRedirect } from '@/router'
 import { getStorefrontApi, useMemberAuthStore } from '@/stores/auth'
 import { useCartStore } from '@/stores/cart'
+import { bindPendingInviteCodeIfAny, captureInviteCodeFromQuery, getPendingInviteCode } from '@/utils/inviteCode'
 import CaptchaModal from '@/components/CaptchaModal.vue'
 
 const route = useRoute()
@@ -38,6 +39,8 @@ const submitting = ref(false)
 const registerCaptchaEnabled = ref(false)
 const captchaOpen = ref(false)
 const captchaHint = ref('')
+
+const pendingInviteCode = ref('')
 
 async function handleRegister(captcha?: { captchaId: string; captchaCode: string }) {
   if (submitting.value) return
@@ -77,6 +80,7 @@ async function handleRegister(captcha?: { captchaId: string; captchaCode: string
       password: form.password,
     })
     void cart.fetchCart().catch(() => {})
+    await bindPendingInviteCodeIfAny(api)
     toast.success('注册并登录成功')
     await router.replace(safeRedirect(route.query.redirect))
   } catch (error) {
@@ -95,6 +99,8 @@ async function handleRegister(captcha?: { captchaId: string; captchaCode: string
 }
 
 onMounted(() => {
+  captureInviteCodeFromQuery(route.query)
+  pendingInviteCode.value = getPendingInviteCode()
   void api
     .listStoreAgreements()
     .then((res) => {

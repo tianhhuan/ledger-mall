@@ -301,6 +301,40 @@ onMounted(() => {
           <CardTitle class="text-base">商品明细</CardTitle>
         </CardHeader>
         <CardContent class="p-0">
+          <!-- Mobile Card List -->
+          <div class="divide-y divide-border md:hidden">
+            <div v-for="item in detail.items" :key="`m-${item.id}`" class="space-y-2 p-4">
+              <div class="flex items-start justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="text-sm font-medium text-foreground">{{ item.spuTitle }}</div>
+                  <div class="text-xs text-muted-foreground">{{ item.skuName }}</div>
+                </div>
+                <MoneyText :cents="item.payableAmountCents" class="shrink-0 text-sm font-semibold" />
+              </div>
+              <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground tabular-nums">
+                <span>单价 <MoneyText :cents="item.unitPriceCents" /> × {{ item.quantity }}</span>
+                <span>已发 {{ item.shippedQty }} · 已退 {{ item.refundedQty }}</span>
+              </div>
+              <div v-if="order?.status === 'COMPLETED'" class="pt-1">
+                <Badge v-if="reviewByItemId[item.id]" variant="info">
+                  已评 {{ reviewByItemId[item.id]!.rating }} 星{{ reviewByItemId[item.id]!.isAuto ? ' · 自动' : '' }}
+                </Badge>
+                <Button
+                  v-else-if="item.quantity > item.refundedQty"
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  class="w-full"
+                  @click="openReviewDialog(item)"
+                >
+                  去评价
+                </Button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Desktop Table -->
+          <div class="hidden md:block">
           <Table>
             <TableHeader>
               <TableRow>
@@ -347,6 +381,7 @@ onMounted(() => {
               </TableRow>
             </TableBody>
           </Table>
+          </div>
         </CardContent>
       </Card>
 

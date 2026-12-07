@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref, shallowRef } from 'vue'
+import { computed, onMounted, ref, shallowRef } from 'vue'
 import { Copy, Link2, RefreshCw, Share2 } from '@lucide/vue'
 import { ApiError } from '@ledgermall/api'
 import {
@@ -82,12 +82,26 @@ async function handleBindReferrer() {
   }
 }
 
+const inviteShareUrl = computed(() => {
+  if (!profile.value?.inviteCode) return ''
+  const origin = typeof window !== 'undefined' && window.location?.origin ? window.location.origin : ''
+  return `${origin}/?inviteCode=${encodeURIComponent(profile.value.inviteCode)}`
+})
+
 function copyInviteCode() {
   if (!profile.value?.inviteCode) return
   if (typeof navigator !== 'undefined' && navigator.clipboard) {
     void navigator.clipboard.writeText(profile.value.inviteCode)
   }
   toast.success(`已复制邀请码 ${profile.value.inviteCode}`)
+}
+
+function copyInviteLink() {
+  if (!inviteShareUrl.value) return
+  if (typeof navigator !== 'undefined' && navigator.clipboard) {
+    void navigator.clipboard.writeText(inviteShareUrl.value)
+  }
+  toast.success('已复制分销推广链接')
 }
 
 onMounted(() => {
@@ -156,6 +170,36 @@ onMounted(() => {
           </CardHeader>
         </Card>
       </div>
+
+      <!-- Mobile-friendly Distribution Share Poster Card -->
+      <Card class="rounded-2xl border border-primary/25 bg-gradient-to-br from-primary/5 via-card to-accent/20 shadow-panel" data-testid="distribution-share-card">
+        <CardContent class="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
+          <div class="space-y-1.5 min-w-0">
+            <div class="flex items-center gap-2">
+              <Badge variant="default" class="text-[10px]">专属推广海报卡片</Badge>
+              <span class="font-mono text-xs font-semibold text-primary">{{ profile.inviteCode }}</span>
+            </div>
+            <p class="text-sm font-semibold text-foreground">
+              分享专属链接邀请好友下单，自动绑定上下级分销关系
+            </p>
+            <div
+              class="rounded-lg border border-border bg-card/80 px-3 py-1.5 font-mono text-[11px] break-all text-muted-foreground"
+              data-testid="distribution-share-url"
+            >
+              {{ inviteShareUrl }}
+            </div>
+          </div>
+          <Button
+            type="button"
+            class="shrink-0"
+            data-testid="copy-invite-link-btn"
+            @click="copyInviteLink"
+          >
+            <Copy class="size-4" />
+            复制推广链接
+          </Button>
+        </CardContent>
+      </Card>
 
       <!-- Bind Referrer Card -->
       <Card class="rounded-2xl border border-border shadow-panel">

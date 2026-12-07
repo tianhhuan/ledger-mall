@@ -15,8 +15,9 @@ import {
   toast,
 } from '@ledgermall/ui'
 import { safeRedirect } from '@/router'
-import { useMemberAuthStore } from '@/stores/auth'
+import { getStorefrontApi, useMemberAuthStore } from '@/stores/auth'
 import { useCartStore } from '@/stores/cart'
+import { bindPendingInviteCodeIfAny, captureInviteCodeFromQuery, getPendingInviteCode } from '@/utils/inviteCode'
 import CaptchaModal from '@/components/CaptchaModal.vue'
 
 const route = useRoute()
@@ -38,6 +39,10 @@ const kickedNotice = computed(() =>
     ? auth.kickedMessage || '登录会话已失效，请重新登录'
     : '',
 )
+const pendingInviteCode = computed(() => {
+  captureInviteCodeFromQuery(route.query)
+  return getPendingInviteCode()
+})
 
 async function handleLogin(captcha?: { captchaId: string; captchaCode: string }) {
   if (submitting.value) return
@@ -57,6 +62,7 @@ async function handleLogin(captcha?: { captchaId: string; captchaCode: string })
     })
     captchaOpen.value = false
     void cart.fetchCart().catch(() => {})
+    await bindPendingInviteCodeIfAny(getStorefrontApi())
     toast.success('登录成功')
     await router.replace(safeRedirect(route.query.redirect))
   } catch (error) {
@@ -98,6 +104,15 @@ async function handleLogin(captcha?: { captchaId: string; captchaCode: string })
         </CardHeader>
         <CardContent>
           <form class="space-y-4" @submit.prevent="() => handleLogin()">
+            <div
+              v-if="pendingInviteCode"
+              role="status"
+              data-testid="pending-invite-notice"
+              class="rounded-xl border border-primary/30 bg-primary/5 px-3.5 py-2.5 text-xs text-primary"
+            >
+              检测到推荐邀请码 <span class="font-mono font-semibold">{{ pendingInviteCode }}</span>，登录后将自动绑定推荐关系。
+            </div>
+
             <div
               v-if="kickedNotice"
               role="status"

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, shallowRef, watch } from 'vue'
-import { RouterLink, useRouter } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { ArrowUpDown, Flame, Package, Search, Sparkles, Store, X } from '@lucide/vue'
 import {
   Badge,
@@ -29,6 +29,7 @@ import { getStorefrontApi, useMemberAuthStore } from '@/stores/auth'
 
 const api = getStorefrontApi()
 const auth = useMemberAuthStore()
+const route = useRoute()
 const router = useRouter()
 
 const categoriesLoading = ref(true)
@@ -63,7 +64,9 @@ const showSuggestions = ref(false)
 const searchHistory = ref<string[]>([])
 const SEARCH_HISTORY_KEY = 'ledgermall_search_history'
 const loading = ref(true)
+const loadingMore = ref(false)
 const errorMessage = ref('')
+const categorySectionRef = ref<HTMLElement | null>(null)
 const opsSlots = shallowRef<OpsSlotView[]>([])
 const seckillActivities = shallowRef<SeckillActivityDetailView[]>([])
 
@@ -190,8 +193,12 @@ async function fetchCategories() {
   }
 }
 
-async function fetchSpus() {
-  loading.value = true
+async function fetchSpus(append = false) {
+  if (append) {
+    loadingMore.value = true
+  } else {
+    loading.value = true
+  }
   errorMessage.value = ''
   try {
     const query = {
@@ -207,12 +214,12 @@ async function fetchSpus() {
     }
     if (typeof api.searchSpus === 'function') {
       const res = await api.searchSpus(query)
-      spus.value = res?.items ?? []
+      spus.value = append ? [...spus.value, ...(res?.items ?? [])] : (res?.items ?? [])
       total.value = res?.total ?? 0
       facets.value = res?.facets ?? { categories: [], merchants: [], guarantees: [] }
     } else {
       const res = await api.listSpus(query)
-      spus.value = res?.items ?? []
+      spus.value = append ? [...spus.value, ...(res?.items ?? [])] : (res?.items ?? [])
       total.value = res?.total ?? 0
       facets.value = { categories: [], merchants: [], guarantees: [] }
     }
@@ -220,7 +227,16 @@ async function fetchSpus() {
     errorMessage.value = error instanceof Error ? error.message : '加载商品列表失败'
   } finally {
     loading.value = false
+    loadingMore.value = false
   }
+}
+
+const hasMoreSpus = computed(() => spus.value.length < total.value)
+
+function loadMoreSpus() {
+  if (loadingMore.value || !hasMoreSpus.value) return
+  page.value += 1
+  void fetchSpus(true)
 }
 
 let suggestTimer: ReturnType<typeof setTimeout> | null = null
@@ -255,9 +271,21 @@ watch(sortOrder, () => {
   void fetchSpus()
 })
 
-watch(page, () => {
-  void fetchSpus()
+watch(page, (nextPage, prevPage) => {
+  if (loadingMore.value) return
+  if (nextPage !== prevPage) {
+    void fetchSpus(false)
+  }
 })
+
+watch(
+  () => route.query.tab,
+  (tab) => {
+    if (tab === 'category' && categorySectionRef.value && typeof categorySectionRef.value.scrollIntoView === 'function') {
+      categorySectionRef.value.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
+  },
+)
 
 onMounted(() => {
   loadSearchHistory()
@@ -453,7 +481,12 @@ onMounted(() => {
       </div>
 
       <!-- 3-Level Category Filter Bar -->
-      <div v-if="!categoriesLoading && categories.length > 0" class="mt-5 space-y-2.5 border-t border-border pt-4">
+      <div
+        v-if="!categoriesLoading && categories.length > 0"
+        ref="categorySectionRef"
+        class="mt-5 space-y-2.5 border-t border-border pt-4"
+        data-testid="home-category-section"
+      >
         <div class="flex flex-wrap items-center gap-1.5">
           <span class="mr-1 text-xs font-medium text-muted-foreground">一级类目</span>
           <button
@@ -821,11 +854,28 @@ onMounted(() => {
         </RouterLink>
       </div>
 
-      <Pagination
-        v-model:page="page"
-        :total="total"
-        :page-size="pageSize"
-      />
+      <div class="mt-2 flex justify-center md:hidden">
+        <Button
+          v-if="hasMoreSpus"
+          type="button"
+          variant="outline"
+          class="w-full"
+          :disabled="loadingMore"
+          data-testid="mobile-load-more-btn"
+          @click="loadMoreSpus"
+        >
+          {{ loadingMore ? '加载中...' : `加载更多商品 (${spus.length}/${total})` }}
+        </Button>
+        <span v-else class="text-xs text-muted-foreground">已展示全部 {{ total }} 件商品</span>
+      </div>
+
+      <div class="hidden md:block">
+        <Pagination
+          v-model:page="page"
+          :total="total"
+          :page-size="pageSize"
+        />
+      </div>
     </template>
   </div>
 </template>

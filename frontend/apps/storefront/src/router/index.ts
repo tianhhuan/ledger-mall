@@ -8,14 +8,16 @@ import {
 import type { Pinia } from 'pinia'
 import { ApiError } from '@ledgermall/api'
 import { toast } from '@ledgermall/ui'
-import { useMemberAuthStore } from '@/stores/auth'
+import { getStorefrontApi, useMemberAuthStore } from '@/stores/auth'
 import { useCartStore } from '@/stores/cart'
+import { bindPendingInviteCodeIfAny, captureInviteCodeFromQuery } from '@/utils/inviteCode'
 
 declare module 'vue-router' {
   interface RouteMeta {
     title?: string
     requiresAuth?: boolean
     requiresB2cLoyalty?: boolean
+    hideMobileTabBar?: boolean
   }
 }
 
@@ -56,7 +58,7 @@ export const storefrontRoutes: RouteRecordRaw[] = [
         path: 'products/:spuId',
         name: 'product-detail',
         component: () => import('@/views/catalog/ProductDetailView.vue'),
-        meta: { title: '商品详情' },
+        meta: { title: '商品详情', hideMobileTabBar: true },
       },
       {
         path: 'shops/:merchantId',
@@ -116,7 +118,7 @@ export const storefrontRoutes: RouteRecordRaw[] = [
         path: 'checkout',
         name: 'checkout',
         component: () => import('@/views/checkout/CheckoutView.vue'),
-        meta: { title: '确认订单', requiresAuth: true },
+        meta: { title: '确认订单', requiresAuth: true, hideMobileTabBar: true },
       },
       {
         path: 'pay/:payOrderNo',
@@ -142,6 +144,12 @@ export const storefrontRoutes: RouteRecordRaw[] = [
         // Strictly lazy-loaded so B2C loyalty code & B2cPaths never enter main bundle
         component: () => import('@/views/loyalty/LoyaltyView.vue'),
         meta: { title: '会员积分', requiresAuth: true, requiresB2cLoyalty: true },
+      },
+      {
+        path: 'mine',
+        name: 'mine',
+        component: () => import('@/views/mine/MineView.vue'),
+        meta: { title: '个人中心' },
       },
       {
         path: 'feature-unavailable',
@@ -190,6 +198,7 @@ export function createStorefrontRouter(
   })
 
   router.beforeEach(async (to) => {
+    captureInviteCodeFromQuery(to.query)
     await auth.ensurePathProbe()
 
     // B2C loyalty route gate: intercept BEFORE auth or any B2C API call
@@ -212,6 +221,7 @@ export function createStorefrontRouter(
       try {
         await auth.bootstrap()
         void cart.fetchCart().catch(() => {})
+        void bindPendingInviteCodeIfAny(getStorefrontApi())
       } catch (error) {
         if (!auth.isAuthenticated || (error instanceof ApiError && error.status === 401)) {
           auth.clearSession()
@@ -219,6 +229,8 @@ export function createStorefrontRouter(
           return loginTarget(to.fullPath, true)
         }
       }
+    } else if (auth.isAuthenticated) {
+      void bindPendingInviteCodeIfAny(getStorefrontApi())
     }
 
     if (to.meta.requiresAuth && !auth.isAuthenticated) {

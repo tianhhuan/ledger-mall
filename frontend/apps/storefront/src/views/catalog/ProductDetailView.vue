@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, shallowRef, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import { ArrowLeft, Check, Heart, MessageSquareText, Minus, Package, Plus, ShieldCheck, ShoppingCart, Star, Store } from '@lucide/vue'
+import { ArrowLeft, Check, ChevronRight, Copy, Heart, MessageSquareText, Minus, Package, Plus, Share2, ShieldCheck, ShoppingCart, Star, Store, Ticket } from '@lucide/vue'
 import { ApiError } from '@ledgermall/api'
 import {
   Badge,
@@ -11,6 +11,10 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
   EmptyState,
   ErrorState,
   IdempotentButton,
@@ -24,6 +28,7 @@ import {
   toast,
 } from '@ledgermall/ui'
 import type {
+  CouponTemplateView,
   ProductReviewView,
   ReviewSummaryView,
   StoreSkuView,
@@ -46,6 +51,14 @@ const selectedSkuId = ref<string>('')
 const quantity = ref(1)
 const favorited = ref(false)
 const favoriteBusy = ref(false)
+
+const skuDrawerOpen = ref(false)
+const skuDrawerIntent = ref<'cart' | 'buy'>('cart')
+const serviceCouponDrawerOpen = ref(false)
+const shareCardOpen = ref(false)
+const myInviteCode = ref('')
+const claimableCoupons = shallowRef<CouponTemplateView[]>([])
+const claimingTemplateId = ref('')
 
 const reviewsLoading = ref(false)
 const reviewSummary = shallowRef<ReviewSummaryView | null>(null)
@@ -107,8 +120,29 @@ async function fetchDetail() {
       } catch {
         favorited.value = false
       }
-      } else {
+      if (typeof api.getMyDistributionProfile === 'function') {
+        void api
+          .getMyDistributionProfile()
+          .then((prof) => {
+            myInviteCode.value = prof.inviteCode || ''
+          })
+          .catch(() => {})
+      }
+    } else {
       favorited.value = false
+      myInviteCode.value = ''
+    }
+    if (typeof api.listCouponTemplates === 'function') {
+      void api
+        .listCouponTemplates({ page: 1, pageSize: 20 })
+        .then((cRes) => {
+          claimableCoupons.value = (cRes?.items ?? []).filter(
+            (c) => c.merchantId === '0' || c.merchantId === res.spu.merchantId,
+          )
+        })
+        .catch(() => {
+          claimableCoupons.value = []
+        })
     }
     reviewPage.value = 1
     reviewRatingFilter.value = undefined
@@ -174,20 +208,20 @@ async function handleToggleFavorite() {
   }
 }
 
-async function handleAddToCart() {
+async function handleAddToCart(closeDrawer = false) {
   if (!auth.isAuthenticated) {
     toast.info('请先登录后再加入购物车')
     await router.push({
       name: 'login',
       query: { redirect: route.fullPath },
     })
-    return
+    return false
   }
 
   const sku = selectedSku.value
   if (!sku || !isSkuSelectable(sku)) {
     toast.error('当前规格暂无可用库存')
-    return
+    return false
   }
 
   const existingItem = cart.items.find((item) => item.skuId === sku.id)
@@ -196,12 +230,60 @@ async function handleAddToCart() {
   try {
     await cart.upsertItem(sku.id, targetQty, true)
     toast.success(`已加入购物车（当前共 ${targetQty} 件）`)
+    if (closeDrawer) {
+      skuDrawerOpen.value = false
+    }
+    return true
   } catch (error) {
     if (error instanceof ApiError) {
       toast.error(`${error.errorCode ? `[${error.errorCode}] ` : ''}${error.message}`)
-      return
+      return false
     }
     toast.error(error instanceof Error ? error.message : '加入购物车失败')
+    return false
+  }
+}
+
+async function handleBuyNow() {
+  const ok = await handleAddToCart(true)
+  if (ok) {
+    await router.push('/checkout')
+  }
+}
+
+function openSkuDrawer(intent: 'cart' | 'buy') {
+  skuDrawerIntent.value = intent
+  skuDrawerOpen.value = true
+}
+
+const shareLinkUrl = computed(() => {
+  const origin = typeof window !== 'undefined' && window.location?.origin ? window.location.origin : ''
+  const base = `${origin}/products/${spuId.value}`
+  return myInviteCode.value ? `${base}?inviteCode=${encodeURIComponent(myInviteCode.value)}` : base
+})
+
+function copyShareLink() {
+  if (typeof navigator !== 'undefined' && navigator.clipboard) {
+    void navigator.clipboard.writeText(shareLinkUrl.value)
+  }
+  toast.success(myInviteCode.value ? '已复制分销推广链接' : '已复制商品链接')
+}
+
+async function handleClaimCoupon(templateId: string) {
+  if (!auth.isAuthenticated) {
+    toast.info('请先登录后领券')
+    await router.push({ name: 'login', query: { redirect: route.fullPath } })
+    return
+  }
+  if (claimingTemplateId.value) return
+  claimingTemplateId.value = templateId
+  try {
+    await api.claimCoupon(templateId)
+    toast.success('领券成功')
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : '领券失败')
+  } finally {
+    claimingTemplateId.value = ''
   }
 }
 
@@ -269,17 +351,29 @@ onMounted(() => {
                   {{ detail.spu.itemType === 'VIRTUAL' ? '虚拟商品' : '实物商品' }}
                 </Badge>
               </div>
-              <Button
-                type="button"
-                size="sm"
-                :variant="favorited ? 'default' : 'outline'"
-                :disabled="favoriteBusy"
-                data-testid="toggle-favorite-btn"
-                @click="handleToggleFavorite"
-              >
-                <Heart :class="cn('size-3.5', favorited && 'fill-current')" />
-                <span>{{ favorited ? '已收藏' : '收藏' }}</span>
-              </Button>
+              <div class="flex items-center gap-1.5">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  data-testid="share-product-btn"
+                  @click="shareCardOpen = true"
+                >
+                  <Share2 class="size-3.5" />
+                  <span>分享</span>
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  :variant="favorited ? 'default' : 'outline'"
+                  :disabled="favoriteBusy"
+                  data-testid="toggle-favorite-btn"
+                  @click="handleToggleFavorite"
+                >
+                  <Heart :class="cn('size-3.5', favorited && 'fill-current')" />
+                  <span>{{ favorited ? '已收藏' : '收藏' }}</span>
+                </Button>
+              </div>
             </div>
             <h1 class="text-xl font-semibold tracking-tight text-foreground sm:text-2xl" data-testid="detail-spu-title">
               {{ detail.spu.title }}
@@ -327,8 +421,42 @@ onMounted(() => {
             </div>
           </div>
 
-          <!-- SKU Options (Multi-spec reachability matrix when >=2 dims, compatible card grid otherwise) -->
-          <div class="space-y-2.5">
+          <!-- Mobile Trigger Rows for SKU & Service/Coupon Drawers -->
+          <div class="space-y-2 md:hidden">
+            <button
+              type="button"
+              data-testid="mobile-open-sku-drawer"
+              class="flex w-full items-center justify-between rounded-xl border border-border bg-card px-3.5 py-3 text-left text-xs transition-colors hover:border-primary/40"
+              @click="openSkuDrawer('cart')"
+            >
+              <div class="min-w-0">
+                <span class="font-medium text-muted-foreground">已选规格</span>
+                <span class="ml-2 font-semibold text-foreground">
+                  {{ selectedSku ? `${selectedSku.skuName} · ${quantity} 件` : '请选择规格' }}
+                </span>
+              </div>
+              <ChevronRight class="size-4 shrink-0 text-muted-foreground" />
+            </button>
+
+            <button
+              type="button"
+              data-testid="mobile-open-service-coupon-drawer"
+              class="flex w-full items-center justify-between rounded-xl border border-border bg-card px-3.5 py-3 text-left text-xs transition-colors hover:border-primary/40"
+              @click="serviceCouponDrawerOpen = true"
+            >
+              <div class="flex min-w-0 items-center gap-2">
+                <Ticket class="size-3.5 shrink-0 text-primary" />
+                <span class="font-medium text-foreground">服务保障与优惠券</span>
+                <Badge v-if="claimableCoupons.length > 0" variant="info" class="px-1.5 py-0 text-[10px]">
+                  {{ claimableCoupons.length }} 张可领
+                </Badge>
+              </div>
+              <ChevronRight class="size-4 shrink-0 text-muted-foreground" />
+            </button>
+          </div>
+
+          <!-- Desktop SKU Options (Multi-spec reachability matrix when >=2 dims, compatible card grid otherwise) -->
+          <div class="hidden space-y-2.5 md:block">
             <div class="text-xs font-medium text-foreground">选择规格</div>
             <SkuSpecMatrix
               v-if="specDimensions.length >= 2"
@@ -375,8 +503,8 @@ onMounted(() => {
             </div>
           </div>
 
-          <!-- Quantity Stepper -->
-          <div class="flex items-center justify-between border-t border-border pt-4">
+          <!-- Desktop Quantity Stepper -->
+          <div class="hidden items-center justify-between border-t border-border pt-4 md:flex">
             <span class="text-xs font-medium text-foreground">购买数量</span>
             <div class="inline-flex items-center rounded-lg border border-border bg-card">
               <Button
@@ -407,13 +535,13 @@ onMounted(() => {
             </div>
           </div>
 
-          <!-- Add to Cart -->
-          <div class="mt-auto flex flex-col gap-2.5 pt-2 sm:flex-row">
+          <!-- Desktop Add to Cart -->
+          <div class="mt-auto hidden flex-col gap-2.5 pt-2 sm:flex-row md:flex">
             <IdempotentButton
               class="h-11 flex-1"
               :disabled="!selectedSku || !isSkuSelectable(selectedSku)"
               data-testid="add-to-cart-btn"
-              :action="handleAddToCart"
+              :action="() => handleAddToCart(false)"
             >
               <ShoppingCart class="size-4" />
               {{ auth.isAuthenticated ? '加入购物车' : '登录后加入购物车' }}
@@ -527,5 +655,280 @@ onMounted(() => {
         </div>
       </CardContent>
     </Card>
+    <!-- Mobile Sticky Bottom Action Bar -->
+    <div
+      v-if="detail"
+      class="glass pb-safe fixed inset-x-0 bottom-0 z-30 border-t border-border px-3 py-2 md:hidden"
+      data-testid="mobile-product-action-bar"
+    >
+      <div class="flex items-center gap-2">
+        <RouterLink
+          :to="`/shops/${detail.spu.merchantId}`"
+          data-testid="mobile-bar-shop"
+          class="flex flex-col items-center justify-center px-2 py-1 text-[10px] text-muted-foreground no-underline hover:text-foreground"
+        >
+          <Store class="size-4" />
+          <span>店铺</span>
+        </RouterLink>
+        <button
+          type="button"
+          data-testid="mobile-bar-favorite"
+          class="flex flex-col items-center justify-center px-2 py-1 text-[10px] text-muted-foreground hover:text-foreground"
+          @click="handleToggleFavorite"
+        >
+          <Heart :class="cn('size-4', favorited && 'fill-primary text-primary')" />
+          <span>{{ favorited ? '已收藏' : '收藏' }}</span>
+        </button>
+        <RouterLink
+          to="/cart"
+          data-testid="mobile-bar-cart"
+          class="relative flex flex-col items-center justify-center px-2 py-1 text-[10px] text-muted-foreground no-underline hover:text-foreground"
+        >
+          <ShoppingCart class="size-4" />
+          <span>购物车</span>
+          <span
+            v-if="cart.badgeCount > 0"
+            class="absolute -top-0.5 right-0 grid min-w-4 place-items-center rounded-full bg-primary px-1 text-[9px] font-semibold text-primary-foreground tabular-nums"
+          >
+            {{ cart.badgeCount }}
+          </span>
+        </RouterLink>
+
+        <Button
+          type="button"
+          variant="outline"
+          class="h-10 flex-1 text-xs font-semibold"
+          data-testid="mobile-bar-add-cart"
+          @click="openSkuDrawer('cart')"
+        >
+          加入购物车
+        </Button>
+        <Button
+          type="button"
+          class="h-10 flex-1 text-xs font-semibold"
+          data-testid="mobile-bar-buy-now"
+          @click="openSkuDrawer('buy')"
+        >
+          立即购买
+        </Button>
+      </div>
+    </div>
+
+    <!-- Mobile Bottom Slide-Up SKU Drawer -->
+    <Dialog v-model:open="skuDrawerOpen">
+      <DialogContent side="bottom" data-testid="mobile-sku-drawer">
+        <div v-if="detail" class="flex max-h-[80dvh] flex-col">
+          <DialogHeader class="border-b border-border px-5 py-4 text-left">
+            <div class="flex items-center gap-3 pr-8">
+              <div class="size-14 shrink-0 overflow-hidden rounded-xl border border-border bg-muted">
+                <img
+                  v-if="detail.spu.mainImageUrl"
+                  :src="detail.spu.mainImageUrl"
+                  :alt="detail.spu.title"
+                  class="h-full w-full object-cover"
+                >
+                <div v-else class="flex h-full w-full items-center justify-center text-muted-foreground">
+                  <Package class="size-6 opacity-50" />
+                </div>
+              </div>
+              <div class="min-w-0 space-y-1">
+                <DialogTitle class="truncate text-sm font-semibold">
+                  {{ detail.spu.title }}
+                </DialogTitle>
+                <div class="flex items-baseline gap-2">
+                  <MoneyText
+                    :cents="selectedSku ? selectedSku.salePriceCents : detail.spu.minPriceCents"
+                    class="text-lg font-bold text-primary"
+                  />
+                  <span class="text-xs text-muted-foreground tabular-nums">
+                    库存 {{ selectedSku ? selectedSku.availableQty : 0 }} 件
+                  </span>
+                </div>
+              </div>
+            </div>
+          </DialogHeader>
+
+          <div class="flex-1 space-y-5 overflow-y-auto px-5 py-4">
+            <div class="space-y-2.5">
+              <div class="text-xs font-medium text-foreground">选择规格</div>
+              <SkuSpecMatrix
+                v-if="specDimensions.length >= 2"
+                v-model="selectedSkuId"
+                :skus="detail.skus"
+              />
+              <div v-else class="grid grid-cols-1 gap-2">
+                <button
+                  v-for="sku in detail.skus"
+                  :key="sku.id"
+                  type="button"
+                  :disabled="!isSkuSelectable(sku)"
+                  :data-testid="`mobile-sku-option-${sku.id}`"
+                  :class="cn(
+                    'flex items-center justify-between rounded-xl border p-3 text-left transition-all',
+                    selectedSkuId === sku.id
+                      ? 'border-primary bg-accent/60 ring-1 ring-primary'
+                      : 'border-border bg-card',
+                    !isSkuSelectable(sku) && 'cursor-not-allowed opacity-45',
+                  )"
+                  @click="selectSku(sku)"
+                >
+                  <span class="text-xs font-semibold text-foreground">{{ sku.skuName }}</span>
+                  <MoneyText :cents="sku.salePriceCents" class="text-xs font-medium" />
+                </button>
+              </div>
+            </div>
+
+            <div class="flex items-center justify-between border-t border-border pt-4">
+              <span class="text-xs font-medium text-foreground">购买数量</span>
+              <div class="inline-flex items-center rounded-lg border border-border bg-card">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  class="h-8 w-8 rounded-r-none"
+                  :disabled="quantity <= 1"
+                  @click="decrementQty"
+                >
+                  <Minus class="size-3.5" />
+                </Button>
+                <span class="w-10 text-center text-sm font-medium tabular-nums">
+                  {{ quantity }}
+                </span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  class="h-8 w-8 rounded-l-none"
+                  :disabled="!selectedSku || quantity >= selectedSku.availableQty"
+                  @click="incrementQty"
+                >
+                  <Plus class="size-3.5" />
+                </Button>
+              </div>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-2.5 border-t border-border px-5 py-3">
+            <IdempotentButton
+              variant="outline"
+              class="h-11 flex-1"
+              :disabled="!selectedSku || !isSkuSelectable(selectedSku)"
+              data-testid="mobile-drawer-add-cart"
+              :action="() => handleAddToCart(true)"
+            >
+              加入购物车
+            </IdempotentButton>
+            <IdempotentButton
+              class="h-11 flex-1"
+              :disabled="!selectedSku || !isSkuSelectable(selectedSku)"
+              data-testid="mobile-drawer-buy-now"
+              :action="handleBuyNow"
+            >
+              立即购买
+            </IdempotentButton>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+
+    <!-- Mobile Bottom Slide-Up Service Guarantee & Coupon Drawer -->
+    <Dialog v-model:open="serviceCouponDrawerOpen">
+      <DialogContent side="bottom" data-testid="mobile-service-coupon-drawer">
+        <div v-if="detail" class="flex max-h-[80dvh] flex-col">
+          <DialogHeader class="border-b border-border px-5 py-4 text-left">
+            <DialogTitle class="text-base font-semibold">服务保障与优惠券</DialogTitle>
+          </DialogHeader>
+          <div class="flex-1 space-y-5 overflow-y-auto px-5 py-4">
+            <div class="space-y-2.5">
+              <div class="text-xs font-semibold text-foreground">服务保障</div>
+              <div v-if="(detail.spu.guarantees ?? []).length === 0" class="text-xs text-muted-foreground">
+                平台正品保障 · 7 天无理由退换
+              </div>
+              <div v-else class="space-y-2">
+                <div
+                  v-for="g in detail.spu.guarantees ?? []"
+                  :key="g.id"
+                  class="flex items-start gap-2 rounded-xl border border-border bg-muted/30 p-3 text-xs"
+                >
+                  <ShieldCheck class="mt-0.5 size-4 shrink-0 text-primary" />
+                  <div>
+                    <div class="font-semibold text-foreground">{{ g.name }}</div>
+                    <div v-if="g.description" class="mt-0.5 text-muted-foreground">{{ g.description }}</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="space-y-2.5">
+              <div class="text-xs font-semibold text-foreground">可领优惠券 ({{ claimableCoupons.length }})</div>
+              <div v-if="claimableCoupons.length === 0" class="text-xs text-muted-foreground">
+                暂无可领优惠券
+              </div>
+              <div v-else class="space-y-2">
+                <div
+                  v-for="c in claimableCoupons"
+                  :key="c.id"
+                  class="flex items-center justify-between gap-3 rounded-xl border border-primary/20 bg-primary/5 p-3"
+                >
+                  <div class="min-w-0">
+                    <div class="truncate text-xs font-semibold text-foreground">{{ c.name }}</div>
+                    <div class="text-[11px] text-muted-foreground">
+                      满 <MoneyText :cents="c.thresholdCents" />
+                      <template v-if="c.discountType === 'FIXED_AMOUNT'">
+                        减 <MoneyText :cents="c.discountValue" class="text-primary" />
+                      </template>
+                      <template v-else>
+                        享 {{ (c.discountValue / 1000).toFixed(1).replace(/\.0$/, '') }} 折
+                      </template>
+                    </div>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    :disabled="claimingTemplateId === c.id"
+                    @click="handleClaimCoupon(c.id)"
+                  >
+                    领取
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+
+    <!-- Share Product Card Dialog -->
+    <Dialog v-model:open="shareCardOpen">
+      <DialogContent side="center" data-testid="share-card-dialog">
+        <DialogHeader>
+          <DialogTitle class="flex items-center gap-2 text-base">
+            <Share2 class="size-4 text-primary" />
+            <span>分享商品卡片</span>
+          </DialogTitle>
+        </DialogHeader>
+        <div v-if="detail" class="space-y-4">
+          <div class="rounded-2xl border border-border bg-muted/30 p-4 space-y-2">
+            <div class="text-sm font-semibold text-foreground">{{ detail.spu.title }}</div>
+            <div class="flex items-baseline gap-2">
+              <MoneyText
+                :cents="selectedSku ? selectedSku.salePriceCents : detail.spu.minPriceCents"
+                class="text-lg font-bold text-primary"
+              />
+              <Badge v-if="myInviteCode" variant="info" class="text-[10px]">
+                含分销邀请码 {{ myInviteCode }}
+              </Badge>
+            </div>
+            <div class="rounded-lg border border-border bg-card px-3 py-2 font-mono text-[11px] break-all text-muted-foreground" data-testid="share-link-url">
+              {{ shareLinkUrl }}
+            </div>
+          </div>
+          <Button type="button" class="w-full" data-testid="copy-share-link-btn" @click="copyShareLink">
+            <Copy class="size-4" />
+            复制分享链接
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
   </div>
 </template>

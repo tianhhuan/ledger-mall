@@ -11,7 +11,7 @@ const props = withDefaults(
   defineProps<
     DialogContentProps & {
       class?: string
-      side?: 'center' | 'left' | 'right'
+      side?: 'center' | 'left' | 'right' | 'bottom'
       showClose?: boolean
     }
   >(),
@@ -32,6 +32,7 @@ const forwarded = useForwardPropsEmits(reactiveOmit(props, 'class', 'side', 'sho
         side === 'center' && 'left-1/2 top-1/2 grid max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 gap-4 overflow-auto rounded-2xl p-6',
         side === 'left' && 'inset-y-0 left-0 flex w-full max-w-xs flex-col',
         side === 'right' && 'inset-y-0 right-0 flex w-full max-w-lg flex-col',
+        side === 'bottom' && 'inset-x-0 bottom-0 flex max-h-[85dvh] w-full flex-col overflow-hidden rounded-t-2xl pb-[env(safe-area-inset-bottom,0px)]',
         props.class,
       )"
     >

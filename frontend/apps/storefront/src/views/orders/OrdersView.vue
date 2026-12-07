@@ -100,12 +100,13 @@ onMounted(() => {
 
     <!-- Status Tabs & Search -->
     <div class="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4 shadow-panel sm:flex-row sm:items-center sm:justify-between">
-      <div class="flex flex-wrap items-center gap-1.5">
+      <div class="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-1 sm:flex-wrap sm:pb-0">
         <Button
           v-for="tab in STATUS_TABS"
           :key="tab.key || 'ALL'"
           type="button"
           size="sm"
+          class="shrink-0"
           :variant="filters.status === tab.key ? 'default' : 'outline'"
           :data-testid="`order-tab-${tab.key || 'ALL'}`"
           @click="selectStatus(tab.key)"
@@ -114,16 +115,16 @@ onMounted(() => {
         </Button>
       </div>
 
-      <form class="flex items-center gap-2" @submit.prevent="handleSearch">
-        <div class="relative">
+      <form class="flex w-full items-center gap-2 sm:w-auto" @submit.prevent="handleSearch">
+        <div class="relative flex-1 sm:flex-initial">
           <Search class="pointer-events-none absolute top-2.5 left-3 size-4 text-muted-foreground" />
           <Input
             v-model="filters.orderNo"
             placeholder="搜索订单号"
-            class="h-9 w-48 pl-9"
+            class="h-9 w-full pl-9 sm:w-48"
           />
         </div>
-        <Button type="submit" size="sm" variant="secondary">查询</Button>
+        <Button type="submit" size="sm" variant="secondary" class="shrink-0">查询</Button>
       </form>
     </div>
 
@@ -174,12 +175,12 @@ onMounted(() => {
                 <MoneyText :cents="ord.payableAmountCents" class="text-base font-bold text-foreground" />
               </div>
 
-              <div class="flex items-center gap-2">
+              <div class="flex flex-wrap items-center gap-2">
                 <RouterLink v-if="ord.status === 'PENDING_PAYMENT'" :to="`/pay/${ord.payOrderNo}`">
-                  <Button type="button" size="sm">去支付</Button>
+                  <Button type="button" size="sm" class="min-h-9">去支付</Button>
                 </RouterLink>
                 <RouterLink :to="`/orders/${ord.orderNo}`">
-                  <Button type="button" variant="outline" size="sm" :data-testid="`order-detail-link-${ord.orderNo}`">
+                  <Button type="button" variant="outline" size="sm" class="min-h-9" :data-testid="`order-detail-link-${ord.orderNo}`">
                     订单详情
                     <ChevronRight class="size-3.5" />
                   </Button>

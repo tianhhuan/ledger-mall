@@ -2,17 +2,17 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import {
-  Award,
+  ArrowLeft,
+  Flame,
   Home,
+  LayoutGrid,
   LogIn,
   LogOut,
   Moon,
-  Package,
   RefreshCw,
   ShoppingBag,
   ShoppingCart,
   Sun,
-  Ticket,
   User,
 } from '@lucide/vue'
 import { Badge, Button, NotificationBellDrawer, cn, toast } from '@ledgermall/ui'
@@ -53,9 +53,20 @@ const desktopLinks = computed(() => {
   return base
 })
 
+const showMobileBack = computed(() => route.name !== 'home')
+const isCategoryTabActive = computed(() => route.path === '/' && route.query.tab === 'category')
+
 function isActive(targetPath: string): boolean {
-  if (targetPath === '/') return route.path === '/' || route.path.startsWith('/products/')
+  if (targetPath === '/') return (route.path === '/' && route.query.tab !== 'category') || route.path.startsWith('/products/')
   return route.path === targetPath || route.path.startsWith(`${targetPath}/`)
+}
+
+function handleMobileBack() {
+  if (typeof window !== 'undefined' && window.history.length > 1) {
+    router.back()
+  } else {
+    void router.push('/')
+  }
 }
 
 async function handleRetryProbe() {
@@ -107,8 +118,20 @@ onMounted(() => {
     <!-- Desktop & Mobile Top Bar -->
     <header class="glass sticky top-0 z-30 border-b border-border">
       <div class="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6">
-        <!-- Brand -->
-        <div class="flex items-center gap-3">
+        <!-- Brand & Mobile Back -->
+        <div class="flex items-center gap-2">
+          <Button
+            v-if="showMobileBack"
+            type="button"
+            variant="ghost"
+            size="icon"
+            class="md:hidden"
+            aria-label="返回上一页"
+            data-testid="mobile-header-back-btn"
+            @click="handleMobileBack"
+          >
+            <ArrowLeft class="size-4.5" />
+          </Button>
           <RouterLink to="/" class="flex items-center gap-2.5 text-foreground no-underline">
             <span class="grid size-9 place-items-center rounded-xl bg-primary text-primary-foreground shadow-sm">
               <ShoppingBag class="size-4.5" />
@@ -233,19 +256,17 @@ onMounted(() => {
 
     <!-- Mobile Fixed Bottom Tab Bar -->
     <nav
-      class="glass fixed inset-x-0 bottom-0 z-30 border-t border-border md:hidden"
+      v-if="!route.meta.hideMobileTabBar"
+      class="glass pb-safe fixed inset-x-0 bottom-0 z-30 border-t border-border md:hidden"
       aria-label="移动端底部导航"
+      data-testid="mobile-bottom-tabbar"
     >
-      <div
-        :class="cn(
-          'grid h-16 items-center px-2',
-          auth.b2cLoyaltyEnabled ? 'grid-cols-5' : 'grid-cols-4',
-        )"
-      >
+      <div class="grid h-16 grid-cols-5 items-center px-1">
         <RouterLink
           to="/"
+          data-testid="mobile-tab-home"
           :class="cn(
-            'flex flex-col items-center justify-center gap-0.5 py-1 text-[11px] font-medium',
+            'flex flex-col items-center justify-center gap-0.5 py-1 text-[11px] font-medium no-underline',
             isActive('/') ? 'text-primary' : 'text-muted-foreground',
           )"
         >
@@ -254,20 +275,34 @@ onMounted(() => {
         </RouterLink>
 
         <RouterLink
-          to="/coupons"
+          to="/?tab=category"
+          data-testid="mobile-tab-category"
           :class="cn(
-            'flex flex-col items-center justify-center gap-0.5 py-1 text-[11px] font-medium',
-            isActive('/coupons') ? 'text-primary' : 'text-muted-foreground',
+            'flex flex-col items-center justify-center gap-0.5 py-1 text-[11px] font-medium no-underline',
+            isCategoryTabActive ? 'text-primary' : 'text-muted-foreground',
           )"
         >
-          <Ticket class="size-4.5" />
-          <span>领券</span>
+          <LayoutGrid class="size-4.5" />
+          <span>分类</span>
+        </RouterLink>
+
+        <RouterLink
+          to="/seckill"
+          data-testid="mobile-tab-seckill"
+          :class="cn(
+            'flex flex-col items-center justify-center gap-0.5 py-1 text-[11px] font-medium no-underline',
+            isActive('/seckill') ? 'text-primary' : 'text-muted-foreground',
+          )"
+        >
+          <Flame class="size-4.5" />
+          <span>秒杀</span>
         </RouterLink>
 
         <RouterLink
           to="/cart"
+          data-testid="mobile-tab-cart"
           :class="cn(
-            'relative flex flex-col items-center justify-center gap-0.5 py-1 text-[11px] font-medium',
+            'relative flex flex-col items-center justify-center gap-0.5 py-1 text-[11px] font-medium no-underline',
             isActive('/cart') ? 'text-primary' : 'text-muted-foreground',
           )"
         >
@@ -275,34 +310,23 @@ onMounted(() => {
           <span>购物车</span>
           <span
             v-if="cart.badgeCount > 0"
-            class="absolute top-0.5 right-3 grid min-w-4 place-items-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground tabular-nums"
+            data-testid="mobile-cart-badge"
+            class="absolute top-0.5 right-2 grid min-w-4 place-items-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground tabular-nums"
           >
             {{ cart.badgeCount }}
           </span>
         </RouterLink>
 
         <RouterLink
-          to="/orders"
+          to="/mine"
+          data-testid="mobile-tab-mine"
           :class="cn(
-            'flex flex-col items-center justify-center gap-0.5 py-1 text-[11px] font-medium',
-            isActive('/orders') ? 'text-primary' : 'text-muted-foreground',
+            'flex flex-col items-center justify-center gap-0.5 py-1 text-[11px] font-medium no-underline',
+            isActive('/mine') ? 'text-primary' : 'text-muted-foreground',
           )"
         >
-          <Package class="size-4.5" />
-          <span>订单</span>
-        </RouterLink>
-
-        <RouterLink
-          v-if="auth.b2cLoyaltyEnabled"
-          to="/loyalty"
-          data-testid="mobile-nav-loyalty"
-          :class="cn(
-            'flex flex-col items-center justify-center gap-0.5 py-1 text-[11px] font-medium',
-            isActive('/loyalty') ? 'text-primary' : 'text-muted-foreground',
-          )"
-        >
-          <Award class="size-4.5" />
-          <span>积分</span>
+          <User class="size-4.5" />
+          <span>我的</span>
         </RouterLink>
       </div>
     </nav>
