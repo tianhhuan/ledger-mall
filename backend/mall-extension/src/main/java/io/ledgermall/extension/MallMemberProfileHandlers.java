@@ -29,6 +29,8 @@ final class MallMemberProfileHandlers {
     private final FavoriteService favoriteService;
     private final MediaService mediaService;
     private final MallRealmAuthenticator authenticator;
+    private final MallCaptchaService captchaService;
+    private final MallRiskService riskService;
 
     MallMemberProfileHandlers(MemberService memberService,
                               RegionService regionService,
@@ -36,7 +38,9 @@ final class MallMemberProfileHandlers {
                               ExpressCarrierService expressCarrierService,
                               FavoriteService favoriteService,
                               MediaService mediaService,
-                              MallRealmAuthenticator authenticator) {
+                              MallRealmAuthenticator authenticator,
+                              MallCaptchaService captchaService,
+                              MallRiskService riskService) {
         this.memberService = Objects.requireNonNull(memberService, "memberService");
         this.regionService = Objects.requireNonNull(regionService, "regionService");
         this.memberAddressService = Objects.requireNonNull(memberAddressService, "memberAddressService");
@@ -44,6 +48,8 @@ final class MallMemberProfileHandlers {
         this.favoriteService = Objects.requireNonNull(favoriteService, "favoriteService");
         this.mediaService = Objects.requireNonNull(mediaService, "mediaService");
         this.authenticator = Objects.requireNonNull(authenticator, "authenticator");
+        this.captchaService = Objects.requireNonNull(captchaService, "captchaService");
+        this.riskService = Objects.requireNonNull(riskService, "riskService");
     }
 
     Map<String, Function<RoutingContext, Future<?>>> handlers() {
@@ -75,28 +81,57 @@ final class MallMemberProfileHandlers {
         JsonObject body = MallHttpSupport.body(ctx);
         MallChannel channel = MallHttpSupport.parseEnum(
                 body.getString("channel"), MallChannel.class, "channel", MallChannel.H5);
-        MallScope scope = MallScope.customer(MallHttpSupport.resolveTenant(ctx, null), channel);
-        return memberService.register(scope, new RegisterMemberCommand(
-                body.getString("mobile"),
-                body.getString("password"),
-                body.getString("nickname"),
-                channel)).map(MallJson::member);
+        String tenantId = MallHttpSupport.resolveTenant(ctx, null);
+        MallScope scope = MallScope.customer(tenantId, channel);
+        String captchaId = body.getString("captchaId");
+        String captchaCode = body.getString("captchaCode");
+        return riskService.getConfig(tenantId)
+                .compose(cfg -> {
+                    if (cfg.registerCaptchaEnabled() || (captchaId != null && !captchaId.isBlank())) {
+                        return captchaService.requireValidCaptcha(captchaId, captchaCode);
+                    }
+                    return Future.succeededFuture();
+                })
+                .compose(ignored -> memberService.register(scope, new RegisterMemberCommand(
+                        body.getString("mobile"),
+                        body.getString("password"),
+                        body.getString("nickname"),
+                        channel)))
+                .map(MallJson::member);
     }
 
     private Future<JsonObject> login(RoutingContext ctx) {
         JsonObject body = MallHttpSupport.body(ctx);
         MallChannel channel = MallHttpSupport.parseEnum(
                 body.getString("channel"), MallChannel.class, "channel", MallChannel.H5);
-        MallScope scope = MallScope.customer(MallHttpSupport.resolveTenant(ctx, null), channel);
-        return memberService.authenticate(scope, new LoginMemberCommand(
-                body.getString("mobile"),
-                body.getString("password"),
-                channel)).compose(member -> authenticator.issueSession(member, channel)
-                .map(issued -> new JsonObject()
-                        .put("tokenType", "Bearer")
-                        .put("accessToken", issued.accessToken())
-                        .put("expiresIn", issued.expiresInSeconds())
-                        .put("member", MallJson.member(member))));
+        String tenantId = MallHttpSupport.resolveTenant(ctx, null);
+        MallScope scope = MallScope.customer(tenantId, channel);
+        String mobile = body.getString("mobile");
+        String captchaId = body.getString("captchaId");
+        String captchaCode = body.getString("captchaCode");
+        return riskService.getConfig(tenantId)
+                .compose(cfg -> riskService.getLoginFailureCount(tenantId, mobile)
+                        .compose(failCount -> {
+                            boolean needCaptcha = failCount >= cfg.loginFailCaptchaThreshold();
+                            if (needCaptcha || (captchaId != null && !captchaId.isBlank())) {
+                                return captchaService.requireValidCaptcha(captchaId, captchaCode)
+                                        .map(cfg);
+                            }
+                            return Future.succeededFuture(cfg);
+                        }))
+                .compose(cfg -> memberService.authenticate(scope, new LoginMemberCommand(
+                                mobile,
+                                body.getString("password"),
+                                channel))
+                        .recover(err -> riskService.recordLoginFailure(tenantId, mobile, cfg.loginFailWindowSeconds())
+                                .compose(ignored -> Future.failedFuture(err)))
+                        .compose(member -> riskService.clearLoginFailure(tenantId, mobile)
+                                .compose(ignored -> authenticator.issueSession(member, channel))
+                                .map(issued -> new JsonObject()
+                                        .put("tokenType", "Bearer")
+                                        .put("accessToken", issued.accessToken())
+                                        .put("expiresIn", issued.expiresInSeconds())
+                                        .put("member", MallJson.member(member)))));
     }
 
     private Future<JsonObject> logout(RoutingContext ctx) {

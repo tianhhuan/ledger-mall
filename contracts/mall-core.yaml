@@ -3871,6 +3871,220 @@ paths:
                 $ref: '#/components/schemas/MallNotificationDeliveryLogView'
         default:
           $ref: '#/components/responses/Error'
+  /api/v1/mall/captcha:
+    get:
+      tags:
+        - MallRisk
+      operationId: mallIssueCaptcha
+      summary: 签发一次性图形验证码
+      x-extension: true
+      security: []
+      responses:
+        '200':
+          description: 签发成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallCaptchaIssueResponse'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/captcha/verify:
+    post:
+      tags:
+        - MallRisk
+      operationId: mallVerifyCaptcha
+      summary: 核验并消费一次性图形验证码
+      x-extension: true
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallCaptchaVerifyRequest'
+      responses:
+        '200':
+          description: 核验成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallCaptchaVerifyResponse'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/risk/captcha-policy:
+    get:
+      tags:
+        - MallRisk
+      operationId: mallGetCaptchaPolicy
+      summary: 查询前台验证码策略开关
+      x-extension: true
+      security: []
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallCaptchaPolicyView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/risk/blacklist:
+    get:
+      tags:
+        - MallAdminOps
+      operationId: mallAdminListRiskBlacklist
+      summary: 分页查询风控黑名单
+      x-extension: true
+      x-permission: mall:risk:read
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: dimension
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/MallRiskDimension'
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/MallRiskBlacklistStatus'
+        - name: keyword
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 128
+        - name: page
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/PageNumber'
+        - name: pageSize
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/PageSize'
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallRiskBlacklistPage'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      tags:
+        - MallAdminOps
+      operationId: mallAdminUpsertRiskBlacklist
+      summary: 新增或更新风控黑名单条目
+      x-extension: true
+      x-permission: mall:risk:write
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallRiskBlacklistUpsertRequest'
+      responses:
+        '200':
+          description: 保存成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallRiskBlacklistView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/risk/blacklist/{id}:
+    delete:
+      tags:
+        - MallAdminOps
+      operationId: mallAdminDeleteRiskBlacklist
+      summary: 删除风控黑名单条目
+      x-extension: true
+      x-permission: mall:risk:write
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: 删除成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallRiskDeleteResponse'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/risk/config:
+    get:
+      tags:
+        - MallAdminOps
+      operationId: mallAdminGetRiskConfig
+      summary: 获取风控验证码开关配置
+      x-extension: true
+      x-permission: mall:risk:read
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallRiskConfigView'
+        default:
+          $ref: '#/components/responses/Error'
+    put:
+      tags:
+        - MallAdminOps
+      operationId: mallAdminUpdateRiskConfig
+      summary: 更新风控验证码开关配置
+      x-extension: true
+      x-permission: mall:risk:write
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallRiskConfigUpdateRequest'
+      responses:
+        '200':
+          description: 更新成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallRiskConfigView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/risk/policies:
+    get:
+      tags:
+        - MallAdminOps
+      operationId: mallAdminGetRiskPolicies
+      summary: 查询限流策略配置与拦截审计统计
+      x-extension: true
+      x-permission: mall:risk:read
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallRiskPoliciesResponse'
+        default:
+          $ref: '#/components/responses/Error'
 components:
   securitySchemes:
     mallBearerAuth:
@@ -3956,6 +4170,16 @@ components:
           maxLength: 100
         channel:
           $ref: '#/components/schemas/MallChannel'
+        captchaId:
+          type:
+          - string
+          - 'null'
+          maxLength: 64
+        captchaCode:
+          type:
+          - string
+          - 'null'
+          maxLength: 16
     MallMemberLoginRequest:
       type: object
       additionalProperties: false
@@ -3972,6 +4196,16 @@ components:
           maxLength: 72
         channel:
           $ref: '#/components/schemas/MallChannel'
+        captchaId:
+          type:
+          - string
+          - 'null'
+          maxLength: 64
+        captchaCode:
+          type:
+          - string
+          - 'null'
+          maxLength: 16
     MallMemberStatusUpdateRequest:
       type: object
       additionalProperties: false
@@ -5275,6 +5509,16 @@ components:
           - string
           - 'null'
           maxLength: 32
+        captchaId:
+          type:
+          - string
+          - 'null'
+          maxLength: 64
+        captchaCode:
+          type:
+          - string
+          - 'null'
+          maxLength: 16
     MallOrderPreviewLineView:
       type: object
       additionalProperties: false
@@ -5526,6 +5770,16 @@ components:
           - string
           - 'null'
           maxLength: 32
+        captchaId:
+          type:
+          - string
+          - 'null'
+          maxLength: 64
+        captchaCode:
+          type:
+          - string
+          - 'null'
+          maxLength: 16
     MallPayOrderView:
       type: object
       additionalProperties: false
@@ -8516,6 +8770,16 @@ components:
           - string
           - 'null'
           maxLength: 32
+        captchaId:
+          type:
+          - string
+          - 'null'
+          maxLength: 64
+        captchaCode:
+          type:
+          - string
+          - 'null'
+          maxLength: 16
     MallDistributorStatus:
       type: string
       enum:
@@ -9618,3 +9882,292 @@ components:
           $ref: '#/components/schemas/PageNumber'
         pageSize:
           $ref: '#/components/schemas/PageSize'
+    MallRiskDimension:
+      type: string
+      enum:
+        - IP
+        - MOBILE
+        - MEMBER_ID
+    MallRiskBlacklistStatus:
+      type: string
+      enum:
+        - ACTIVE
+        - DISABLED
+    MallCaptchaIssueResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - captchaId
+        - imageDataUrl
+        - expiresInSeconds
+      properties:
+        captchaId:
+          type: string
+        imageDataUrl:
+          type: string
+        expiresInSeconds:
+          type: integer
+          minimum: 1
+    MallCaptchaVerifyRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - captchaId
+        - captchaCode
+      properties:
+        captchaId:
+          type: string
+          minLength: 1
+          maxLength: 64
+        captchaCode:
+          type: string
+          minLength: 1
+          maxLength: 16
+    MallCaptchaVerifyResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - verified
+      properties:
+        verified:
+          type: boolean
+    MallCaptchaPolicyView:
+      type: object
+      additionalProperties: false
+      required:
+        - registerCaptchaEnabled
+        - seckillCaptchaEnabled
+        - loginFailCaptchaThreshold
+      properties:
+        registerCaptchaEnabled:
+          type: boolean
+        seckillCaptchaEnabled:
+          type: boolean
+        loginFailCaptchaThreshold:
+          type: integer
+          minimum: 1
+    MallRiskBlacklistView:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - tenantId
+        - dimension
+        - targetValue
+        - reason
+        - status
+        - effectiveAt
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        tenantId:
+          type: string
+        dimension:
+          $ref: '#/components/schemas/MallRiskDimension'
+        targetValue:
+          type: string
+        reason:
+          type: string
+        status:
+          $ref: '#/components/schemas/MallRiskBlacklistStatus'
+        effectiveAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+        expiresAt:
+          anyOf:
+            - $ref: '#/components/schemas/UtcTimestamp'
+            - type: 'null'
+        createdBy:
+          type:
+            - string
+            - 'null'
+        createdAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+        updatedAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+    MallRiskBlacklistPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - total
+        - page
+        - pageSize
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallRiskBlacklistView'
+        total:
+          type: integer
+          minimum: 0
+        page:
+          $ref: '#/components/schemas/PageNumber'
+        pageSize:
+          $ref: '#/components/schemas/PageSize'
+    MallRiskBlacklistUpsertRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - dimension
+        - targetValue
+        - reason
+      properties:
+        dimension:
+          $ref: '#/components/schemas/MallRiskDimension'
+        targetValue:
+          type: string
+          minLength: 1
+          maxLength: 128
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 255
+        status:
+          $ref: '#/components/schemas/MallRiskBlacklistStatus'
+        effectiveAt:
+          anyOf:
+            - $ref: '#/components/schemas/UtcTimestamp'
+            - type: 'null'
+        expiresAt:
+          anyOf:
+            - $ref: '#/components/schemas/UtcTimestamp'
+            - type: 'null'
+    MallRiskDeleteResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - deleted
+        - id
+      properties:
+        deleted:
+          type: boolean
+        id:
+          $ref: '#/components/schemas/Id'
+    MallRiskConfigView:
+      type: object
+      additionalProperties: false
+      required:
+        - tenantId
+        - registerCaptchaEnabled
+        - seckillCaptchaEnabled
+        - loginFailCaptchaThreshold
+        - loginFailWindowSeconds
+        - captchaTtlSeconds
+        - updatedAt
+      properties:
+        tenantId:
+          type: string
+        registerCaptchaEnabled:
+          type: boolean
+        seckillCaptchaEnabled:
+          type: boolean
+        loginFailCaptchaThreshold:
+          type: integer
+          minimum: 1
+        loginFailWindowSeconds:
+          type: integer
+          minimum: 60
+        captchaTtlSeconds:
+          type: integer
+          minimum: 30
+        updatedAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+    MallRiskConfigUpdateRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - registerCaptchaEnabled
+        - seckillCaptchaEnabled
+        - loginFailCaptchaThreshold
+      properties:
+        registerCaptchaEnabled:
+          type: boolean
+        seckillCaptchaEnabled:
+          type: boolean
+        loginFailCaptchaThreshold:
+          type: integer
+          minimum: 1
+          maximum: 50
+        loginFailWindowSeconds:
+          type: integer
+          minimum: 60
+          maximum: 86400
+        captchaTtlSeconds:
+          type: integer
+          minimum: 30
+          maximum: 3600
+    MallRateLimitPolicyView:
+      type: object
+      additionalProperties: false
+      required:
+        - operationId
+        - label
+        - windowSeconds
+        - ipLimit
+        - accountLimit
+        - accountDimension
+      properties:
+        operationId:
+          type: string
+        label:
+          type: string
+        windowSeconds:
+          type: integer
+          minimum: 1
+        ipLimit:
+          type: integer
+          minimum: 1
+        accountLimit:
+          type: integer
+          minimum: 1
+        accountDimension:
+          type: string
+    MallRiskAuditStatsView:
+      type: object
+      additionalProperties: false
+      required:
+        - rateLimitBlockedTotal
+        - blacklistBlockedTotal
+        - captchaIssuedTotal
+        - captchaFailedTotal
+        - byOperation
+        - byDimension
+      properties:
+        rateLimitBlockedTotal:
+          type: integer
+          minimum: 0
+        blacklistBlockedTotal:
+          type: integer
+          minimum: 0
+        captchaIssuedTotal:
+          type: integer
+          minimum: 0
+        captchaFailedTotal:
+          type: integer
+          minimum: 0
+        byOperation:
+          type: object
+          additionalProperties:
+            type: integer
+        byDimension:
+          type: object
+          additionalProperties:
+            type: integer
+    MallRiskPoliciesResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - enabled
+        - rateLimits
+        - stats
+      properties:
+        enabled:
+          type: boolean
+        rateLimits:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallRateLimitPolicyView'
+        stats:
+          $ref: '#/components/schemas/MallRiskAuditStatsView'

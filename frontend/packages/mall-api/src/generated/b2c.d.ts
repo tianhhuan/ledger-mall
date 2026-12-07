@@ -4358,6 +4358,127 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mall/captcha": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 签发一次性图形验证码 */
+        get: operations["mallIssueCaptcha"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/captcha/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 核验并消费一次性图形验证码 */
+        post: operations["mallVerifyCaptcha"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/risk/captcha-policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询前台验证码策略开关 */
+        get: operations["mallGetCaptchaPolicy"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/risk/blacklist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 分页查询风控黑名单 */
+        get: operations["mallAdminListRiskBlacklist"];
+        put?: never;
+        /** 新增或更新风控黑名单条目 */
+        post: operations["mallAdminUpsertRiskBlacklist"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/risk/blacklist/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 删除风控黑名单条目 */
+        delete: operations["mallAdminDeleteRiskBlacklist"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/risk/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 获取风控验证码开关配置 */
+        get: operations["mallAdminGetRiskConfig"];
+        /** 更新风控验证码开关配置 */
+        put: operations["mallAdminUpdateRiskConfig"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/risk/policies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询限流策略配置与拦截审计统计 */
+        get: operations["mallAdminGetRiskPolicies"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mall/admin/b2c/tiers": {
         parameters: {
             query?: never;
@@ -6558,11 +6679,15 @@ export interface components {
             password: string;
             nickname?: string;
             channel?: components["schemas"]["MallChannel"];
+            captchaId?: string | null;
+            captchaCode?: string | null;
         };
         MallMemberLoginRequest: {
             mobile: string;
             password: string;
             channel?: components["schemas"]["MallChannel"];
+            captchaId?: string | null;
+            captchaCode?: string | null;
         };
         MallMemberStatusUpdateRequest: {
             status: components["schemas"]["MallMemberStatus"];
@@ -6953,6 +7078,8 @@ export interface components {
             seckillActivityId?: string | null;
             addressId?: string | null;
             receiverRegionCode?: string | null;
+            captchaId?: string | null;
+            captchaCode?: string | null;
         };
         MallOrderPreviewLineView: {
             skuId: components["schemas"]["Id"];
@@ -7021,6 +7148,8 @@ export interface components {
             buyerRemark?: string | null;
             ttlSeconds?: number;
             receiverRegionCode?: string | null;
+            captchaId?: string | null;
+            captchaCode?: string | null;
         };
         MallPayOrderView: {
             id: components["schemas"]["Id"];
@@ -7929,6 +8058,8 @@ export interface components {
             buyerRemark?: string | null;
             ttlSeconds?: number;
             receiverRegionCode?: string | null;
+            captchaId?: string | null;
+            captchaCode?: string | null;
         };
         /** @enum {string} */
         MallDistributorStatus: "ACTIVE" | "FROZEN";
@@ -8256,6 +8387,99 @@ export interface components {
             total: number;
             page: components["schemas"]["PageNumber"];
             pageSize: components["schemas"]["PageSize"];
+        };
+        /** @enum {string} */
+        MallRiskDimension: "IP" | "MOBILE" | "MEMBER_ID";
+        /** @enum {string} */
+        MallRiskBlacklistStatus: "ACTIVE" | "DISABLED";
+        MallCaptchaIssueResponse: {
+            captchaId: string;
+            imageDataUrl: string;
+            expiresInSeconds: number;
+        };
+        MallCaptchaVerifyRequest: {
+            captchaId: string;
+            captchaCode: string;
+        };
+        MallCaptchaVerifyResponse: {
+            verified: boolean;
+        };
+        MallCaptchaPolicyView: {
+            registerCaptchaEnabled: boolean;
+            seckillCaptchaEnabled: boolean;
+            loginFailCaptchaThreshold: number;
+        };
+        MallRiskBlacklistView: {
+            id: components["schemas"]["Id"];
+            tenantId: string;
+            dimension: components["schemas"]["MallRiskDimension"];
+            targetValue: string;
+            reason: string;
+            status: components["schemas"]["MallRiskBlacklistStatus"];
+            effectiveAt: components["schemas"]["UtcTimestamp"];
+            expiresAt?: components["schemas"]["UtcTimestamp"] | null;
+            createdBy?: string | null;
+            createdAt: components["schemas"]["UtcTimestamp"];
+            updatedAt: components["schemas"]["UtcTimestamp"];
+        };
+        MallRiskBlacklistPage: {
+            items: components["schemas"]["MallRiskBlacklistView"][];
+            total: number;
+            page: components["schemas"]["PageNumber"];
+            pageSize: components["schemas"]["PageSize"];
+        };
+        MallRiskBlacklistUpsertRequest: {
+            dimension: components["schemas"]["MallRiskDimension"];
+            targetValue: string;
+            reason: string;
+            status?: components["schemas"]["MallRiskBlacklistStatus"];
+            effectiveAt?: components["schemas"]["UtcTimestamp"] | null;
+            expiresAt?: components["schemas"]["UtcTimestamp"] | null;
+        };
+        MallRiskDeleteResponse: {
+            deleted: boolean;
+            id: components["schemas"]["Id"];
+        };
+        MallRiskConfigView: {
+            tenantId: string;
+            registerCaptchaEnabled: boolean;
+            seckillCaptchaEnabled: boolean;
+            loginFailCaptchaThreshold: number;
+            loginFailWindowSeconds: number;
+            captchaTtlSeconds: number;
+            updatedAt: components["schemas"]["UtcTimestamp"];
+        };
+        MallRiskConfigUpdateRequest: {
+            registerCaptchaEnabled: boolean;
+            seckillCaptchaEnabled: boolean;
+            loginFailCaptchaThreshold: number;
+            loginFailWindowSeconds?: number;
+            captchaTtlSeconds?: number;
+        };
+        MallRateLimitPolicyView: {
+            operationId: string;
+            label: string;
+            windowSeconds: number;
+            ipLimit: number;
+            accountLimit: number;
+            accountDimension: string;
+        };
+        MallRiskAuditStatsView: {
+            rateLimitBlockedTotal: number;
+            blacklistBlockedTotal: number;
+            captchaIssuedTotal: number;
+            captchaFailedTotal: number;
+            byOperation: {
+                [key: string]: number;
+            };
+            byDimension: {
+                [key: string]: number;
+            };
+        };
+        MallRiskPoliciesResponse: {
+            enabled: boolean;
+            rateLimits: components["schemas"]["MallRateLimitPolicyView"][];
+            stats: components["schemas"]["MallRiskAuditStatsView"];
         };
         /** @enum {string} */
         MallB2cTierStatus: "ACTIVE" | "DISABLED";
@@ -17008,6 +17232,215 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MallNotificationDeliveryLogView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallIssueCaptcha: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 签发成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallCaptchaIssueResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallVerifyCaptcha: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallCaptchaVerifyRequest"];
+            };
+        };
+        responses: {
+            /** @description 核验成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallCaptchaVerifyResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallGetCaptchaPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallCaptchaPolicyView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminListRiskBlacklist: {
+        parameters: {
+            query?: {
+                dimension?: components["schemas"]["MallRiskDimension"];
+                status?: components["schemas"]["MallRiskBlacklistStatus"];
+                keyword?: string;
+                page?: components["schemas"]["PageNumber"];
+                pageSize?: components["schemas"]["PageSize"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallRiskBlacklistPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminUpsertRiskBlacklist: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallRiskBlacklistUpsertRequest"];
+            };
+        };
+        responses: {
+            /** @description 保存成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallRiskBlacklistView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminDeleteRiskBlacklist: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 删除成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallRiskDeleteResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminGetRiskConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallRiskConfigView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminUpdateRiskConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallRiskConfigUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description 更新成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallRiskConfigView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminGetRiskPolicies: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallRiskPoliciesResponse"];
                 };
             };
             default: components["responses"]["Error"];

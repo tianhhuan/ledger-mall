@@ -171,7 +171,17 @@ final class MallContractTest {
             "mallAdminUpsertNotificationTemplate",
             "mallAdminTestNotificationTemplate",
             "mallAdminListNotificationDeliveryLogs",
-            "mallAdminRetryNotificationDeliveryLog");
+            "mallAdminRetryNotificationDeliveryLog",
+            // Phase C3 Risk Control: Captcha, Rate Limiting, Blacklist (9 core endpoints)
+            "mallIssueCaptcha",
+            "mallVerifyCaptcha",
+            "mallGetCaptchaPolicy",
+            "mallAdminListRiskBlacklist",
+            "mallAdminUpsertRiskBlacklist",
+            "mallAdminDeleteRiskBlacklist",
+            "mallAdminGetRiskConfig",
+            "mallAdminUpdateRiskConfig",
+            "mallAdminGetRiskPolicies");
 
     private static final Set<String> EXPECTED_B2C_OPERATIONS = Set.of(
             "mallB2cAdminListTiers",
@@ -315,7 +325,7 @@ final class MallContractTest {
         List<Contract.Operation> mallOps = merged.operations().stream()
                 .filter(op -> op.extension() && op.path().startsWith("/api/v1/mall/"))
                 .toList();
-        assertEquals(151, mallOps.size());
+        assertEquals(160, mallOps.size());
         Set<String> expectedPathA = new java.util.HashSet<>(EXPECTED_OPERATIONS);
         expectedPathA.addAll(EXPECTED_B2C_OPERATIONS);
         assertEquals(expectedPathA, mallOps.stream().map(Contract.Operation::id).collect(Collectors.toSet()));
@@ -343,6 +353,17 @@ final class MallContractTest {
         assertSecured(byId.get("mallAdminUpdateSpu"), "bearerAuth", "mall:product:write");
         assertSecured(byId.get("mallAdminAddSku"), "bearerAuth", "mall:product:write");
         assertSecured(byId.get("mallAdminPublishSpu"), "bearerAuth", "mall:product:write");
+
+        // Phase C3 Risk Control routes
+        assertPublic(byId.get("mallIssueCaptcha"));
+        assertPublic(byId.get("mallVerifyCaptcha"));
+        assertPublic(byId.get("mallGetCaptchaPolicy"));
+        assertSecured(byId.get("mallAdminListRiskBlacklist"), "bearerAuth", "mall:risk:read");
+        assertSecured(byId.get("mallAdminUpsertRiskBlacklist"), "bearerAuth", "mall:risk:write");
+        assertSecured(byId.get("mallAdminDeleteRiskBlacklist"), "bearerAuth", "mall:risk:write");
+        assertSecured(byId.get("mallAdminGetRiskConfig"), "bearerAuth", "mall:risk:read");
+        assertSecured(byId.get("mallAdminUpdateRiskConfig"), "bearerAuth", "mall:risk:write");
+        assertSecured(byId.get("mallAdminGetRiskPolicies"), "bearerAuth", "mall:risk:read");
         assertSecured(byId.get("mallAdminAuditSpu"), "bearerAuth", "mall:product:audit");
         assertSecured(byId.get("mallAdminChangeSpuSaleStatus"), "bearerAuth", "mall:product:write");
         assertSecured(byId.get("mallAdminGetInventory"), "bearerAuth", "mall:inventory:read");
@@ -513,11 +534,12 @@ final class MallContractTest {
         String seedV019 = Files.readString(root.resolve("db/migrations/modules/mall-core/V019__mall_s2_admin_seed.sql"));
         String seedV021 = Files.readString(root.resolve("db/migrations/modules/mall-core/V021__mall_s3_admin_seed.sql"));
         String seedV023 = Files.readString(root.resolve("db/migrations/modules/mall-core/V023__mall_notification_admin_seed.sql"));
+        String seedV027 = Files.readString(root.resolve("db/migrations/modules/mall-core/V027__mall_risk_control_seed.sql"));
         String seedB2cV002 = Files.readString(root.resolve("db/migrations/modules/mall-b2c/V002__mall_b2c_admin_seed.sql"));
         Set<String> seededPerms = Pattern.compile("'(mall:[a-z0-9-]+(?::[a-z0-9-]+)+)'")
                 .matcher(seedV002 + "\n" + seedV004 + "\n" + seedV006 + "\n" + seedV008
                         + "\n" + seedV010 + "\n" + seedV017 + "\n" + seedV019 + "\n" + seedV021
-                        + "\n" + seedV023 + "\n" + seedB2cV002)
+                        + "\n" + seedV023 + "\n" + seedV027 + "\n" + seedB2cV002)
                 .results()
                 .map(m -> m.group(1))
                 .collect(Collectors.toSet());
@@ -560,8 +582,10 @@ final class MallContractTest {
                 "mall:b2c-loyalty:read",
                 "mall:b2c-loyalty:write",
                 "mall:notification:read",
-                "mall:notification:write");
-        assertEquals(39, seededPerms.size());
+                "mall:notification:write",
+                "mall:risk:read",
+                "mall:risk:write");
+        assertEquals(41, seededPerms.size());
         assertEquals(expectedPerms, seededPerms);
 
         Set<String> contractPerms = mallOps.stream()
@@ -605,7 +629,7 @@ final class MallContractTest {
         List<Contract.Operation> mallOps = mergedB2b2c.operations().stream()
                 .filter(op -> op.extension() && op.path().startsWith("/api/v1/mall/"))
                 .toList();
-        assertEquals(233, mallOps.size());
+        assertEquals(242, mallOps.size());
 
         Set<String> expectedAll = new java.util.HashSet<>(EXPECTED_OPERATIONS);
         expectedAll.addAll(EXPECTED_B2B2C_OPERATIONS);
@@ -737,13 +761,14 @@ final class MallContractTest {
                 + "\n" + Files.readString(root.resolve("db/migrations/modules/mall-core/V019__mall_s2_admin_seed.sql"))
                 + "\n" + Files.readString(root.resolve("db/migrations/modules/mall-core/V021__mall_s3_admin_seed.sql"))
                 + "\n" + Files.readString(root.resolve("db/migrations/modules/mall-core/V023__mall_notification_admin_seed.sql"))
+                + "\n" + Files.readString(root.resolve("db/migrations/modules/mall-core/V027__mall_risk_control_seed.sql"))
                 + "\n" + Files.readString(root.resolve("db/migrations/modules/mall-b2b2c/V002__mall_b2b2c_admin_seed.sql"));
         Set<String> seededPerms = Pattern.compile("'(mall:[a-z0-9-]+(?::[a-z0-9-]+)+)'")
                 .matcher(allSeeds)
                 .results()
                 .map(m -> m.group(1))
                 .collect(Collectors.toSet());
-        assertEquals(42, seededPerms.size());
+        assertEquals(44, seededPerms.size());
 
         Set<String> contractPerms = mallOps.stream()
                 .map(Contract.Operation::permission)

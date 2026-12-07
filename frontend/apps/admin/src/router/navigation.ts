@@ -99,6 +99,15 @@ export const ADMIN_NAVIGATION: AdminNavGroup[] = [
         requiredPermission: 'mall:ops-config:read',
       },
       {
+        id: 'ops-risk-control',
+        title: '风控与限流管理',
+        path: '/ops/risk-control',
+        routeName: 'ops-risk-control',
+        icon: 'opsConfig',
+        requiredModule: 'mall',
+        requiredPermission: 'mall:risk:read',
+      },
+      {
         id: 'members',
         title: '会员管理',
         path: '/members',

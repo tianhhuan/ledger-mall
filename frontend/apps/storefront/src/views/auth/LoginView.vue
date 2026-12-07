@@ -17,6 +17,7 @@ import {
 import { safeRedirect } from '@/router'
 import { useMemberAuthStore } from '@/stores/auth'
 import { useCartStore } from '@/stores/cart'
+import CaptchaModal from '@/components/CaptchaModal.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -29,6 +30,8 @@ const form = reactive({
 })
 const errorMessage = ref('')
 const submitting = ref(false)
+const captchaOpen = ref(false)
+const captchaHint = ref('')
 
 const kickedNotice = computed(() =>
   route.query.kicked === '1'
@@ -36,9 +39,10 @@ const kickedNotice = computed(() =>
     : '',
 )
 
-async function handleLogin() {
+async function handleLogin(captcha?: { captchaId: string; captchaCode: string }) {
   if (submitting.value) return
   errorMessage.value = ''
+  captchaHint.value = ''
   const mobile = form.mobile.trim()
   if (!mobile || !form.password) {
     errorMessage.value = '请输入手机号和密码'
@@ -46,12 +50,21 @@ async function handleLogin() {
   }
   submitting.value = true
   try {
-    await auth.login({ mobile, password: form.password })
+    await auth.login({
+      mobile,
+      password: form.password,
+      ...(captcha ?? {}),
+    })
+    captchaOpen.value = false
     void cart.fetchCart().catch(() => {})
     toast.success('登录成功')
     await router.replace(safeRedirect(route.query.redirect))
   } catch (error) {
     if (error instanceof ApiError) {
+      if (error.errorCode === 'MALL_CAPTCHA_REQUIRED' || error.errorCode === 'MALL_CAPTCHA_INVALID') {
+        captchaHint.value = error.errorCode === 'MALL_CAPTCHA_INVALID' ? '验证码错误或已过期，请重试' : ''
+        captchaOpen.value = true
+      }
       errorMessage.value = `${error.errorCode ? `[${error.errorCode}] ` : ''}${error.message}`
       return
     }
@@ -84,7 +97,7 @@ async function handleLogin() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <form class="space-y-4" @submit.prevent="handleLogin">
+          <form class="space-y-4" @submit.prevent="() => handleLogin()">
             <div
               v-if="kickedNotice"
               role="status"
@@ -143,12 +156,20 @@ async function handleLogin() {
               type="button"
               class="w-full"
               :loading="submitting"
-              :action="handleLogin"
+              :action="() => handleLogin()"
               data-testid="login-submit"
             >
               登录
             </IdempotentButton>
           </form>
+
+          <CaptchaModal
+            v-model:open="captchaOpen"
+            title="登录安全验证"
+            description="检测到连续登录失败或风控要求，请输入图形验证码继续登录。"
+            :error-hint="captchaHint"
+            @confirm="handleLogin"
+          />
 
           <div class="mt-5 flex items-center justify-between border-t border-border pt-4 text-xs text-muted-foreground">
             <span>还没有会员账号？</span>

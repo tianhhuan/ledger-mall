@@ -38,6 +38,8 @@ final class MallMarketingOpsHandlers {
     private final OpsConfigService opsConfigService;
     private final MallMetricsService metricsService;
     private final MallOutboxOpsService outboxOpsService;
+    private final MallCaptchaService captchaService;
+    private final MallRiskService riskService;
 
     MallMarketingOpsHandlers(CouponService couponService,
                              MallOpsReconcileService opsReconcileService,
@@ -48,7 +50,9 @@ final class MallMarketingOpsHandlers {
                              DistributionService distributionService,
                              OpsConfigService opsConfigService,
                              MallMetricsService metricsService,
-                             MallOutboxOpsService outboxOpsService) {
+                             MallOutboxOpsService outboxOpsService,
+                             MallCaptchaService captchaService,
+                             MallRiskService riskService) {
         this.couponService = Objects.requireNonNull(couponService, "couponService");
         this.opsReconcileService = Objects.requireNonNull(opsReconcileService, "opsReconcileService");
         this.channelOpsService = Objects.requireNonNull(channelOpsService, "channelOpsService");
@@ -59,6 +63,8 @@ final class MallMarketingOpsHandlers {
         this.opsConfigService = Objects.requireNonNull(opsConfigService, "opsConfigService");
         this.metricsService = Objects.requireNonNull(metricsService, "metricsService");
         this.outboxOpsService = Objects.requireNonNull(outboxOpsService, "outboxOpsService");
+        this.captchaService = Objects.requireNonNull(captchaService, "captchaService");
+        this.riskService = Objects.requireNonNull(riskService, "riskService");
     }
 
     Map<String, Function<RoutingContext, Future<?>>> handlers() {
@@ -343,8 +349,18 @@ final class MallMarketingOpsHandlers {
                 body.getString("buyerRemark"),
                 body.getInteger("ttlSeconds"),
                 body.getString("receiverRegionCode"));
-        return seckillService.placeSeckillOrder(MallHttpSupport.memberScope(principal), principal.id(),
-                        activityId, skuId, quantity, baseCmd)
+        String captchaId = body.getString("captchaId");
+        String captchaCode = body.getString("captchaCode");
+        var scope = MallHttpSupport.memberScope(principal);
+        return riskService.getConfig(scope.tenantId())
+                .compose(cfg -> {
+                    if (cfg.seckillCaptchaEnabled() || (captchaId != null && !captchaId.isBlank())) {
+                        return captchaService.requireValidCaptcha(captchaId, captchaCode);
+                    }
+                    return Future.succeededFuture();
+                })
+                .compose(ignored -> seckillService.placeSeckillOrder(scope, principal.id(),
+                        activityId, skuId, quantity, baseCmd))
                 .map(MallJson::placeOrderResult);
     }
 

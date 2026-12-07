@@ -17,6 +17,7 @@ import type { PlatformAgreementView } from '@/api/storefrontClient'
 import { safeRedirect } from '@/router'
 import { getStorefrontApi, useMemberAuthStore } from '@/stores/auth'
 import { useCartStore } from '@/stores/cart'
+import CaptchaModal from '@/components/CaptchaModal.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -34,10 +35,14 @@ const form = reactive({
 })
 const errorMessage = ref('')
 const submitting = ref(false)
+const registerCaptchaEnabled = ref(false)
+const captchaOpen = ref(false)
+const captchaHint = ref('')
 
-async function handleRegister() {
+async function handleRegister(captcha?: { captchaId: string; captchaCode: string }) {
   if (submitting.value) return
   errorMessage.value = ''
+  captchaHint.value = ''
   const mobile = form.mobile.trim()
   const nickname = form.nickname.trim()
 
@@ -53,6 +58,10 @@ async function handleRegister() {
     errorMessage.value = '两次输入的密码不一致'
     return
   }
+  if (registerCaptchaEnabled.value && !captcha) {
+    captchaOpen.value = true
+    return
+  }
 
   submitting.value = true
   try {
@@ -60,7 +69,9 @@ async function handleRegister() {
       mobile,
       password: form.password,
       ...(nickname ? { nickname } : {}),
+      ...(captcha ?? {}),
     })
+    captchaOpen.value = false
     await auth.login({
       mobile,
       password: form.password,
@@ -70,6 +81,10 @@ async function handleRegister() {
     await router.replace(safeRedirect(route.query.redirect))
   } catch (error) {
     if (error instanceof ApiError) {
+      if (error.errorCode === 'MALL_CAPTCHA_REQUIRED' || error.errorCode === 'MALL_CAPTCHA_INVALID') {
+        captchaHint.value = error.errorCode === 'MALL_CAPTCHA_INVALID' ? '验证码错误或已过期，请重试' : ''
+        captchaOpen.value = true
+      }
       errorMessage.value = `${error.errorCode ? `[${error.errorCode}] ` : ''}${error.message}`
       return
     }
@@ -84,6 +99,12 @@ onMounted(() => {
     .listStoreAgreements()
     .then((res) => {
       agreements.value = res.items
+    })
+    .catch(() => {})
+  void api
+    .getCaptchaPolicy()
+    .then((policy) => {
+      registerCaptchaEnabled.value = policy.registerCaptchaEnabled
     })
     .catch(() => {})
 })
@@ -111,7 +132,7 @@ onMounted(() => {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <form class="space-y-4" @submit.prevent="handleRegister">
+          <form class="space-y-4" @submit.prevent="() => handleRegister()">
             <div class="space-y-1.5">
               <label for="reg-mobile" class="block text-xs font-medium text-foreground">
                 手机号 <span class="text-danger">*</span>
@@ -193,11 +214,19 @@ onMounted(() => {
               type="button"
               class="w-full"
               :loading="submitting"
-              :action="handleRegister"
+              :action="() => handleRegister()"
               data-testid="reg-submit"
             >
               注册并自动登录
             </IdempotentButton>
+
+            <CaptchaModal
+              v-model:open="captchaOpen"
+              title="注册安全验证"
+              description="请输入图形验证码以完成新会员注册。"
+              :error-hint="captchaHint"
+              @confirm="handleRegister"
+            />
 
             <div v-if="agreements.length > 0" class="text-center text-[11px] text-muted-foreground" data-testid="register-agreements">
               注册即表示您已阅读并同意

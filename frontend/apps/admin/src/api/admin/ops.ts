@@ -58,6 +58,18 @@ export type NotificationDeliveryStatus = AdminSchemas['MallNotificationDeliveryS
 export type NotificationChannelStatusView = AdminSchemas['MallNotificationChannelStatusView']
 export type NotificationTemplateView = AdminSchemas['MallNotificationTemplateView']
 export type UpsertNotificationTemplateRequest = AdminSchemas['MallUpsertNotificationTemplateRequest']
+
+// Risk Control: Blacklist, Captcha Switch, Rate Limit Policies
+export type RiskDimension = AdminSchemas['MallRiskDimension']
+export type RiskBlacklistStatus = AdminSchemas['MallRiskBlacklistStatus']
+export type RiskBlacklistView = AdminSchemas['MallRiskBlacklistView']
+export type RiskBlacklistPage = AdminSchemas['MallRiskBlacklistPage']
+export type UpsertRiskBlacklistRequest = AdminSchemas['MallRiskBlacklistUpsertRequest']
+export type RiskConfigView = AdminSchemas['MallRiskConfigView']
+export type UpdateRiskConfigRequest = AdminSchemas['MallRiskConfigUpdateRequest']
+export type RateLimitPolicyView = AdminSchemas['MallRateLimitPolicyView']
+export type RiskAuditStatsView = AdminSchemas['MallRiskAuditStatsView']
+export type RiskPoliciesResponse = AdminSchemas['MallRiskPoliciesResponse']
 export type TestNotificationTemplateRequest = AdminSchemas['MallTestNotificationTemplateRequest']
 export type TestNotificationTemplateResponse = AdminSchemas['MallTestNotificationTemplateResponse']
 export type NotificationDeliveryLogView = AdminSchemas['MallNotificationDeliveryLogView']
@@ -396,6 +408,46 @@ export function createAdminOpsApi({ client, tokenStore, fetchImpl, buildUrl }: A
           params: { path: { logId } },
         }),
       )
+    },
+    async listRiskBlacklist(query?: {
+      dimension?: RiskDimension
+      status?: RiskBlacklistStatus
+      keyword?: string
+      page?: number
+      pageSize?: number
+    }): Promise<RiskBlacklistPage> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/admin/risk/blacklist', {
+          params: { query },
+        }),
+      )
+    },
+    async upsertRiskBlacklist(body: UpsertRiskBlacklistRequest): Promise<RiskBlacklistView> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/admin/risk/blacklist', {
+          body,
+        }),
+      )
+    },
+    async deleteRiskBlacklist(id: string): Promise<{ deleted: boolean; id: string }> {
+      return unwrapData(
+        await client.DELETE('/api/v1/mall/admin/risk/blacklist/{id}', {
+          params: { path: { id } },
+        }),
+      )
+    },
+    async getRiskConfig(): Promise<RiskConfigView> {
+      return unwrapData(await client.GET('/api/v1/mall/admin/risk/config'))
+    },
+    async updateRiskConfig(body: UpdateRiskConfigRequest): Promise<RiskConfigView> {
+      return unwrapData(
+        await client.PUT('/api/v1/mall/admin/risk/config', {
+          body,
+        }),
+      )
+    },
+    async getRiskPolicies(): Promise<RiskPoliciesResponse> {
+      return unwrapData(await client.GET('/api/v1/mall/admin/risk/policies'))
     },
   }
 }

@@ -30,6 +30,7 @@ import type {
 } from '@/api/storefrontClient'
 import { getStorefrontApi, useMemberAuthStore } from '@/stores/auth'
 import { usePaySessionStore } from '@/stores/paySession'
+import CaptchaModal from '@/components/CaptchaModal.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -48,6 +49,10 @@ const orderQuantity = ref('1')
 const payChannel = ref('MOCK_GATEWAY')
 const submitError = ref('')
 const idempotencyKey = ref(createIdempotencyKey('sec'))
+const seckillCaptchaEnabled = ref(false)
+const captchaOpen = ref(false)
+const captchaHint = ref('')
+const pendingSeckill = ref<{ activityId: string; item: SeckillItemView } | null>(null)
 
 const addressForm = reactive({
   addressId: '',
@@ -105,12 +110,23 @@ function selectItem(activityId: string, item: SeckillItemView) {
   idempotencyKey.value = createIdempotencyKey('sec')
 }
 
-async function handlePlaceSeckillOrder(activityId: string, item: SeckillItemView) {
+async function handlePlaceSeckillOrder(
+  activityId: string,
+  item: SeckillItemView,
+  captcha?: { captchaId: string; captchaCode: string },
+) {
   if (!auth.isAuthenticated) {
     await router.push({ name: 'login', query: { redirect: route.fullPath } })
     return
   }
+  if (seckillCaptchaEnabled.value && !captcha) {
+    pendingSeckill.value = { activityId, item }
+    captchaHint.value = ''
+    captchaOpen.value = true
+    return
+  }
   submitError.value = ''
+  captchaHint.value = ''
   const qty = Math.max(1, Number(orderQuantity.value || 1))
   try {
     const placed = await api.placeSeckillOrder({
@@ -127,13 +143,21 @@ async function handlePlaceSeckillOrder(activityId: string, item: SeckillItemView
             receiverAddress: addressForm.receiverAddress,
           }),
       receiverRegionCode: addressForm.receiverRegionCode || 'DEFAULT',
+      ...(captcha ?? {}),
     })
+    captchaOpen.value = false
+    pendingSeckill.value = null
     paySession.savePlacement(placed)
     toast.success(`秒杀抢购成功，请完成支付 ${placed.payOrder.payOrderNo}`)
     await router.replace({ name: 'pay', params: { payOrderNo: placed.payOrder.payOrderNo } })
   } catch (error) {
     idempotencyKey.value = createIdempotencyKey('sec')
     if (error instanceof ApiError) {
+      if (error.errorCode === 'MALL_CAPTCHA_REQUIRED' || error.errorCode === 'MALL_CAPTCHA_INVALID') {
+        pendingSeckill.value = { activityId, item }
+        captchaHint.value = error.errorCode === 'MALL_CAPTCHA_INVALID' ? '验证码错误或已过期，请重试' : ''
+        captchaOpen.value = true
+      }
       submitError.value = `${error.errorCode ? `[${error.errorCode}] ` : ''}${error.message}`
       return
     }
@@ -141,8 +165,19 @@ async function handlePlaceSeckillOrder(activityId: string, item: SeckillItemView
   }
 }
 
+function handleCaptchaConfirm(captcha: { captchaId: string; captchaCode: string }) {
+  if (!pendingSeckill.value) return
+  void handlePlaceSeckillOrder(pendingSeckill.value.activityId, pendingSeckill.value.item, captcha)
+}
+
 onMounted(() => {
   void fetchData()
+  void api
+    .getCaptchaPolicy()
+    .then((policy) => {
+      seckillCaptchaEnabled.value = policy.seckillCaptchaEnabled
+    })
+    .catch(() => {})
 })
 </script>
 
@@ -258,5 +293,13 @@ onMounted(() => {
         </CardContent>
       </Card>
     </template>
+
+    <CaptchaModal
+      v-model:open="captchaOpen"
+      title="秒杀防刷验证"
+      description="请输入图形验证码后提交秒杀抢购订单。"
+      :error-hint="captchaHint"
+      @confirm="handleCaptchaConfirm"
+    />
   </div>
 </template>

@@ -22,6 +22,9 @@ export type OpsSlotView = MallSchemas['MallOpsSlotView']
 export type OpsSlotListResponse = MallSchemas['MallOpsSlotListResponse']
 export type PlatformAgreementView = MallSchemas['MallPlatformAgreementView']
 export type PlatformAgreementListResponse = MallSchemas['MallAgreementListResponse']
+export type CaptchaIssueResponse = MallSchemas['MallCaptchaIssueResponse']
+export type CaptchaVerifyResponse = MallSchemas['MallCaptchaVerifyResponse']
+export type CaptchaPolicyView = MallSchemas['MallCaptchaPolicyView']
 
 export function createStorefrontMemberApi({ client, fetchImpl, buildUrl }: StorefrontApiContext) {
   return {
@@ -176,6 +179,19 @@ export function createStorefrontMemberApi({ client, fetchImpl, buildUrl }: Store
           body: eventType ? { eventType } : {},
         }),
       )
+    },
+    async issueCaptcha(): Promise<CaptchaIssueResponse> {
+      return unwrapData(await client.GET('/api/v1/mall/captcha'))
+    },
+    async verifyCaptcha(captchaId: string, captchaCode: string): Promise<CaptchaVerifyResponse> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/captcha/verify', {
+          body: { captchaId, captchaCode },
+        }),
+      )
+    },
+    async getCaptchaPolicy(): Promise<CaptchaPolicyView> {
+      return unwrapData(await client.GET('/api/v1/mall/risk/captcha-policy'))
     },
   }
 }

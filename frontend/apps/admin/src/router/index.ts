@@ -110,6 +110,16 @@ export const adminRoutes: RouteRecordRaw[] = [
         },
       },
       {
+        path: 'ops/risk-control',
+        name: 'ops-risk-control',
+        component: () => import('@/views/ops/RiskControlView.vue'),
+        meta: {
+          title: '风控与限流管理',
+          requiredModule: 'mall',
+          requiredPermission: 'mall:risk:read',
+        },
+      },
+      {
         path: 'members',
         name: 'members',
         component: () => import('@/views/members/MembersView.vue'),

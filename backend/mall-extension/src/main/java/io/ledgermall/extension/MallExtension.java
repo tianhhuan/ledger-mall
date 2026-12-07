@@ -117,6 +117,7 @@ public final class MallExtension implements AdminExtension {
     private static final String METRICS_TOKEN_KEY = "APP_MODULE_MALL_METRICS_TOKEN";
     private static final String METRICS_BASIC_AUTH_KEY = "APP_MODULE_MALL_METRICS_BASIC_AUTH";
     private static final String METRICS_ALLOW_INTERNAL_KEY = "APP_MODULE_MALL_METRICS_ALLOW_INTERNAL";
+    private static final String RATE_LIMIT_ENABLED_KEY = "APP_MODULE_MALL_RATE_LIMIT_ENABLED";
 
     private MallHttpHandlers httpHandlers;
     private MallOpsReconcileService opsReconcileService;
@@ -470,6 +471,15 @@ public final class MallExtension implements AdminExtension {
                 paymentGatewayRegistry, alipayConfig, orderService, afterSaleService, channelOpsService);
         this.mediaRoutes = new MallMediaRoutes(context, mediaService, objectStorage);
 
+        boolean rateLimitEnabled = parseBooleanSetting(context, RATE_LIMIT_ENABLED_KEY, true);
+        MallRateLimiter rateLimiter = new MallRateLimiter(
+                redis, redisPrefix, rateLimitEnabled, MallRateLimiter.defaultPolicies());
+        MallCaptchaService captchaService = new MallCaptchaService(redis, redisPrefix);
+        MallRiskService riskService = new MallRiskService(pool, redis, redisPrefix);
+        context.registerService(MallRateLimiter.class, rateLimiter);
+        context.registerService(MallCaptchaService.class, captchaService);
+        context.registerService(MallRiskService.class, riskService);
+
         this.httpHandlers = new MallHttpHandlers(
                 memberService, categoryService, productService, inventoryService,
                 cartService, couponService, orderService,
@@ -481,7 +491,7 @@ public final class MallExtension implements AdminExtension {
                 seckillService, distributionService, opsConfigService,
                 metricsService, outboxOpsService, notificationService,
                 notificationTemplateService, notificationDeliveryOpsService,
-                authenticator);
+                authenticator, rateLimiter, captchaService, riskService);
         LOG.info("MallExtension initialized with scopePolicy={} and {} contract handlers",
                 scopePolicy.getClass().getSimpleName(), httpHandlers.handlers().size());
     }
