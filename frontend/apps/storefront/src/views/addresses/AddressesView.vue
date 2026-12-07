@@ -47,7 +47,6 @@ const form = reactive({
   districtId: '',
   detailAddress: '',
   postalCode: '',
-  addressLabel: '',
   isDefault: false,
 })
 
@@ -98,7 +97,6 @@ function resetFormWithDefaults() {
   form.districtId = d?.id ?? ''
   form.detailAddress = ''
   form.postalCode = ''
-  form.addressLabel = ''
   form.isDefault = addresses.value.length === 0
   formError.value = ''
 }
@@ -118,7 +116,6 @@ function openEditDialog(addr: MemberAddressView) {
   form.districtId = addr.districtId
   form.detailAddress = addr.detailAddress
   form.postalCode = addr.postalCode ?? ''
-  form.addressLabel = addr.addressLabel ?? ''
   form.isDefault = addr.isDefault
   formError.value = ''
   dialogOpen.value = true
@@ -168,7 +165,6 @@ async function handleSave() {
     districtId: form.districtId,
     detailAddress: form.detailAddress.trim(),
     postalCode: form.postalCode.trim() || null,
-    addressLabel: form.addressLabel.trim() || null,
     isDefault: form.isDefault,
   }
 
@@ -269,7 +265,6 @@ onMounted(() => {
                 <CheckCircle2 class="size-3" />
                 默认
               </Badge>
-              <Badge v-if="addr.addressLabel" variant="outline">{{ addr.addressLabel }}</Badge>
             </CardTitle>
             <CardDescription>{{ addr.provinceName }} {{ addr.cityName }} {{ addr.districtName }}</CardDescription>
           </div>
@@ -362,11 +357,7 @@ onMounted(() => {
             <Input v-model="form.detailAddress" placeholder="街道、小区、门牌号" data-testid="addr-book-detail" />
           </div>
 
-          <div class="space-y-1">
-            <label class="text-xs font-medium text-foreground">地址标签（选填）</label>
-            <Input v-model="form.addressLabel" placeholder="家 / 公司 / 学校" data-testid="addr-book-label" />
-          </div>
-          <div class="space-y-1">
+          <div class="space-y-1 sm:col-span-2">
             <label class="text-xs font-medium text-foreground">邮编（选填）</label>
             <Input v-model="form.postalCode" placeholder="如 310000" />
           </div>
