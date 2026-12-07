@@ -1,8 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { getAdminApi } from '@admin/stores/auth'
+import { getStorefrontApi } from '@storefront/stores/auth'
 import {
   clickEnabled,
   E2eHarness,
   loginAdminUi,
+  nodeHttpFetch,
   setMoneyInput,
 } from './harness'
 
@@ -410,4 +413,386 @@ describe('Path A (mall-app-b2c) Full-Stack Tri-Portal E2E', () => {
       auditor.countCalls('admin', /^\/api\/v1\/mall\/admin\/(merchants|settlements|withdrawals)/),
     ).toBe(0)
   })
+
+  it('executes S1-S3 full-stack flows in Path A (channels, bills, address, media, tracks, reviews, guarantees, overview/csv, coupon-return, seckill, distribution)', async () => {
+    vi.stubEnv('VITE_ENABLE_MOCK_PAY', 'true')
+    harness = new E2eHarness()
+    const { auditor, env } = harness
+    expect(env.path).toBe('b2c')
+
+    // =========================================================================
+    // S1-A: Admin payment channels, payment compensate & T+1 channel bill reconcile
+    // =========================================================================
+    const admin = await harness.mountAdmin('/login')
+    await loginAdminUi(admin, env.adminUsername, env.adminPassword)
+    await admin.navigate('/ops/payment-channels')
+    await harness.waitUntil(
+      () => admin.wrapper.find('[data-testid="trigger-payment-compensate-btn"]').exists(),
+      'payment channels view loaded',
+    )
+    await clickEnabled(
+      harness,
+      admin.wrapper,
+      '[data-testid="trigger-payment-compensate-btn"]',
+      'trigger payment compensate',
+    )
+    await harness.waitUntil(
+      () => admin.wrapper.find('[data-testid="compensate-summary-banner"]').exists(),
+      'compensate summary banner',
+    )
+
+    const adminApi = getAdminApi()
+    await admin.wrapper.get('[data-testid="tab-bills"]').trigger('click')
+    await harness.waitUntil(
+      () => admin.wrapper.find('[data-testid="run-channel-bill-btn"]').exists(),
+      'channel bills tab loaded',
+    )
+    const billPage = await adminApi.listChannelBills({ page: 1, pageSize: 10 })
+    expect(Array.isArray(billPage.items)).toBe(true)
+    await expect(
+      adminApi.reconcileChannelBill({
+        channelCode: 'MOCK_GATEWAY',
+        billDate: '2026-12-06',
+        billType: 'ALL',
+      }),
+    ).rejects.toThrow(/not supported/i)
+
+    // =========================================================================
+    // S1-B & S2 & S3 Admin setup: Media presign/confirm, Guarantee, Category, Shipping, SPU, Coupon, Seckill, Distribution
+    // =========================================================================
+    const presign = await adminApi.presignMedia({
+      fileName: 's1b-banner.png',
+      contentType: 'image/png',
+      sizeBytes: 67,
+      bizFolder: 'admin',
+    })
+    expect(presign.objectKey).toBeTruthy()
+    const uploadTarget = presign.uploadUrl.startsWith('/') ? `${env.apiUrl}${presign.uploadUrl}` : presign.uploadUrl
+    const validPng = new Uint8Array([
+      137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82,
+      0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 31, 21, 196, 137,
+      0, 0, 0, 10, 73, 68, 65, 84, 120, 156, 99, 0, 1, 0, 0, 5, 0, 1, 13, 10, 45, 180,
+      0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+    ])
+    const putRes = await nodeHttpFetch(uploadTarget, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'image/png' },
+      body: validPng,
+    })
+    expect(putRes.ok).toBe(true)
+    const confirmedMedia = await adminApi.confirmMedia({
+      objectKey: presign.objectKey,
+      fileName: 's1b-banner.png',
+    })
+    expect(confirmedMedia.url).toBeTruthy()
+
+    const guarantee = await adminApi.createGuarantee({
+      serviceCode: 'B2C_7D_RETURN',
+      name: '七天无理由退货',
+      description: '官方自营保障',
+    })
+
+    const cat = await adminApi.createCategory({ categoryCode: 'B2C_S3_CAT', name: 'S3自营专区', sortOrder: 2 })
+    const ship = await adminApi.createShippingTemplate({
+      templateCode: 'SHIP_B2C_S3_FREE',
+      name: 'S3自营包邮',
+      chargeType: 'FREE',
+      freeThresholdCents: 0,
+      rules: [{ regionCode: 'DEFAULT', firstUnit: 1, firstFeeCents: 0, extraUnit: 1, extraFeeCents: 0 }],
+    })
+    const createdSpu = await adminApi.createSpu({
+      spuCode: 'SPU-B2C-S3',
+      title: 'S3旗舰智能手表',
+      categoryId: cat.id,
+      shippingTemplateId: ship.id,
+      skus: [
+        {
+          skuCode: 'SKU-B2C-S3-BLK',
+          skuName: '曜石黑 44mm',
+          spec: { 颜色: '曜石黑', 尺寸: '44mm' },
+          salePriceCents: 10000,
+          initialStock: 20,
+        },
+      ],
+    })
+    await adminApi.bindSpuGuarantees(createdSpu.spu.id, [guarantee.id])
+    await adminApi.publishSpu(createdSpu.spu.id)
+    const s3SpuId = createdSpu.spu.id
+    const s3SkuId = createdSpu.skus[0]!.id
+
+    const nowMs = Date.now()
+    const s3Coupon = await adminApi.createCouponTemplate({
+      templateCode: 'CPN_B2C_S3_RET',
+      name: 'S3退券验证券',
+      discountType: 'FIXED_AMOUNT',
+      fundingParty: 'PLATFORM',
+      platformShareBps: 10000,
+      thresholdCents: 5000,
+      discountValue: 1000,
+      totalQuota: 50,
+      perMemberLimit: 5,
+      validFrom: new Date(nowMs - 60_000).toISOString(),
+      validTo: new Date(nowMs + 86_400_000).toISOString(),
+    })
+
+    const seckillCreated = await adminApi.createSeckillActivity({
+      title: 'PathA 整点秒杀',
+      startAt: new Date(nowMs - 60_000).toISOString(),
+      endAt: new Date(nowMs + 3_600_000).toISOString(),
+      status: 'ACTIVE',
+    })
+    const seckillActivity = seckillCreated.activity
+    await adminApi.upsertSeckillItem(seckillActivity.id, {
+      skuId: s3SkuId,
+      seckillPriceCents: 5000,
+      totalStock: 10,
+      onceLimit: 1,
+      userTotalLimit: 1,
+    })
+
+    await adminApi.updateDistributionConfig({
+      enabled: true,
+      level1Bps: 500,
+      level2Bps: 200,
+      freezeDays: 7,
+    })
+
+    // =========================================================================
+    // S1-B & S3: Storefront Member A (Addresses CRUD, Guarantee view, Coupon + Full Refund Safe Return, Invite Code)
+    // =========================================================================
+    const sfA = await harness.mountStorefront('/register')
+    await harness.waitUntil(() => sfA.wrapper.find('[data-testid="reg-mobile"]').exists(), 'sfA register form')
+    await sfA.wrapper.get('[data-testid="reg-mobile"]').setValue('13900001002')
+    await sfA.wrapper.get('[data-testid="reg-nickname"]').setValue('PathA_S3买家A')
+    await sfA.wrapper.get('[data-testid="reg-password"]').setValue('BuyerPass123!')
+    await sfA.wrapper.get('[data-testid="reg-confirm"]').setValue('BuyerPass123!')
+    await sfA.wrapper.get('[data-testid="reg-submit"]').trigger('click')
+    await harness.waitUntil(() => sfA.router.currentRoute.value.name === 'home', 'sfA home')
+
+    // S1-B: Address Book CRUD
+    await sfA.navigate('/addresses')
+    await harness.waitUntil(
+      () => sfA.wrapper.find('[data-testid="open-create-address-btn"]').exists(),
+      'open create address btn',
+    )
+    await sfA.wrapper.get('[data-testid="open-create-address-btn"]').trigger('click')
+    await harness.waitUntil(() => sfA.wrapper.find('[data-testid="addr-book-name"]').exists(), 'address form')
+    await sfA.wrapper.get('[data-testid="addr-book-name"]').setValue('张三')
+    await sfA.wrapper.get('[data-testid="addr-book-mobile"]').setValue('13900001002')
+    const sfAApi = getStorefrontApi()
+    await harness.waitUntil(
+      () => sfA.wrapper.findAll('[data-testid="addr-book-province"] option').some((o) => o.element.value !== ''),
+      'province options loaded',
+    )
+    const provinceSelect = sfA.wrapper.get('[data-testid="addr-book-province"]')
+    const firstProvinceOpt = provinceSelect.findAll('option').find((o) => o.element.value !== '')!
+    await provinceSelect.setValue(firstProvinceOpt.element.value)
+    await harness.waitUntil(
+      () => sfA.wrapper.findAll('[data-testid="addr-book-city"] option').some((o) => o.element.value !== ''),
+      'city options loaded',
+    )
+    const firstCityOpt = sfA.wrapper.findAll('[data-testid="addr-book-city"] option').find((o) => o.element.value !== '')!
+    await sfA.wrapper.get('[data-testid="addr-book-city"]').setValue(firstCityOpt.element.value)
+    await harness.waitUntil(
+      () => sfA.wrapper.findAll('[data-testid="addr-book-district"] option').some((o) => o.element.value !== ''),
+      'district options loaded',
+    )
+    const firstDistOpt = sfA.wrapper.findAll('[data-testid="addr-book-district"] option').find((o) => o.element.value !== '')!
+    await sfA.wrapper.get('[data-testid="addr-book-district"]').setValue(firstDistOpt.element.value)
+    await sfA.wrapper.get('[data-testid="addr-book-detail"]').setValue('西湖大道 100 号')
+    await sfA.wrapper.get('[data-testid="addr-book-default"]').setValue(true)
+    await clickEnabled(harness, sfA.wrapper, '[data-testid="addr-book-submit"]', 'save address')
+    await harness.waitUntil(() => sfA.wrapper.text().includes('西湖大道 100 号'), 'saved address rendered')
+    const addrList = await sfAApi.listAddresses()
+    expect(addrList.items.length).toBeGreaterThanOrEqual(1)
+
+    // S2: Product detail guarantees check & add to cart
+    await sfA.navigate(`/products/${s3SpuId}`)
+    await harness.waitUntil(
+      () => sfA.wrapper.find('[data-testid="detail-guarantees"]').exists(),
+      'detail guarantees rendered',
+    )
+    expect(sfA.wrapper.get('[data-testid="detail-guarantees"]').text()).toContain('七天无理由退货')
+    await sfA.wrapper.get('[data-testid="add-to-cart-btn"]').trigger('click')
+    await harness.waitUntil(() => sfA.wrapper.find('[data-testid="cart-badge"]').text() === '1', 'cart badge 1')
+
+    // Claim coupon & checkout using saved address + payment channel query
+    const claimedS3 = await sfAApi.claimCoupon(s3Coupon.id)
+    const channelsResp = await sfAApi.listPaymentChannels()
+    expect(channelsResp.some((c) => c.channelCode === 'MOCK_GATEWAY')).toBe(true)
+
+    await sfA.navigate('/checkout')
+    await harness.waitUntil(
+      () => sfA.wrapper.find('[data-testid="checkout-address-book"]').exists(),
+      'checkout address book visible',
+    )
+    await harness.waitUntil(
+      () =>
+        sfA.wrapper.find(`[data-testid="checkout-coupon-select"] option[value="${claimedS3.couponNo}"]`).exists() ||
+        sfA.wrapper
+          .find(`[data-testid="checkout-platform-coupon-select"] option[value="${claimedS3.couponNo}"]`)
+          .exists(),
+      'S3 coupon option in checkout',
+    )
+    if (sfA.wrapper.find(`[data-testid="checkout-platform-coupon-select"] option[value="${claimedS3.couponNo}"]`).exists()) {
+      await sfA.wrapper.get('[data-testid="checkout-platform-coupon-select"]').setValue(claimedS3.couponNo)
+    } else {
+      await sfA.wrapper.get('[data-testid="checkout-coupon-select"]').setValue(claimedS3.couponNo)
+    }
+    await harness.waitUntil(
+      () => sfA.wrapper.find('[data-testid="checkout-pay-amount"]').text() === '¥90.00',
+      'checkout pay amount ¥90.00',
+    )
+    await sfA.wrapper.get('[data-testid="place-order-btn"]').trigger('click')
+    await harness.waitUntil(() => sfA.router.currentRoute.value.name === 'pay', 'navigate to pay')
+    await harness.waitUntil(() => sfA.wrapper.find('[data-testid="pay-total-amount"]').exists(), 'pay total amount')
+    const payOrderNo = String(sfA.router.currentRoute.value.params.payOrderNo)
+    const polledPayOrder = await sfAApi.getPayOrder(payOrderNo)
+    expect(polledPayOrder.payOrder.status).toBe('UNPAID')
+    const subOrderA = sfA.wrapper.find('[data-testid^="pay-suborder-"]').attributes('data-testid')!.replace('pay-suborder-', '')
+    await sfA.wrapper.get('[data-testid="mock-pay-secret-input"]').setValue(env.mockPaySecret)
+    await sfA.wrapper.get('[data-testid="mock-pay-callback-btn"]').trigger('click')
+    await harness.waitUntil(() => sfA.wrapper.find('[data-testid="pay-success-banner"]').exists(), 'pay success')
+
+    // S3: Full-order refund -> safe coupon return to AVAILABLE/UNUSED
+    await sfA.navigate(`/orders/${subOrderA}`)
+    await harness.waitUntil(() => sfA.wrapper.find('[data-testid="open-after-sale-btn"]').exists(), 'after sale btn')
+    await sfA.wrapper.get('[data-testid="open-after-sale-btn"]').trigger('click')
+    await harness.waitUntil(() => sfA.wrapper.find('[data-testid="after-sale-submit-btn"]').exists(), 'after sale modal')
+    await sfA.wrapper.get('[data-testid="after-sale-submit-btn"]').trigger('click')
+    await harness.waitUntil(() => sfA.wrapper.find('[data-testid^="after-sale-status-"]').exists(), 'after sale created')
+    const asA = auditor.findLastResponse<{ afterSale: { afterSaleNo: string } }>(
+      'storefront',
+      'POST',
+      '/api/v1/mall/after-sales',
+    )!
+    await adminApi.arbitrateAfterSale(asA.afterSale.afterSaleNo, { decision: 'APPROVE', remark: 'S3 full refund coupon return' })
+    const availableAfterRefund = await sfAApi.listMyCoupons('AVAILABLE')
+    expect(availableAfterRefund.some((c) => c.couponNo === claimedS3.couponNo)).toBe(true)
+
+    // S3: Get Member A invite code for 2-tier distribution
+    await sfA.navigate('/distribution')
+    await harness.waitUntil(() => sfA.wrapper.find('[data-testid="my-invite-code"]').exists(), 'invite code visible')
+    const distProfileA = await sfAApi.getMyDistributionProfile()
+    expect(distProfileA.inviteCode).toBeTruthy()
+
+    // Logout Member A before registering Member B
+    await sfA.wrapper.get('[data-testid="logout-btn"]').trigger('click')
+    await harness.waitUntil(() => !harness.storage.getItem('lm_member_access_token'), 'sfA logged out')
+
+    // =========================================================================
+    // S1-B, S2, S3: Storefront Member B (Bind Invite Code, Order -> Tracks -> Review + Reply, Seckill limitPerUser, Commission Freeze)
+    // =========================================================================
+    const sfB = await harness.mountStorefront('/register')
+    await harness.waitUntil(() => sfB.wrapper.find('[data-testid="reg-mobile"]').exists(), 'sfB register form')
+    await sfB.wrapper.get('[data-testid="reg-mobile"]').setValue('13900001003')
+    await sfB.wrapper.get('[data-testid="reg-nickname"]').setValue('PathA_S3下线B')
+    await sfB.wrapper.get('[data-testid="reg-password"]').setValue('BuyerPass123!')
+    await sfB.wrapper.get('[data-testid="reg-confirm"]').setValue('BuyerPass123!')
+    await sfB.wrapper.get('[data-testid="reg-submit"]').trigger('click')
+    await harness.waitUntil(() => sfB.router.currentRoute.value.name === 'home', 'sfB home')
+
+    const sfBApi = getStorefrontApi()
+    await sfBApi.bindDistributorReferrer({ inviteCode: distProfileA.inviteCode })
+
+    // Member B places normal order -> Pay -> Admin Ship -> Tracks -> Confirm Receipt -> Review -> Admin Reply
+    await sfB.navigate(`/products/${s3SpuId}`)
+    await harness.waitUntil(() => sfB.wrapper.find('[data-testid="add-to-cart-btn"]').exists(), 'sfB add to cart')
+    await sfB.wrapper.get('[data-testid="add-to-cart-btn"]').trigger('click')
+    await harness.waitUntil(() => sfB.wrapper.find('[data-testid="cart-badge"]').text() === '1', 'sfB cart 1')
+    await sfB.navigate('/checkout')
+    await harness.waitUntil(() => sfB.wrapper.find('[data-testid="addr-name"]').exists(), 'sfB checkout addr')
+    await sfB.wrapper.get('[data-testid="addr-province"]').setValue('浙江省')
+    await sfB.wrapper.get('[data-testid="addr-city"]').setValue('杭州市')
+    await sfB.wrapper.get('[data-testid="addr-district"]').setValue('西湖区')
+    await sfB.wrapper.get('[data-testid="addr-detail"]').setValue('文三路 88 号')
+    await sfB.wrapper.get('[data-testid="addr-name"]').setValue('李四')
+    await sfB.wrapper.get('[data-testid="addr-mobile"]').setValue('13900001003')
+    await sfB.wrapper.get('[data-testid="place-order-btn"]').trigger('click')
+    await harness.waitUntil(() => sfB.router.currentRoute.value.name === 'pay', 'sfB pay view')
+    await harness.waitUntil(() => sfB.wrapper.find('[data-testid^="pay-suborder-"]').exists(), 'sfB pay suborder')
+    const subOrderB = sfB.wrapper.find('[data-testid^="pay-suborder-"]').attributes('data-testid')!.replace('pay-suborder-', '')
+    await sfB.wrapper.get('[data-testid="mock-pay-secret-input"]').setValue(env.mockPaySecret)
+    await sfB.wrapper.get('[data-testid="mock-pay-callback-btn"]').trigger('click')
+    await harness.waitUntil(() => sfB.wrapper.find('[data-testid="pay-success-banner"]').exists(), 'sfB pay success')
+
+    // Admin ship
+    const orderDetailB = await adminApi.getOrder(subOrderB)
+    await adminApi.createShipment(subOrderB, {
+      carrierCode: 'SF',
+      carrierName: '顺丰速运',
+      trackingNo: 'SF-S1B-TRACK-1',
+      items: orderDetailB.items.map((i) => ({ orderItemId: i.id, quantity: i.quantity })),
+    })
+
+    // S1-B: Storefront query shipment tracks + confirm receipt + S2 review
+    await sfB.navigate(`/orders/${subOrderB}`)
+    await harness.waitUntil(() => sfB.wrapper.find('[data-testid^="query-tracks-"]').exists(), 'query tracks btn')
+    await sfB.wrapper.get('[data-testid^="query-tracks-"]').trigger('click')
+    await harness.waitUntil(() => sfB.wrapper.find('[data-testid^="shipment-tracks-"]').exists(), 'shipment tracks rendered')
+
+    await sfB.wrapper.get('[data-testid="confirm-receipt-btn"]').trigger('click')
+    await harness.waitUntil(() => sfB.wrapper.find('[data-testid="confirm-dialog-submit"]').exists(), 'confirm dialog')
+    await sfB.wrapper.get('[data-testid="confirm-dialog-submit"]').trigger('click')
+    await harness.waitUntil(
+      () => sfB.wrapper.find('[data-testid="detail-order-status"]').text().includes('已完成'),
+      'sfB order COMPLETED',
+    )
+
+    // S2: Submit product review & Admin reply
+    await harness.waitUntil(() => sfB.wrapper.find('[data-testid^="open-review-"]').exists(), 'open review btn')
+    await sfB.wrapper.get('[data-testid^="open-review-"]').trigger('click')
+    await harness.waitUntil(() => sfB.wrapper.find('[data-testid="review-content-input"]').exists(), 'review input')
+    await sfB.wrapper.get('[data-testid="review-content-input"]').setValue('表盘清晰，续航很棒！')
+    await clickEnabled(harness, sfB.wrapper, '[data-testid="submit-review-btn"]', 'submit review')
+    await harness.waitUntil(() => sfB.wrapper.find('[data-testid^="item-reviewed-"]').exists(), 'item reviewed badge')
+    const reviewResp = auditor.findLastResponse<{ reviewNo: string }>(
+      'storefront',
+      'POST',
+      `/api/v1/mall/orders/${subOrderB}/reviews`,
+    )!
+    await adminApi.replyReview(reviewResp.reviewNo, '感谢支持自营旗舰商品！')
+
+    await sfB.navigate(`/products/${s3SpuId}`)
+    await harness.waitUntil(
+      () =>
+        sfB.wrapper.find('[data-testid="detail-reviews-section"]').exists() &&
+        sfB.wrapper.text().includes('表盘清晰，续航很棒！') &&
+        sfB.wrapper.text().includes('感谢支持自营旗舰商品！'),
+      'product detail shows review and admin reply',
+    )
+
+    // S3: Seckill order & limitPerUser interception
+    await sfB.navigate(`/seckill/${seckillActivity.id}`)
+    await harness.waitUntil(() => sfB.wrapper.find(`[data-testid="seckill-buy-btn-${s3SkuId}"]`).exists(), 'seckill buy btn')
+    await sfB.wrapper.get(`[data-testid="seckill-buy-btn-${s3SkuId}"]`).trigger('click')
+    await harness.waitUntil(() => sfB.router.currentRoute.value.name === 'pay', 'seckill navigated to pay')
+
+    await sfB.navigate(`/seckill/${seckillActivity.id}`)
+    await harness.waitUntil(() => sfB.wrapper.find(`[data-testid="seckill-buy-btn-${s3SkuId}"]`).exists(), 'seckill buy btn 2nd')
+    await sfB.wrapper.get(`[data-testid="seckill-buy-btn-${s3SkuId}"]`).trigger('click')
+    await harness.waitUntil(() => sfB.wrapper.find('[data-testid="seckill-error"]').exists(), 'seckill limitPerUser blocked')
+
+    // S3: Verify Distribution Commission Freeze in Admin
+    const distOrders = await adminApi.listDistributionOrders({
+      beneficiaryMemberId: distProfileA.memberId,
+      page: 1,
+      pageSize: 10,
+    })
+    expect(distOrders.items.length).toBeGreaterThanOrEqual(1)
+    expect(distOrders.items.some((o) => o.status === 'FROZEN' && o.commissionCents > 0)).toBe(true)
+
+    // S2: Admin Financial Overview & CSV Export
+    const adminOverview = await harness.mountAdmin('/')
+    await harness.waitUntil(
+      () => adminOverview.wrapper.find('[data-testid="admin-overview-paid-gmv"]').exists(),
+      'admin overview paid gmv',
+    )
+    const ordersCsvRes = await adminApi.exportOrdersCsv()
+    expect(ordersCsvRes.text).toContain('order_no')
+
+    // Final hard assertions for Path A isolation
+    expect(auditor.countCalls('merchant', /^\/api\/v1\/mall\/merchant\//)).toBe(0)
+    expect(auditor.countCalls('admin', /^\/api\/v1\/mall\/admin\/(merchants|settlements|withdrawals)/)).toBe(0)
+  }, 180_000)
 })

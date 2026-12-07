@@ -85,8 +85,10 @@ fi
 
 vite_bin="$frontend_dir/node_modules/.bin/vite"
 vitest_bin="$frontend_dir/node_modules/.bin/vitest"
+playwright_bin="$frontend_dir/node_modules/.bin/playwright"
 [[ -x "$vite_bin" ]] || { printf 'Missing vite binary at %s (run npm install in frontend)\n' "$vite_bin" >&2; exit 1; }
 [[ -x "$vitest_bin" ]] || { printf 'Missing vitest binary at %s (run npm install in frontend)\n' "$vitest_bin" >&2; exit 1; }
+[[ -x "$playwright_bin" ]] || { printf 'Missing playwright binary at %s (run npm install in frontend)\n' "$playwright_bin" >&2; exit 1; }
 
 if [[ ! -f "$frontend_dir/apps/admin/dist/index.html" ]]; then
   printf '==> Building admin dist (missing frontend/apps/admin/dist)...\n'
@@ -653,6 +655,20 @@ EOF
     E2E_MOCK_PAY_SECRET="$payment_secret" \
     VITE_ENABLE_MOCK_PAY="true" \
     "$vitest_bin" run --config "$frontend_dir/vitest.e2e.config.ts" "$test_rel_path"
+  )
+
+  printf '==> [%s] Running Playwright browser smoke suite...\n' "$mode"
+  (
+    cd "$frontend_dir"
+    E2E_PATH="$mode" \
+    E2E_API_URL="$api_target" \
+    E2E_ADMIN_URL="http://127.0.0.1:${admin_port}" \
+    E2E_MERCHANT_URL="http://127.0.0.1:${merchant_port}" \
+    E2E_STOREFRONT_URL="http://127.0.0.1:${storefront_port}" \
+    E2E_ADMIN_USERNAME="admin" \
+    E2E_ADMIN_PASSWORD="$e2e_admin_password" \
+    E2E_MOCK_PAY_SECRET="$payment_secret" \
+    "$playwright_bin" test --config "$frontend_dir/playwright.config.ts"
   )
 
   printf '==> [%s] Stopping processes and cleaning DB/Redis...\n' "$mode"

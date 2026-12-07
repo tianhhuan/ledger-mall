@@ -26,9 +26,11 @@
     "type-check": "npm --workspace=@ledgermall/api run type-check && npm --workspace=@ledgermall/ui run type-check && npm --workspace=@ledgermall/admin run type-check && npm --workspace=@ledgermall/merchant run type-check && npm --workspace=@ledgermall/storefront run type-check",
     "test": "npm run test:unit",
     "test:unit": "vitest run",
-    "test:e2e": "vitest run --config vitest.e2e.config.ts"
+    "test:e2e": "vitest run --config vitest.e2e.config.ts",
+    "test:playwright": "playwright test"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^24.0.0",
     "@vitejs/plugin-vue": "^5.2.4",

@@ -147,7 +147,7 @@ export class NetworkAuditor {
   }
 }
 
-async function nodeHttpFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+export async function nodeHttpFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   let urlStr: string
   let method: string
   const headersObj: Record<string, string> = {}
