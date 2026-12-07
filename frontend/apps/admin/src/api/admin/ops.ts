@@ -295,5 +295,36 @@ export function createAdminOpsApi({ client, tokenStore, fetchImpl, buildUrl }: A
         }),
       )
     },
+
+    // Notifications
+    async getNotificationUnreadCount(): Promise<{ unreadCount: number }> {
+      return unwrapData(await client.GET('/api/v1/mall/admin/notifications/unread-count'))
+    },
+    async listNotifications(query?: {
+      page?: number
+      pageSize?: number
+      unreadOnly?: boolean
+      eventType?: string
+    }) {
+      return unwrapData(
+        await client.GET('/api/v1/mall/admin/notifications', {
+          params: { query },
+        }),
+      )
+    },
+    async markNotificationRead(notificationId: string) {
+      return unwrapData(
+        await client.POST('/api/v1/mall/admin/notifications/{notificationId}/read', {
+          params: { path: { notificationId } },
+        }),
+      )
+    },
+    async markAllNotificationsRead(eventType?: string): Promise<{ updatedCount: number }> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/admin/notifications/read-all', {
+          body: eventType ? { eventType } : {},
+        }),
+      )
+    },
   }
 }

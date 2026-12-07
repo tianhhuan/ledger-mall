@@ -15,14 +15,15 @@ import {
   Ticket,
   User,
 } from '@lucide/vue'
-import { Badge, Button, cn, toast } from '@ledgermall/ui'
-import { useMemberAuthStore } from '@/stores/auth'
+import { Badge, Button, NotificationBellDrawer, cn, toast } from '@ledgermall/ui'
+import { getStorefrontApi, useMemberAuthStore } from '@/stores/auth'
 import { useCartStore } from '@/stores/cart'
 import { useSettingsStore } from '@/stores/settings'
 
 const route = useRoute()
 const router = useRouter()
 const auth = useMemberAuthStore()
+const storefrontApi = getStorefrontApi()
 const cart = useCartStore()
 const { preferences } = useSettingsStore()
 
@@ -162,6 +163,14 @@ onMounted(() => {
             <Sun v-if="preferences.dark" class="size-4" />
             <Moon v-else class="size-4" />
           </Button>
+
+          <NotificationBellDrawer
+            :enabled="auth.isAuthenticated"
+            :fetch-unread-count="() => storefrontApi.getNotificationUnreadCount()"
+            :list-notifications="(q) => storefrontApi.listNotifications(q)"
+            :mark-read="(id) => storefrontApi.markNotificationRead(id)"
+            :mark-all-read="(t) => storefrontApi.markAllNotificationsRead(t)"
+          />
 
           <RouterLink
             to="/cart"

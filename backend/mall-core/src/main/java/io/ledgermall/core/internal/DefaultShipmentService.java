@@ -176,6 +176,7 @@ public final class DefaultShipmentService implements ShipmentService {
                                                                                 .put("tenantId", scope.tenantId())
                                                                                 .put("orderNo", order.orderNo())
                                                                                 .put("shipmentNo", shipmentNo)
+                                                                                .put("memberId", order.memberId())
                                                                                 .put("merchantId", order.merchantId())
                                                                                 .put("orderStatus",
                                                                                         nextOrderStatus.name())

@@ -17,17 +17,19 @@ import {
   DialogContent,
   DialogDescription,
   DialogTitle,
+  NotificationBellDrawer,
   StatusBadge,
   cn,
   toast,
 } from '@ledgermall/ui'
-import { useMerchantAuthStore } from '@/stores/auth'
+import { getMerchantApi, useMerchantAuthStore } from '@/stores/auth'
 import { useSettingsStore } from '@/stores/settings'
 import Sidebar from './Sidebar.vue'
 
 const route = useRoute()
 const router = useRouter()
 const auth = useMerchantAuthStore()
+const merchantApi = getMerchantApi()
 const { preferences } = useSettingsStore()
 
 const mobileOpen = ref(false)
@@ -140,6 +142,14 @@ watch(
         <Badge :variant="roleLabel.variant" class="hidden sm:inline-flex" data-testid="merchant-role-badge">
           {{ roleLabel.text }}
         </Badge>
+
+        <NotificationBellDrawer
+          :enabled="auth.isAuthenticated"
+          :fetch-unread-count="() => merchantApi.getNotificationUnreadCount()"
+          :list-notifications="(q) => merchantApi.listNotifications(q)"
+          :mark-read="(id) => merchantApi.markNotificationRead(id)"
+          :mark-all-read="(t) => merchantApi.markAllNotificationsRead(t)"
+        />
 
         <Button
           type="button"

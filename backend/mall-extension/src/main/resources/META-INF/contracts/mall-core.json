@@ -4795,6 +4795,270 @@
           }
         }
       }
+    },
+    "/api/v1/mall/notifications/unread-count" : {
+      "get" : {
+        "operationId" : "mallGetNotificationUnreadCount",
+        "x-extension" : true,
+        "security" : [ {
+          "mallBearerAuth" : [ ]
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallNotificationUnreadCountView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/notifications" : {
+      "get" : {
+        "operationId" : "mallListNotifications",
+        "x-extension" : true,
+        "security" : [ {
+          "mallBearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "$ref" : "#/components/parameters/Page"
+        }, {
+          "$ref" : "#/components/parameters/PageSize"
+        }, {
+          "name" : "unreadOnly",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean"
+          }
+        }, {
+          "name" : "eventType",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 64
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallNotificationPage"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/notifications/{notificationId}/read" : {
+      "post" : {
+        "operationId" : "mallMarkNotificationRead",
+        "x-extension" : true,
+        "security" : [ {
+          "mallBearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "notificationId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/Id"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallNotificationView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/notifications/read-all" : {
+      "post" : {
+        "operationId" : "mallMarkAllNotificationsRead",
+        "x-extension" : true,
+        "security" : [ {
+          "mallBearerAuth" : [ ]
+        } ],
+        "requestBody" : {
+          "required" : false,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MallNotificationReadAllRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallNotificationReadAllResponse"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/admin/notifications/unread-count" : {
+      "get" : {
+        "operationId" : "mallAdminGetNotificationUnreadCount",
+        "x-extension" : true,
+        "x-permission" : "mall:notification:read",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallNotificationUnreadCountView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/admin/notifications" : {
+      "get" : {
+        "operationId" : "mallAdminListNotifications",
+        "x-extension" : true,
+        "x-permission" : "mall:notification:read",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "$ref" : "#/components/parameters/Page"
+        }, {
+          "$ref" : "#/components/parameters/PageSize"
+        }, {
+          "name" : "unreadOnly",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean"
+          }
+        }, {
+          "name" : "eventType",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 64
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallNotificationPage"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/admin/notifications/{notificationId}/read" : {
+      "post" : {
+        "operationId" : "mallAdminMarkNotificationRead",
+        "x-extension" : true,
+        "x-permission" : "mall:notification:write",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "notificationId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/Id"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallNotificationView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/admin/notifications/read-all" : {
+      "post" : {
+        "operationId" : "mallAdminMarkAllNotificationsRead",
+        "x-extension" : true,
+        "x-permission" : "mall:notification:write",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "requestBody" : {
+          "required" : false,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MallNotificationReadAllRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallNotificationReadAllResponse"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
     }
   },
   "components" : {
@@ -10260,6 +10524,113 @@
             "items" : {
               "$ref" : "#/components/schemas/Id"
             }
+          }
+        }
+      },
+      "MallNotificationUnreadCountView" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "unreadCount" ],
+        "properties" : {
+          "unreadCount" : {
+            "type" : "integer",
+            "format" : "int64",
+            "minimum" : 0
+          }
+        }
+      },
+      "MallNotificationView" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "id", "recipientRealm", "recipientId", "eventType", "bizNo", "title", "content", "payload", "read", "readAt", "createdAt" ],
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "recipientRealm" : {
+            "type" : "string",
+            "enum" : [ "mall", "merchant", "admin" ]
+          },
+          "recipientId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "eventType" : {
+            "type" : "string",
+            "maxLength" : 64
+          },
+          "bizNo" : {
+            "type" : "string",
+            "maxLength" : 128
+          },
+          "title" : {
+            "type" : "string",
+            "maxLength" : 200
+          },
+          "content" : {
+            "type" : "string",
+            "maxLength" : 1000
+          },
+          "payload" : {
+            "type" : [ "object", "null" ],
+            "additionalProperties" : true
+          },
+          "read" : {
+            "type" : "boolean"
+          },
+          "readAt" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/UtcTimestamp"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "createdAt" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          }
+        }
+      },
+      "MallNotificationPage" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "items", "total", "page", "pageSize" ],
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/MallNotificationView"
+            }
+          },
+          "total" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "page" : {
+            "$ref" : "#/components/schemas/PageNumber"
+          },
+          "pageSize" : {
+            "$ref" : "#/components/schemas/PageSize"
+          }
+        }
+      },
+      "MallNotificationReadAllRequest" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "eventType" : {
+            "type" : [ "string", "null" ],
+            "maxLength" : 64
+          }
+        }
+      },
+      "MallNotificationReadAllResponse" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "updatedCount" ],
+        "properties" : {
+          "updatedCount" : {
+            "type" : "integer",
+            "format" : "int64",
+            "minimum" : 0
           }
         }
       }

@@ -32,6 +32,7 @@ import java.util.List;
 
 public interface AfterSaleService {
     String TOPIC_MERCHANT_TIMEOUT = "mall.after_sale.merchant_timeout";
+    String TOPIC_AFTER_SALE_DECIDED = "mall.after_sale.decided";
     String TOPIC_AFTER_SALE_REFUNDED = "mall.after_sale.refunded";
 
     Future<AfterSaleDetail> apply(MallScope scope, long memberId, ApplyAfterSaleCommand command);

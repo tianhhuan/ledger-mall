@@ -213,6 +213,10 @@ final class AfterSaleStateTransitions {
                                                                         as.status(), AfterSaleStatus.MERCHANT_REJECTED,
                                                                         "MERCHANT_REJECT", actorType, scope.operatorId(),
                                                                         remark))
+                                                                .compose(v -> support.publishDecisionOutbox(
+                                                                        conn, scope.tenantId(), as, "MERCHANT",
+                                                                        "REJECT", AfterSaleStatus.MERCHANT_REJECTED,
+                                                                        remark))
                                                                 .compose(v -> repository.findById(
                                                                         conn, scope.tenantId(), as.id()))
                                                                 .compose(updated -> support.loadDetail(
@@ -228,6 +232,10 @@ final class AfterSaleStateTransitions {
                                                                         conn, scope.tenantId(), as.id(), as.afterSaleNo(),
                                                                         as.status(), AfterSaleStatus.WAIT_BUYER_RETURN,
                                                                         "MERCHANT_APPROVE", actorType, scope.operatorId(),
+                                                                        remark))
+                                                                .compose(v -> support.publishDecisionOutbox(
+                                                                        conn, scope.tenantId(), as, "MERCHANT",
+                                                                        "APPROVE", AfterSaleStatus.WAIT_BUYER_RETURN,
                                                                         remark))
                                                                 .compose(v -> repository.findById(
                                                                         conn, scope.tenantId(), as.id()))
@@ -248,6 +256,9 @@ final class AfterSaleStateTransitions {
                                                                     as.status(), AfterSaleStatus.REFUNDING,
                                                                     "MERCHANT_APPROVE_REFUND", actorType,
                                                                     scope.operatorId(), remark))
+                                                            .compose(v -> support.publishDecisionOutbox(
+                                                                    conn, scope.tenantId(), as, "MERCHANT",
+                                                                    "APPROVE", AfterSaleStatus.REFUNDING, remark))
                                                             .compose(v -> repository.findById(
                                                                     conn, scope.tenantId(), as.id()))
                                                             .compose(updated -> support.loadDetail(
@@ -369,6 +380,9 @@ final class AfterSaleStateTransitions {
                                                                     as.status(), AfterSaleStatus.CLOSED_REJECTED,
                                                                     "PLATFORM_REJECT", AfterSaleActorType.PLATFORM,
                                                                     scope.operatorId(), remark))
+                                                            .compose(v -> support.publishDecisionOutbox(
+                                                                    conn, scope.tenantId(), as, "PLATFORM",
+                                                                    "REJECT", AfterSaleStatus.CLOSED_REJECTED, remark))
                                                             .compose(v -> support.renewAutoConfirmIfNeeded(conn, scope, as))
                                                             .compose(v -> repository.findById(
                                                                     conn, scope.tenantId(), as.id()))
@@ -386,6 +400,10 @@ final class AfterSaleStateTransitions {
                                                                     as.status(), AfterSaleStatus.WAIT_BUYER_RETURN,
                                                                     "PLATFORM_APPROVE", AfterSaleActorType.PLATFORM,
                                                                     scope.operatorId(), remark))
+                                                            .compose(v -> support.publishDecisionOutbox(
+                                                                    conn, scope.tenantId(), as, "PLATFORM",
+                                                                    "APPROVE", AfterSaleStatus.WAIT_BUYER_RETURN,
+                                                                    remark))
                                                             .compose(v -> repository.findById(
                                                                     conn, scope.tenantId(), as.id()))
                                                             .compose(updated -> support.loadDetail(
@@ -408,6 +426,9 @@ final class AfterSaleStateTransitions {
                                                                 as.status(), AfterSaleStatus.REFUNDING,
                                                                 "PLATFORM_APPROVE_REFUND", AfterSaleActorType.PLATFORM,
                                                                 scope.operatorId(), remark))
+                                                        .compose(v -> support.publishDecisionOutbox(
+                                                                conn, scope.tenantId(), as, "PLATFORM",
+                                                                "APPROVE", AfterSaleStatus.REFUNDING, remark))
                                                         .compose(v -> repository.findById(
                                                                 conn, scope.tenantId(), as.id()))
                                                         .compose(updated -> support.loadDetail(

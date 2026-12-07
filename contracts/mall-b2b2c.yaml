@@ -2525,6 +2525,105 @@ paths:
         default:
           $ref: '#/components/responses/Error'
 
+  /api/v1/mall/merchant/notifications/unread-count:
+    get:
+      tags:
+        - MallMerchantNotifications
+      operationId: mallMerchantGetNotificationUnreadCount
+      summary: 商户端查询站内信未读数
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallNotificationUnreadCountView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/merchant/notifications:
+    get:
+      tags:
+        - MallMerchantNotifications
+      operationId: mallMerchantListNotifications
+      summary: 商户端分页查询站内信列表
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: unreadOnly
+          in: query
+          required: false
+          schema:
+            type: boolean
+        - name: eventType
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 64
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallNotificationPage'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/merchant/notifications/{notificationId}/read:
+    post:
+      tags:
+        - MallMerchantNotifications
+      operationId: mallMerchantMarkNotificationRead
+      summary: 商户端标记单条站内信为已读
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - name: notificationId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: 标记成功（幂等）。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallNotificationView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/merchant/notifications/read-all:
+    post:
+      tags:
+        - MallMerchantNotifications
+      operationId: mallMerchantMarkAllNotificationsRead
+      summary: 商户端一键全部标记站内信已读
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallNotificationReadAllRequest'
+      responses:
+        '200':
+          description: 标记成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallNotificationReadAllResponse'
+        default:
+          $ref: '#/components/responses/Error'
+
 components:
   securitySchemes:
     merchantBearerAuth:

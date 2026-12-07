@@ -12,6 +12,7 @@ import io.ledgermall.channels.PaymentChannelConfigLoader;
 import io.ledgermall.channels.PaymentChannelConfigLoader.AlipayConfig;
 import io.ledgermall.channels.PaymentChannelConfigLoader.WechatPayConfig;
 import io.ledgermall.channels.WechatPayV3Gateway;
+import io.ledgermall.core.internal.DefaultInAppNotificationChannelSender;
 import io.ledgermall.core.internal.DefaultOrderService;
 import io.ledgermall.core.internal.DefaultShipmentService;
 import io.ledgermall.core.service.AfterSaleService;
@@ -28,6 +29,7 @@ import io.ledgermall.core.service.MallAnalyticsService;
 import io.ledgermall.core.service.MediaService;
 import io.ledgermall.core.service.MemberAddressService;
 import io.ledgermall.core.service.MemberService;
+import io.ledgermall.core.service.NotificationService;
 import io.ledgermall.core.service.OpsConfigService;
 import io.ledgermall.core.service.OrderService;
 import io.ledgermall.core.service.ProductReviewService;
@@ -44,6 +46,7 @@ import io.ledgermall.core.spi.MallCachePort;
 import io.ledgermall.core.spi.MallLedgerPort;
 import io.ledgermall.core.spi.MallMetricsPort;
 import io.ledgermall.core.spi.MallOutboxPort;
+import io.ledgermall.core.spi.NotificationChannelSender;
 import io.ledgermall.core.spi.MerchantDebtHook;
 import io.ledgermall.core.spi.MerchantScopePolicy;
 import io.ledgermall.core.spi.ObjectStoragePort;
@@ -295,9 +298,14 @@ public final class MallExtension implements AdminExtension {
         String effectiveLedgerCode = (ledgerCodeOverride == null || ledgerCodeOverride.isBlank())
                 ? "mall-default" : ledgerCodeOverride.strip();
         var reconcileService = new MallOpsReconcileService(
-                vertx, pool, redis, redisPrefix, ledgerPort, idGenerator,
+                vertx, pool, redis, redisPrefix, ledgerPort, outboxPort, idGenerator,
                 effectiveLedgerCode, reconcileEnabled, reconcileIntervalSeconds);
         context.registerService(MallOpsReconcileService.class, reconcileService);
+
+        NotificationChannelSender inAppNotificationSender = new DefaultInAppNotificationChannelSender(pool);
+        context.registerService(NotificationChannelSender.class, inAppNotificationSender);
+        var notificationService = NotificationService.create(pool);
+        context.registerService(NotificationService.class, notificationService);
 
         var channelOpsService = new MallChannelOpsService(pool, paymentGatewayRegistry, ledgerPort, idGenerator);
         context.registerService(MallChannelOpsService.class, channelOpsService);
@@ -403,6 +411,14 @@ public final class MallExtension implements AdminExtension {
         context.registerOutboxHandler(DistributionService.TOPIC_DISTRIBUTION_THAW,
                 new MallDistributionThawOutboxHandler(distributionService));
 
+        Pool pool = context.requireService(Pool.class);
+        NotificationService notificationService = context.requireService(NotificationService.class);
+        NotificationChannelSender inAppSender = context.requireService(NotificationChannelSender.class);
+        var notificationOutboxHandler = new MallNotificationOutboxHandler(pool, List.of(inAppSender));
+        for (String topic : MallNotificationOutboxHandler.SUPPORTED_TOPICS) {
+            context.registerOutboxHandler(topic, notificationOutboxHandler);
+        }
+
         opsReconcileService.start();
 
         PayoutCompensatorHook payoutCompensatorHook = context.getService(PayoutCompensatorHook.class)
@@ -429,7 +445,7 @@ public final class MallExtension implements AdminExtension {
                 logisticsService, favoriteService, mediaService,
                 guaranteeCatalogService, productReviewService, analyticsService,
                 seckillService, distributionService, opsConfigService,
-                metricsService, outboxOpsService,
+                metricsService, outboxOpsService, notificationService,
                 authenticator);
         LOG.info("MallExtension initialized with scopePolicy={} and {} contract handlers",
                 scopePolicy.getClass().getSimpleName(), httpHandlers.handlers().size());

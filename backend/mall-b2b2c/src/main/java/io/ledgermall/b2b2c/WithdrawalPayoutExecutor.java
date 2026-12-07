@@ -362,6 +362,8 @@ final class WithdrawalPayoutExecutor {
 
                         if (gwResult.status() == PayoutStatus.FAILED) {
                             // Stage 3B: mark PAYOUT_FAILED and INTENTIONALLY KEEP ledger hold locked!
+                            long merchantId = row.getLong("merchant_id");
+                            long amountCents = row.getLong("amount_cents");
                             String reason = safeReason != null ? safeReason : "Payout failed";
                             return query(conn, """
                                             UPDATE mall_merchant_withdrawal
@@ -372,6 +374,19 @@ final class WithdrawalPayoutExecutor {
                                     .compose(v -> insertLog(conn, tenantId, wdId, wdNo,
                                             status, "PAYOUT_FAILED", "PAYOUT_FAILED",
                                             actorType, actorId, reason))
+                                    .compose(v -> {
+                                        String payload = new JsonObject()
+                                                .put("tenantId", tenantId)
+                                                .put("withdrawalNo", wdNo)
+                                                .put("merchantId", merchantId)
+                                                .put("amountCents", amountCents)
+                                                .put("status", "PAYOUT_FAILED")
+                                                .put("reason", reason)
+                                                .encode();
+                                        return outboxPort.publish(conn, MerchantWithdrawalService.TOPIC_WITHDRAWAL_FAILED,
+                                                "WITHDRAWAL_PAYOUT_FAILED:" + wdNo + ":" + row.getLong("version"),
+                                                payload, Instant.now());
+                                    })
                                     .compose(v -> parent.loadDetailById(conn, tenantId, wdId, false));
                         }
 

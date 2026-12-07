@@ -315,6 +315,7 @@ final class MallHttpSupport {
                         ORDER_NOT_FOUND, PAYMENT_CHANNEL_NOT_FOUND,
                         SHIPPING_TEMPLATE_NOT_FOUND, SHIPMENT_NOT_FOUND, AFTER_SALE_NOT_FOUND,
                         ADDRESS_NOT_FOUND, MEDIA_NOT_FOUND, GUARANTEE_NOT_FOUND, REVIEW_NOT_FOUND,
+                        NOTIFICATION_NOT_FOUND,
                         SECKILL_ACTIVITY_NOT_FOUND, SECKILL_ITEM_NOT_FOUND,
                         OPS_SLOT_NOT_FOUND, AGREEMENT_NOT_FOUND ->
                         new ApiException(404, "MALL_" + mall.code().name(), mall.getMessage());

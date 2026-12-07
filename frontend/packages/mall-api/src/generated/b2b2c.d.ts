@@ -4120,6 +4120,142 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mall/notifications/unread-count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 买家端查询站内信未读数 */
+        get: operations["mallGetNotificationUnreadCount"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 买家端分页查询站内信列表 */
+        get: operations["mallListNotifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/notifications/{notificationId}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 买家端标记单条站内信为已读 */
+        post: operations["mallMarkNotificationRead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/notifications/read-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 买家端一键全部标记站内信已读 */
+        post: operations["mallMarkAllNotificationsRead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/notifications/unread-count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 平台管理端查询站内信未读数 */
+        get: operations["mallAdminGetNotificationUnreadCount"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 平台管理端分页查询站内信列表 */
+        get: operations["mallAdminListNotifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/notifications/{notificationId}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 平台管理端标记单条站内信为已读 */
+        post: operations["mallAdminMarkNotificationRead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/notifications/read-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 平台管理端一键全部标记站内信已读 */
+        post: operations["mallAdminMarkAllNotificationsRead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mall/b2b2c/onboarding/applications": {
         parameters: {
             query?: never;
@@ -5382,6 +5518,74 @@ export interface paths {
         put?: never;
         /** 商户端配置本店秒杀 SKU 库存与单笔/累计限购规则 */
         post: operations["mallMerchantUpsertSeckillItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/merchant/notifications/unread-count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 商户端查询站内信未读数 */
+        get: operations["mallMerchantGetNotificationUnreadCount"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/merchant/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 商户端分页查询站内信列表 */
+        get: operations["mallMerchantListNotifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/merchant/notifications/{notificationId}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 商户端标记单条站内信为已读 */
+        post: operations["mallMerchantMarkNotificationRead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/merchant/notifications/read-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 商户端一键全部标记站内信已读 */
+        post: operations["mallMerchantMarkAllNotificationsRead"];
         delete?: never;
         options?: never;
         head?: never;
@@ -9044,6 +9248,39 @@ export interface components {
             retriedCount: number;
             skippedCount: number;
             retriedIds: components["schemas"]["Id"][];
+        };
+        MallNotificationUnreadCountView: {
+            /** Format: int64 */
+            unreadCount: number;
+        };
+        MallNotificationView: {
+            id: components["schemas"]["Id"];
+            /** @enum {string} */
+            recipientRealm: "mall" | "merchant" | "admin";
+            recipientId: components["schemas"]["Id"];
+            eventType: string;
+            bizNo: string;
+            title: string;
+            content: string;
+            payload: {
+                [key: string]: unknown;
+            } | null;
+            read: boolean;
+            readAt: components["schemas"]["UtcTimestamp"] | null;
+            createdAt: components["schemas"]["UtcTimestamp"];
+        };
+        MallNotificationPage: {
+            items: components["schemas"]["MallNotificationView"][];
+            total: number;
+            page: components["schemas"]["PageNumber"];
+            pageSize: components["schemas"]["PageSize"];
+        };
+        MallNotificationReadAllRequest: {
+            eventType?: string | null;
+        };
+        MallNotificationReadAllResponse: {
+            /** Format: int64 */
+            updatedCount: number;
         };
         MallMerchantSpuSaleStatusRequest: {
             /** @enum {string} */
@@ -17864,6 +18101,200 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    mallGetNotificationUnreadCount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallNotificationUnreadCountView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallListNotifications: {
+        parameters: {
+            query?: {
+                /** @description 页码，从 1 开始。 */
+                page?: components["parameters"]["Page"];
+                /** @description 每页条目数，默认 20。 */
+                pageSize?: components["parameters"]["PageSize"];
+                unreadOnly?: boolean;
+                eventType?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallNotificationPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallMarkNotificationRead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                notificationId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 标记成功（幂等）。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallNotificationView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallMarkAllNotificationsRead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["MallNotificationReadAllRequest"];
+            };
+        };
+        responses: {
+            /** @description 标记成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallNotificationReadAllResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminGetNotificationUnreadCount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallNotificationUnreadCountView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminListNotifications: {
+        parameters: {
+            query?: {
+                /** @description 页码，从 1 开始。 */
+                page?: components["parameters"]["Page"];
+                /** @description 每页条目数，默认 20。 */
+                pageSize?: components["parameters"]["PageSize"];
+                unreadOnly?: boolean;
+                eventType?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallNotificationPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminMarkNotificationRead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                notificationId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 标记成功（幂等）。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallNotificationView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminMarkAllNotificationsRead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["MallNotificationReadAllRequest"];
+            };
+        };
+        responses: {
+            /** @description 标记成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallNotificationReadAllResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     mallB2b2cSubmitOnboardingApplication: {
         parameters: {
             query?: never;
@@ -20049,6 +20480,103 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MallSeckillItemView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallMerchantGetNotificationUnreadCount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallNotificationUnreadCountView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallMerchantListNotifications: {
+        parameters: {
+            query?: {
+                /** @description 页码，从 1 开始。 */
+                page?: components["parameters"]["Page"];
+                /** @description 每页条目数，默认 20。 */
+                pageSize?: components["parameters"]["PageSize"];
+                unreadOnly?: boolean;
+                eventType?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallNotificationPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallMerchantMarkNotificationRead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                notificationId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 标记成功（幂等）。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallNotificationView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallMerchantMarkAllNotificationsRead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["MallNotificationReadAllRequest"];
+            };
+        };
+        responses: {
+            /** @description 标记成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallNotificationReadAllResponse"];
                 };
             };
             default: components["responses"]["Error"];

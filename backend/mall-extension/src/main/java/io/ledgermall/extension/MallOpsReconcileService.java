@@ -8,6 +8,7 @@ import io.ledgermall.core.spi.MallLedgerPort;
 import io.ledgermall.core.spi.MallLedgerPort.AccountMismatchSummary;
 import io.ledgermall.core.spi.MallLedgerPort.LedgerReconcileSummary;
 import io.ledgermall.core.spi.MallLedgerPort.TrialBalanceSummary;
+import io.ledgermall.core.spi.MallOutboxPort;
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 import io.vertx.core.json.JsonArray;
@@ -41,6 +42,7 @@ public final class MallOpsReconcileService {
     private final RedisDistributedLock distributedLock;
     private final String lockKey;
     private final MallLedgerPort ledgerPort;
+    private final MallOutboxPort outboxPort;
     private final BizIdGenerator idGenerator;
     private final String ledgerCode;
     private final boolean scheduleEnabled;
@@ -70,11 +72,26 @@ public final class MallOpsReconcileService {
                                    String ledgerCode,
                                    boolean scheduleEnabled,
                                    long intervalSeconds) {
+        this(vertx, pool, redis, redisPrefix, ledgerPort, null, idGenerator,
+                ledgerCode, scheduleEnabled, intervalSeconds);
+    }
+
+    public MallOpsReconcileService(Vertx vertx,
+                                   Pool pool,
+                                   Redis redis,
+                                   String redisPrefix,
+                                   MallLedgerPort ledgerPort,
+                                   MallOutboxPort outboxPort,
+                                   BizIdGenerator idGenerator,
+                                   String ledgerCode,
+                                   boolean scheduleEnabled,
+                                   long intervalSeconds) {
         this.vertx = Objects.requireNonNull(vertx, "vertx");
         this.pool = Objects.requireNonNull(pool, "pool");
         this.distributedLock = new RedisDistributedLock(Objects.requireNonNull(redis, "redis"));
         this.lockKey = normalizePrefix(redisPrefix) + LOCK_NAME;
         this.ledgerPort = Objects.requireNonNull(ledgerPort, "ledgerPort");
+        this.outboxPort = outboxPort;
         this.idGenerator = Objects.requireNonNull(idGenerator, "idGenerator");
         this.ledgerCode = (ledgerCode == null || ledgerCode.isBlank()) ? "mall-default" : ledgerCode.strip();
         this.scheduleEnabled = scheduleEnabled;
@@ -181,7 +198,7 @@ public final class MallOpsReconcileService {
                                                   LedgerReconcileSummary summary, Instant startedAt) {
         Instant finishedAt = Instant.now().truncatedTo(ChronoUnit.MILLIS);
         JsonObject detailJson = buildDetailJson(summary);
-        return pool.preparedQuery("""
+        return pool.withTransaction(conn -> conn.preparedQuery("""
                         INSERT INTO mall_ops_reconcile_log
                             (run_no, trigger_type, ledger_code, balanced, account_count, discrepancy_count,
                              detail_json, started_at, finished_at, created_at)
@@ -199,7 +216,22 @@ public final class MallOpsReconcileService {
                         utc(finishedAt)))
                 .compose(res -> {
                     long id = res.property(MySQLClient.LAST_INSERTED_ID);
-                    return pool.preparedQuery("""
+                    Future<Void> alertFuture = (!summary.balanced() || summary.discrepancyCount() > 0)
+                            && outboxPort != null
+                            ? outboxPort.publish(
+                                    conn,
+                                    MallNotificationOutboxHandler.TOPIC_OPS_RECONCILE_ALERT,
+                                    "RECONCILE_ALERT:" + runNo,
+                                    new JsonObject()
+                                            .put("tenantId", "default")
+                                            .put("runNo", runNo)
+                                            .put("ledgerCode", summary.ledgerCode())
+                                            .put("discrepancyCount", summary.discrepancyCount())
+                                            .put("triggerType", triggerType)
+                                            .encode(),
+                                    Instant.now()).mapEmpty()
+                            : Future.succeededFuture();
+                    return alertFuture.compose(ignored -> conn.preparedQuery("""
                                     SELECT id, run_no, trigger_type, ledger_code, balanced,
                                            account_count, discrepancy_count, detail_json,
                                            started_at, finished_at, created_at
@@ -207,8 +239,8 @@ public final class MallOpsReconcileService {
                                     WHERE id = ?
                                     """)
                             .execute(Tuple.of(id))
-                            .map(rs -> mapRow(rs.iterator().next()));
-                });
+                            .map(rs -> mapRow(rs.iterator().next())));
+                }));
     }
 
     private static JsonObject buildDetailJson(LedgerReconcileSummary summary) {

@@ -7,6 +7,7 @@ import io.ledgermall.core.service.InventoryService;
 import io.ledgermall.core.service.LogisticsService;
 import io.ledgermall.core.service.MallAnalyticsService;
 import io.ledgermall.core.service.MediaService;
+import io.ledgermall.core.service.NotificationService;
 import io.ledgermall.core.service.OrderService;
 import io.ledgermall.core.service.ProductReviewService;
 import io.ledgermall.core.service.ProductService;
@@ -25,6 +26,7 @@ final class B2b2cHttpHandlers {
     private final B2b2cMerchantOnboardingHandlers onboardingHandlers;
     private final B2b2cMerchantTradeHandlers tradeHandlers;
     private final B2b2cFinanceHandlers financeHandlers;
+    private final B2b2cNotificationHandlers notificationHandlers;
 
     B2b2cHttpHandlers(MerchantOnboardingService onboardingService,
                       MerchantPortalAuthService portalAuthService,
@@ -49,7 +51,8 @@ final class B2b2cHttpHandlers {
                       GuaranteeCatalogService guaranteeCatalogService,
                       ProductReviewService productReviewService,
                       MallAnalyticsService analyticsService,
-                      SeckillService seckillService) {
+                      SeckillService seckillService,
+                      NotificationService notificationService) {
         this.onboardingHandlers = new B2b2cMerchantOnboardingHandlers(
                 onboardingService,
                 portalAuthService,
@@ -77,6 +80,7 @@ final class B2b2cHttpHandlers {
                 settlementBatchService,
                 merchantDebtService,
                 analyticsService);
+        this.notificationHandlers = new B2b2cNotificationHandlers(notificationService);
     }
 
     Map<String, Function<RoutingContext, Future<?>>> handlers() {
@@ -84,6 +88,7 @@ final class B2b2cHttpHandlers {
         operations.putAll(onboardingHandlers.handlers());
         operations.putAll(tradeHandlers.handlers());
         operations.putAll(financeHandlers.handlers());
+        operations.putAll(notificationHandlers.handlers());
         return operations.entrySet().stream().collect(Collectors.toUnmodifiableMap(
                 Map.Entry::getKey,
                 entry -> ctx -> Future.succeededFuture(ctx)

@@ -17,16 +17,18 @@ import {
   DialogContent,
   DialogDescription,
   DialogTitle,
+  NotificationBellDrawer,
   cn,
   toast,
 } from '@ledgermall/ui'
-import { useAuthStore } from '@/stores/auth'
+import { getAdminApi, useAuthStore } from '@/stores/auth'
 import { useSettingsStore } from '@/stores/settings'
 import Sidebar from './Sidebar.vue'
 
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
+const adminApi = getAdminApi()
 const { preferences } = useSettingsStore()
 
 const mobileOpen = ref(false)
@@ -128,6 +130,14 @@ watch(
         <Badge :variant="deploymentBadge.variant" class="hidden sm:inline-flex" data-testid="deployment-badge">
           {{ deploymentBadge.text }}
         </Badge>
+
+        <NotificationBellDrawer
+          :enabled="auth.isAuthenticated"
+          :fetch-unread-count="() => adminApi.getNotificationUnreadCount()"
+          :list-notifications="(q) => adminApi.listNotifications(q)"
+          :mark-read="(id) => adminApi.markNotificationRead(id)"
+          :mark-all-read="(t) => adminApi.markAllNotificationsRead(t)"
+        />
 
         <Button
           type="button"

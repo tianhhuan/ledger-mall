@@ -654,7 +654,11 @@ onMounted(() => {
 
         <DialogFooter>
           <Button type="button" variant="outline" @click="shipOpen = false">取消</Button>
-          <IdempotentButton data-testid="ship-submit-btn" :action="handleCreateShipment">
+          <IdempotentButton
+            data-testid="ship-submit-btn"
+            :disabled="shipLoading || shipForm.lines.length === 0"
+            :action="handleCreateShipment"
+          >
             确认发货
           </IdempotentButton>
         </DialogFooter>

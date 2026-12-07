@@ -2,8 +2,10 @@ package io.ledgermall.core.internal;
 
 import io.ledgermall.core.model.AfterSale;
 import io.ledgermall.core.model.AfterSaleDetail;
+import io.ledgermall.core.model.AfterSaleStatus;
 import io.ledgermall.core.model.MallScope;
 import io.ledgermall.core.model.OrderStatus;
+import io.ledgermall.core.service.AfterSaleService;
 import io.ledgermall.core.spi.DistributionHook;
 import io.ledgermall.core.spi.MallOutboxPort;
 import io.vertx.core.Future;
@@ -60,6 +62,28 @@ final class AfterSaleSupport {
             return Future.succeededFuture();
         }
         return first(conn, "SELECT id FROM mall_merchant WHERE id = ? FOR UPDATE", merchantId).mapEmpty();
+    }
+
+    Future<Void> publishDecisionOutbox(SqlConnection conn, String tenantId, AfterSale as,
+                                       String source, String decision, AfterSaleStatus nextStatus, String remark) {
+        JsonObject payload = new JsonObject()
+                .put("tenantId", tenantId)
+                .put("afterSaleNo", as.afterSaleNo())
+                .put("orderNo", as.orderNo())
+                .put("memberId", as.memberId())
+                .put("merchantId", as.merchantId())
+                .put("source", source)
+                .put("decision", decision)
+                .put("nextStatus", nextStatus.name());
+        if (remark != null && !remark.isBlank()) {
+            payload.put("remark", remark);
+        }
+        return outboxPort.publish(
+                conn,
+                AfterSaleService.TOPIC_AFTER_SALE_DECIDED,
+                "AFTER_SALE_DECIDED:" + as.afterSaleNo() + ":" + nextStatus.name(),
+                payload.encode(),
+                Instant.now()).mapEmpty();
     }
 
     Future<Void> renewAutoConfirmIfNeeded(SqlConnection conn, MallScope scope, AfterSale as) {

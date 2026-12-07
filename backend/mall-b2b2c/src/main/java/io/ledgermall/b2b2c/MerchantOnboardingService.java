@@ -27,6 +27,7 @@ import static io.ledgermall.b2b2c.B2b2cSql.*;
  */
 public final class MerchantOnboardingService {
     public static final String TOPIC_MERCHANT_APPROVED = "mall.merchant.approved";
+    public static final String TOPIC_MERCHANT_REJECTED = "mall.merchant.rejected";
 
     private final Pool pool;
     private final PasswordHasher passwordHasher;
@@ -225,12 +226,26 @@ public final class MerchantOnboardingService {
                         }
                         long appId = row.getLong("id");
                         if ("REJECT".equals(dec)) {
+                            String merchantCode = row.getString("merchant_code");
+                            String merchantName = row.getString("merchant_name");
                             return query(conn, """
                                             UPDATE mall_merchant_application
                                             SET status = 'REJECTED', reviewed_by = ?, reviewed_at = ?,
                                                 review_remark = ?, version = version + 1
                                             WHERE id = ?
                                             """, scope.operatorId(), nowTime, remark, appId)
+                                    .compose(ignored -> {
+                                        JsonObject payload = new JsonObject()
+                                                .put("tenantId", tenantId)
+                                                .put("applicationNo", appNo)
+                                                .put("merchantCode", merchantCode)
+                                                .put("merchantName", merchantName);
+                                        if (remark != null) {
+                                            payload.put("remark", remark);
+                                        }
+                                        return outboxPort.publish(conn, TOPIC_MERCHANT_REJECTED,
+                                                "MERCHANT_REJECTED:" + appNo, payload.encode(), Instant.now());
+                                    })
                                     .compose(ignored -> findApplicationById(conn, tenantId, appId));
                         }
 

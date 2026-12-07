@@ -38,6 +38,7 @@ import static io.ledgermall.b2b2c.B2b2cSql.*;
 public final class MerchantWithdrawalService {
     public static final String TOPIC_WITHDRAWAL_APPLIED = "mall.merchant.withdrawal_applied";
     public static final String TOPIC_WITHDRAWAL_PAID = "mall.merchant.withdrawal_paid";
+    public static final String TOPIC_WITHDRAWAL_FAILED = "mall.merchant.withdrawal_failed";
     private static final String DEFAULT_CURRENCY = "CNY";
     private static final long HOLD_TTL_DAYS = 30L;
 
@@ -389,6 +390,8 @@ public final class MerchantWithdrawalService {
                                     "Withdrawal cannot be rejected/closed in status: " + status));
                         }
                         long wdId = row.getLong("id");
+                        long merchantId = row.getLong("merchant_id");
+                        long amountCents = row.getLong("amount_cents");
                         String holdId = row.getString("ledger_hold_id");
                         String settleNo = row.getString("settlement_no");
                         String reason = normRemark != null ? normRemark : "Closed by admin (" + targetStatus + ")";
@@ -408,6 +411,19 @@ public final class MerchantWithdrawalService {
                                 .compose(ignored -> insertLog(conn, tenantId, wdId, wdNo,
                                         status, targetStatus, action,
                                         "PLATFORM_ADMIN", scope.operatorId(), reason))
+                                .compose(ignored -> {
+                                    String payload = new JsonObject()
+                                            .put("tenantId", tenantId)
+                                            .put("withdrawalNo", wdNo)
+                                            .put("merchantId", merchantId)
+                                            .put("amountCents", amountCents)
+                                            .put("status", targetStatus)
+                                            .put("reason", reason)
+                                            .encode();
+                                    return outboxPort.publish(conn, TOPIC_WITHDRAWAL_FAILED,
+                                            "WITHDRAWAL_CLOSED:" + wdNo + ":" + targetStatus,
+                                            payload, Instant.now());
+                                })
                                 .compose(ignored -> loadDetailById(conn, tenantId, wdId, false));
                     }));
         });

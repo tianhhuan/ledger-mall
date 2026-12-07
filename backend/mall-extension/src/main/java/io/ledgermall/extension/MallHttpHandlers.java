@@ -14,6 +14,7 @@ import io.ledgermall.core.service.MallAnalyticsService;
 import io.ledgermall.core.service.MediaService;
 import io.ledgermall.core.service.MemberAddressService;
 import io.ledgermall.core.service.MemberService;
+import io.ledgermall.core.service.NotificationService;
 import io.ledgermall.core.service.OpsConfigService;
 import io.ledgermall.core.service.OrderService;
 import io.ledgermall.core.service.ProductReviewService;
@@ -34,6 +35,7 @@ final class MallHttpHandlers {
     private final MallMemberCatalogHandlers memberCatalogHandlers;
     private final MallTradeHandlers tradeHandlers;
     private final MallMarketingOpsHandlers marketingOpsHandlers;
+    private final MallNotificationHandlers notificationHandlers;
     private final MallMetricsService metricsService;
 
     MallHttpHandlers(MemberService memberService,
@@ -63,6 +65,7 @@ final class MallHttpHandlers {
                      OpsConfigService opsConfigService,
                      MallMetricsService metricsService,
                      MallOutboxOpsService outboxOpsService,
+                     NotificationService notificationService,
                      MallRealmAuthenticator authenticator) {
         this.metricsService = metricsService;
         this.memberProfileHandlers = new MallMemberProfileHandlers(
@@ -97,6 +100,7 @@ final class MallHttpHandlers {
                 opsConfigService,
                 metricsService,
                 outboxOpsService);
+        this.notificationHandlers = new MallNotificationHandlers(notificationService);
     }
 
     Map<String, Function<RoutingContext, Future<?>>> handlers() {
@@ -105,6 +109,7 @@ final class MallHttpHandlers {
         operations.putAll(memberCatalogHandlers.handlers());
         operations.putAll(tradeHandlers.handlers());
         operations.putAll(marketingOpsHandlers.handlers());
+        operations.putAll(notificationHandlers.handlers());
         return operations.entrySet().stream().collect(Collectors.toUnmodifiableMap(
                 Map.Entry::getKey,
                 entry -> ctx -> {

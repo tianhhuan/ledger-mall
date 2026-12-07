@@ -29,4 +29,9 @@ export { default as ProductReviewsPanel } from './components/domain/ProductRevie
 export type { ProductReviewPanelItem } from './components/domain/ProductReviewsPanel.vue'
 export { default as SkuDraftListEditor } from './components/domain/SkuDraftListEditor.vue'
 export type { SkuDraftItem } from './components/domain/SkuDraftListEditor.vue'
+export { default as NotificationBellDrawer } from './components/domain/NotificationBellDrawer.vue'
+export type {
+  NotificationItemData,
+  NotificationPageData,
+} from './components/domain/NotificationBellDrawer.vue'
 export * from './lib/skuMatrix'
