@@ -992,8 +992,8 @@ final class MallB2b2cPhase2ARealDbTest {
                         Long.parseLong(merchantAId), orderNo2));
 
                 // Generate Settlement 2 covering AfterSale 1 (-14250) + Order 2 (+5700) => net = -8550!
-                Thread.sleep(1100);
                 Instant t2 = Instant.now().plus(1, ChronoUnit.SECONDS).truncatedTo(ChronoUnit.MILLIS);
+                Thread.sleep(1100);
                 JsonObject stl2 = new JsonObject(assertStatus(201, send(env, "POST",
                         "/api/v1/mall/admin/settlements/generate", adminToken,
                         new JsonObject().put("merchantId", merchantAId)
