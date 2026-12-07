@@ -1,0 +1,131 @@
+import { unwrapData } from '@ledgermall/api'
+import type { AdminApiContext, AdminSchemas } from './shared'
+
+// Coupons
+export type CouponDiscountType = AdminSchemas['MallCouponDiscountType']
+export type FundingParty = AdminSchemas['MallFundingParty']
+export type CouponTemplateStatus = AdminSchemas['MallCouponTemplateStatus']
+export type CouponTemplateView = AdminSchemas['MallCouponTemplateView']
+export type CouponTemplatePage = AdminSchemas['MallCouponTemplatePage']
+export type CreateCouponTemplateRequest = AdminSchemas['MallCreateCouponTemplateRequest']
+
+// Seckill
+export type SeckillActivityStatus = AdminSchemas['MallSeckillActivityStatus']
+export type SeckillItemStatus = AdminSchemas['MallSeckillItemStatus']
+export type SeckillItemView = AdminSchemas['MallSeckillItemView']
+export type SeckillActivityView = AdminSchemas['MallSeckillActivityView']
+export type SeckillActivityDetailView = AdminSchemas['MallSeckillActivityDetail']
+export type SeckillActivityPage = AdminSchemas['MallSeckillActivityPage']
+export type CreateSeckillActivityRequest = AdminSchemas['MallCreateSeckillActivityRequest']
+export type UpdateSeckillActivityRequest = AdminSchemas['MallUpdateSeckillActivityRequest']
+export type UpsertSeckillItemRequest = AdminSchemas['MallUpsertSeckillItemRequest']
+
+// Two-Level Distribution
+export type DistributorStatus = AdminSchemas['MallDistributorStatus']
+export type DistributionOrderStatus = AdminSchemas['MallDistributionOrderStatus']
+export type DistributionConfigView = AdminSchemas['MallDistributionConfigView']
+export type UpdateDistributionConfigRequest = AdminSchemas['MallUpdateDistributionConfigRequest']
+export type DistributorView = AdminSchemas['MallDistributorView']
+export type DistributorPage = AdminSchemas['MallDistributorPage']
+export type DistributionOrderView = AdminSchemas['MallDistributionOrderView']
+export type DistributionOrderPage = AdminSchemas['MallDistributionOrderPage']
+
+export function createAdminMarketingApi({ client }: AdminApiContext) {
+  return {
+    // Coupon Templates
+    async listCouponTemplates(query?: {
+      merchantId?: string
+      status?: CouponTemplateStatus
+      page?: number
+      pageSize?: number
+    }): Promise<CouponTemplatePage> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/admin/coupon-templates', {
+          params: { query },
+        }),
+      )
+    },
+    async createCouponTemplate(body: CreateCouponTemplateRequest): Promise<CouponTemplateView> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/admin/coupon-templates', { body }),
+      )
+    },
+
+    // Seckill
+    async listSeckillActivities(query?: {
+      merchantId?: string
+      status?: SeckillActivityStatus
+      page?: number
+      pageSize?: number
+    }): Promise<SeckillActivityPage> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/admin/seckill/activities', {
+          params: { query },
+        }),
+      )
+    },
+    async createSeckillActivity(
+      body: CreateSeckillActivityRequest,
+    ): Promise<SeckillActivityDetailView> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/admin/seckill/activities', { body }),
+      )
+    },
+    async updateSeckillActivity(
+      activityId: string,
+      body: UpdateSeckillActivityRequest,
+    ): Promise<SeckillActivityDetailView> {
+      return unwrapData(
+        await client.PUT('/api/v1/mall/admin/seckill/activities/{activityId}', {
+          params: { path: { activityId } },
+          body,
+        }),
+      )
+    },
+    async upsertSeckillItem(
+      activityId: string,
+      body: UpsertSeckillItemRequest,
+    ): Promise<SeckillItemView> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/admin/seckill/activities/{activityId}/items', {
+          params: { path: { activityId } },
+          body,
+        }),
+      )
+    },
+
+    // Two-Level Distribution
+    async getDistributionConfig(): Promise<DistributionConfigView> {
+      return unwrapData(await client.GET('/api/v1/mall/admin/distribution/config'))
+    },
+    async updateDistributionConfig(
+      body: UpdateDistributionConfigRequest,
+    ): Promise<DistributionConfigView> {
+      return unwrapData(
+        await client.PUT('/api/v1/mall/admin/distribution/config', { body }),
+      )
+    },
+    async listDistributors(query?: {
+      page?: number
+      pageSize?: number
+    }): Promise<DistributorPage> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/admin/distribution/distributors', {
+          params: { query },
+        }),
+      )
+    },
+    async listDistributionOrders(query?: {
+      beneficiaryMemberId?: string
+      status?: DistributionOrderStatus
+      page?: number
+      pageSize?: number
+    }): Promise<DistributionOrderPage> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/admin/distribution/orders', {
+          params: { query },
+        }),
+      )
+    },
+  }
+}

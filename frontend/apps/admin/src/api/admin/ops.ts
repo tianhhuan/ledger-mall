@@ -1,0 +1,258 @@
+import { downloadCsvWithAuth, unwrapData } from '@ledgermall/api'
+import type { AdminApiContext, AdminSchemas } from './shared'
+import type { OrderStatus } from './trade'
+
+export type LoginRequest = AdminSchemas['Login']
+export type TokensResponse = AdminSchemas['Tokens']
+export type CaptchaResponse = AdminSchemas['Captcha']
+export type CurrentUserResponse = AdminSchemas['CurrentUser']
+export type SystemModule = AdminSchemas['SystemModule']
+export type ReconcileLogView = AdminSchemas['MallOpsReconcileLogView']
+export type ReconcileLogPage = AdminSchemas['MallOpsReconcileLogPage']
+export type AdminPaymentChannelView = AdminSchemas['MallAdminPaymentChannelView']
+export type UpdatePaymentChannelRequest = AdminSchemas['MallAdminUpdatePaymentChannelRequest']
+export type PaymentCallbackLogView = AdminSchemas['MallPaymentCallbackLogView']
+export type PaymentCallbackLogPage = AdminSchemas['MallPaymentCallbackLogPage']
+export type PaymentCompensateResponse = AdminSchemas['MallPaymentCompensateResult']
+export type ChannelBillBatchView = AdminSchemas['MallChannelBillBatchView']
+export type ChannelBillBatchPage = AdminSchemas['MallChannelBillBatchPage']
+export type ChannelBillItemView = AdminSchemas['MallChannelBillItemView']
+export type ChannelBillItemPage = AdminSchemas['MallChannelBillItemPage']
+export type ReconcileChannelBillRequest = AdminSchemas['MallChannelBillReconcileRequest']
+
+// Members
+export type MemberStatus = AdminSchemas['MallMemberStatus']
+export type MemberStatusUpdateRequest = AdminSchemas['MallMemberStatusUpdateRequest']
+export type MemberView = AdminSchemas['MallMemberView']
+export type MemberPage = AdminSchemas['MallMemberPage']
+
+// Analytics
+export type FinancialOverviewTrendPoint = AdminSchemas['MallFinancialOverviewTrendPoint']
+export type FinancialOverviewView = AdminSchemas['MallFinancialOverviewView']
+export type ProductSalesRankItem = AdminSchemas['MallProductSalesRankItem']
+export type ProductSalesRankResponse = AdminSchemas['MallProductSalesRankResponse']
+
+// Light Ops Slots & Platform Agreements
+export type OpsSlotType = AdminSchemas['MallOpsSlotType']
+export type OpsSlotStatus = AdminSchemas['MallCategoryStatus']
+export type OpsSlotView = AdminSchemas['MallOpsSlotView']
+export type OpsSlotPage = AdminSchemas['MallOpsSlotPage']
+export type UpsertOpsSlotRequest = AdminSchemas['MallUpsertOpsSlotRequest']
+export type AgreementStatus = AdminSchemas['MallAgreementStatus']
+export type PlatformAgreementView = AdminSchemas['MallPlatformAgreementView']
+export type PlatformAgreementListResponse = AdminSchemas['MallAgreementListResponse']
+export type UpsertAgreementRequest = AdminSchemas['MallUpsertAgreementRequest']
+
+export function createAdminOpsApi({ client, tokenStore, fetchImpl, buildUrl }: AdminApiContext) {
+  return {
+    async getCaptcha(): Promise<CaptchaResponse> {
+      return unwrapData(await client.GET('/api/v1/auth/captcha'))
+    },
+    async login(body: LoginRequest): Promise<TokensResponse> {
+      return unwrapData(await client.POST('/api/v1/auth/login', { body }))
+    },
+    async logout(): Promise<void> {
+      await client.POST('/api/v1/auth/logout')
+    },
+    async me(): Promise<CurrentUserResponse> {
+      return unwrapData(await client.GET('/api/v1/auth/me'))
+    },
+    async listSystemModules(): Promise<SystemModule[]> {
+      const res = unwrapData(await client.GET('/api/v1/system/modules'))
+      return res.items
+    },
+    async listReconcileLogs(query?: { page?: number; pageSize?: number }): Promise<ReconcileLogPage> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/admin/ops/reconcile-logs', {
+          params: { query },
+        }),
+      )
+    },
+    async triggerReconcileNow(): Promise<ReconcileLogView> {
+      return unwrapData(await client.POST('/api/v1/mall/admin/ops/reconcile-now'))
+    },
+
+    // Payment Channels, Callbacks, Compensator & T+1 Bills
+    async listPaymentChannels(): Promise<AdminPaymentChannelView[]> {
+      const res = unwrapData(await client.GET('/api/v1/mall/admin/payment-channels'))
+      return res.items
+    },
+    async updatePaymentChannel(
+      channelCode: string,
+      body: UpdatePaymentChannelRequest,
+    ): Promise<AdminPaymentChannelView> {
+      return unwrapData(
+        await client.PUT('/api/v1/mall/admin/payment-channels/{channelCode}', {
+          params: { path: { channelCode } },
+          body,
+        }),
+      )
+    },
+    async listPaymentCallbacks(query?: {
+      page?: number
+      pageSize?: number
+      channelCode?: string
+      verifyStatus?: 'VERIFIED' | 'SIGNATURE_FAILED' | 'DECRYPT_FAILED' | 'PARSE_FAILED'
+      bizNo?: string
+    }): Promise<PaymentCallbackLogPage> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/admin/payment-callbacks', {
+          params: { query },
+        }),
+      )
+    },
+    async triggerPaymentCompensate(): Promise<PaymentCompensateResponse> {
+      return unwrapData(await client.POST('/api/v1/mall/admin/payment-compensate-now'))
+    },
+    async reconcileChannelBill(body: ReconcileChannelBillRequest): Promise<ChannelBillBatchView> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/admin/channel-bills/reconcile', { body }),
+      )
+    },
+    async listChannelBills(query?: {
+      page?: number
+      pageSize?: number
+      channelCode?: string
+    }): Promise<ChannelBillBatchPage> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/admin/channel-bills', {
+          params: { query },
+        }),
+      )
+    },
+    async listChannelBillItems(
+      batchNo: string,
+      query?: {
+        page?: number
+        pageSize?: number
+        reconcileStatus?: 'MATCHED' | 'AMOUNT_MISMATCH' | 'LOCAL_MISSING' | 'CHANNEL_MISSING'
+      },
+    ): Promise<ChannelBillItemPage> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/admin/channel-bills/{batchNo}/items', {
+          params: { path: { batchNo }, query },
+        }),
+      )
+    },
+
+    // Members
+    async listMembers(query?: {
+      page?: number
+      pageSize?: number
+      status?: MemberStatus
+      mobile?: string
+    }): Promise<MemberPage> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/admin/members', {
+          params: { query },
+        }),
+      )
+    },
+    async updateMemberStatus(
+      id: string,
+      body: MemberStatusUpdateRequest,
+    ): Promise<MemberView> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/admin/members/{id}/status', {
+          params: { path: { id } },
+          body,
+        }),
+      )
+    },
+
+    // Financial Overview & Streaming CSV Exports
+    async getFinancialOverview(query?: {
+      from?: string
+      to?: string
+      merchantId?: string
+    }): Promise<FinancialOverviewView> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/admin/analytics/overview', {
+          params: { query },
+        }),
+      )
+    },
+    async listProductSales(query?: {
+      from?: string
+      to?: string
+      merchantId?: string
+      limit?: number
+    }): Promise<ProductSalesRankResponse> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/admin/analytics/product-sales', {
+          params: { query },
+        }),
+      )
+    },
+    async exportOrdersCsv(query?: {
+      status?: OrderStatus
+      merchantId?: string
+      from?: string
+      to?: string
+      bom?: boolean
+    }) {
+      const qs = new URLSearchParams()
+      if (query?.status) qs.set('status', query.status)
+      if (query?.merchantId) qs.set('merchantId', query.merchantId)
+      if (query?.from) qs.set('from', query.from)
+      if (query?.to) qs.set('to', query.to)
+      if (query?.bom !== undefined) qs.set('bom', String(query.bom))
+      const suffix = qs.toString()
+      const url = buildUrl(`/api/v1/mall/admin/orders/export.csv${suffix ? `?${suffix}` : ''}`)
+      return downloadCsvWithAuth({
+        url,
+        tokenStore,
+        fetch: fetchImpl,
+        defaultFilename: 'mall-orders.csv',
+      })
+    },
+
+    // Light Ops Slots & Platform Agreements
+    async listOpsSlots(query?: {
+      slotType?: OpsSlotType
+      status?: OpsSlotStatus
+      page?: number
+      pageSize?: number
+    }): Promise<OpsSlotPage> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/admin/ops/slots', {
+          params: { query },
+        }),
+      )
+    },
+    async createOpsSlot(body: UpsertOpsSlotRequest): Promise<OpsSlotView> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/admin/ops/slots', { body }),
+      )
+    },
+    async updateOpsSlot(id: string, body: UpsertOpsSlotRequest): Promise<OpsSlotView> {
+      return unwrapData(
+        await client.PUT('/api/v1/mall/admin/ops/slots/{id}', {
+          params: { path: { id } },
+          body,
+        }),
+      )
+    },
+    async deleteOpsSlot(id: string): Promise<{ deleted: boolean }> {
+      return unwrapData(
+        await client.DELETE('/api/v1/mall/admin/ops/slots/{id}', {
+          params: { path: { id } },
+        }),
+      )
+    },
+    async listAgreements(): Promise<PlatformAgreementListResponse> {
+      return unwrapData(await client.GET('/api/v1/mall/admin/agreements'))
+    },
+    async upsertAgreement(
+      agreementCode: string,
+      body: UpsertAgreementRequest,
+    ): Promise<PlatformAgreementView> {
+      return unwrapData(
+        await client.PUT('/api/v1/mall/admin/agreements/{agreementCode}', {
+          params: { path: { agreementCode } },
+          body,
+        }),
+      )
+    },
+  }
+}
