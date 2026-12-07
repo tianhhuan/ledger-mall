@@ -19,6 +19,7 @@ import io.ledgermall.core.service.AfterSaleService;
 import io.ledgermall.core.service.CouponService;
 import io.ledgermall.core.service.GuaranteeCatalogService;
 import io.ledgermall.core.service.InventoryService;
+import io.ledgermall.core.service.InvoiceService;
 import io.ledgermall.core.service.LogisticsService;
 import io.ledgermall.core.service.MallAnalyticsService;
 import io.ledgermall.core.service.MallCoreJson;
@@ -246,6 +247,7 @@ public final class MallB2b2cExtension implements AdminExtension {
         settlementBatchService.start();
 
         NotificationService notificationService = context.requireService(NotificationService.class);
+        InvoiceService invoiceService = context.requireService(InvoiceService.class);
 
         this.httpHandlers = new B2b2cHttpHandlers(
                 onboardingService, portalAuthService, settlementService, withdrawalService,
@@ -254,7 +256,7 @@ public final class MallB2b2cExtension implements AdminExtension {
                 governancePolicy, productService, inventoryService, shippingTemplateService,
                 couponService, orderService, shipmentService, afterSaleService,
                 logisticsService, mediaService, guaranteeCatalogService, productReviewService,
-                analyticsService, seckillService, notificationService);
+                analyticsService, seckillService, notificationService, invoiceService);
         LOG.info("MallB2b2cExtension initialized with {} contract handlers", httpHandlers.handlers().size());
     }
 

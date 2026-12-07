@@ -2623,6 +2623,179 @@ paths:
                 $ref: '#/components/schemas/MallNotificationReadAllResponse'
         default:
           $ref: '#/components/responses/Error'
+  /api/v1/mall/merchant/invoices:
+    get:
+      tags:
+        - MallMerchantInvoices
+      operationId: mallMerchantListInvoices
+      summary: 商户端分页查询本店电子发票申请列表
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/MallInvoiceStatus'
+        - name: orderNo
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 64
+        - name: invoiceNo
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 64
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: pageSize
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallInvoiceRequestPage'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/merchant/invoices/{invoiceNo}:
+    get:
+      tags:
+        - MallMerchantInvoices
+      operationId: mallMerchantGetInvoice
+      summary: 商户端查询本店电子发票详情
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - name: invoiceNo
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 64
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallInvoiceRequestView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/merchant/invoices/{invoiceNo}/issue:
+    post:
+      tags:
+        - MallMerchantInvoices
+      operationId: mallMerchantIssueInvoice
+      summary: 商户端确认开具本店电子发票
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - name: invoiceNo
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallIssueInvoiceRequest'
+      responses:
+        '200':
+          description: 开具成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallInvoiceRequestView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/merchant/invoices/{invoiceNo}/red-flush:
+    post:
+      tags:
+        - MallMerchantInvoices
+      operationId: mallMerchantRedFlushInvoice
+      summary: 商户端登记本店电子发票红冲
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - name: invoiceNo
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 64
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallRedFlushInvoiceRequest'
+      responses:
+        '200':
+          description: 红冲登记成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallInvoiceRequestView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/merchant/invoices/{invoiceNo}/reject:
+    post:
+      tags:
+        - MallMerchantInvoices
+      operationId: mallMerchantRejectInvoice
+      summary: 商户端驳回本店电子发票申请
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - name: invoiceNo
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallRejectInvoiceRequest'
+      responses:
+        '200':
+          description: 驳回成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallInvoiceRequestView'
+        default:
+          $ref: '#/components/responses/Error'
 
 components:
   securitySchemes:

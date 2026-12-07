@@ -95,6 +95,12 @@ export const storefrontRoutes: RouteRecordRaw[] = [
         meta: { title: '收货地址簿', requiresAuth: true },
       },
       {
+        path: 'invoice-titles',
+        name: 'invoice-titles',
+        component: () => import('@/views/invoices/InvoiceTitlesView.vue'),
+        meta: { title: '发票抬头簿', requiresAuth: true },
+      },
+      {
         path: 'coupons',
         name: 'coupons',
         component: () => import('@/views/coupons/CouponsView.vue'),

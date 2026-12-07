@@ -10,6 +10,7 @@ import io.ledgermall.core.service.ExpressCarrierService;
 import io.ledgermall.core.service.FavoriteService;
 import io.ledgermall.core.service.GuaranteeCatalogService;
 import io.ledgermall.core.service.InventoryService;
+import io.ledgermall.core.service.InvoiceService;
 import io.ledgermall.core.service.LogisticsService;
 import io.ledgermall.core.service.MallAnalyticsService;
 import io.ledgermall.core.service.MediaService;
@@ -40,6 +41,7 @@ final class MallHttpHandlers {
     private final MallMarketingOpsHandlers marketingOpsHandlers;
     private final MallNotificationHandlers notificationHandlers;
     private final MallRiskHandlers riskHandlers;
+    private final MallInvoiceHandlers invoiceHandlers;
     private final MallMetricsService metricsService;
     private final MallRateLimiter rateLimiter;
     private final MallRiskService riskService;
@@ -78,7 +80,8 @@ final class MallHttpHandlers {
                      MallRateLimiter rateLimiter,
                      MallCaptchaService captchaService,
                      MallRiskService riskService,
-                     MallSearchRebuildService searchRebuildService) {
+                     MallSearchRebuildService searchRebuildService,
+                     InvoiceService invoiceService) {
         this.metricsService = metricsService;
         this.rateLimiter = rateLimiter;
         this.riskService = riskService;
@@ -122,6 +125,7 @@ final class MallHttpHandlers {
         this.notificationHandlers = new MallNotificationHandlers(
                 notificationService, notificationTemplateService, notificationDeliveryOpsService);
         this.riskHandlers = new MallRiskHandlers(captchaService, riskService, rateLimiter);
+        this.invoiceHandlers = new MallInvoiceHandlers(invoiceService);
     }
 
     Map<String, Function<RoutingContext, Future<?>>> handlers() {
@@ -132,6 +136,7 @@ final class MallHttpHandlers {
         operations.putAll(marketingOpsHandlers.handlers());
         operations.putAll(notificationHandlers.handlers());
         operations.putAll(riskHandlers.handlers());
+        operations.putAll(invoiceHandlers.handlers());
         return operations.entrySet().stream().collect(Collectors.toUnmodifiableMap(
                 Map.Entry::getKey,
                 entry -> ctx -> {

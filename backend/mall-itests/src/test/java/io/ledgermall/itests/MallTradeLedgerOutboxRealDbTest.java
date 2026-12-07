@@ -578,6 +578,7 @@ final class MallTradeLedgerOutboxRealDbTest {
                         .put("currency", "CNY")
                         .put("status", "SUCCEEDED");
 
+                long expectedRaceEscrow2;
                 var raceGate = new CountDownLatch(1);
                 var executor = Executors.newFixedThreadPool(2);
                 try {
@@ -608,12 +609,14 @@ final class MallTradeLedgerOutboxRealDbTest {
                         assertFalse(closeRaceRes.closed());
                         assertEquals("USED", queryString(pool,
                                 "SELECT status FROM mall_user_coupon WHERE coupon_no = ?", smallCoupon2));
+                        expectedRaceEscrow2 = 9000L;
                     } else {
                         assertEquals("CLOSED", finalPayStatus);
                         assertEquals(409, cbRaceResp.statusCode());
                         assertTrue(closeRaceRes.closed());
                         assertEquals("AVAILABLE", queryString(pool,
                                 "SELECT status FROM mall_user_coupon WHERE coupon_no = ?", smallCoupon2));
+                        expectedRaceEscrow2 = 0L;
                     }
                     assertTrue(await(ledger.reconciliation().reconcile("mall-default")).balanced());
                 } finally {
@@ -643,7 +646,7 @@ final class MallTradeLedgerOutboxRealDbTest {
                 assertEquals(600L, accountBalance(pool, "MALL:PLATFORM_PROMO_EXPENSE:1"));
                 assertEquals(480L, accountBalance(pool, "MALL:PLATFORM_COMMISSION_REVENUE:1"));
                 assertEquals(9120L, accountBalance(pool, "MALL:MERCHANT_SETTLEMENT_PAYABLE:2"));
-                assertEquals(0L, accountBalance(pool, "MALL:PLATFORM_ESCROW_PAYABLE:2"));
+                assertEquals(expectedRaceEscrow2, accountBalance(pool, "MALL:PLATFORM_ESCROW_PAYABLE:2"));
                 assertTrue(await(ledger.reconciliation().reconcile("mall-default")).balanced());
 
                 // === Scenario 6c: Member & Merchant Isolation ===

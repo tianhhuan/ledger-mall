@@ -160,6 +160,15 @@ export const ADMIN_NAVIGATION: AdminNavGroup[] = [
         requiredPermission: 'mall:after-sale:read',
       },
       {
+        id: 'trade-invoices',
+        title: '电子发票管理',
+        path: '/trade/invoices',
+        routeName: 'trade-invoices',
+        icon: 'orders',
+        requiredModule: 'mall',
+        requiredPermission: 'mall:invoice:read',
+      },
+      {
         id: 'marketing-coupons',
         title: '优惠券管理',
         path: '/marketing/coupons',

@@ -6,6 +6,7 @@ import io.ledgermall.core.internal.DefaultAfterSaleService;
 import io.ledgermall.core.internal.DefaultOrderService;
 import io.ledgermall.core.internal.DefaultShipmentService;
 import io.ledgermall.core.service.AfterSaleService;
+import io.ledgermall.core.service.InvoiceService;
 import io.ledgermall.core.internal.NotificationTemplateRenderer;
 import io.ledgermall.core.model.NotificationTemplate;
 import io.ledgermall.core.service.NotificationService;
@@ -49,7 +50,8 @@ public final class MallNotificationOutboxHandler implements OutboxHandler {
             TOPIC_MERCHANT_REJECTED,
             TOPIC_WITHDRAWAL_PAID,
             TOPIC_WITHDRAWAL_FAILED,
-            TOPIC_OPS_RECONCILE_ALERT
+            TOPIC_OPS_RECONCILE_ALERT,
+            InvoiceService.TOPIC_INVOICE_RED_FLUSH_REQUIRED
     );
 
     private static final Logger LOG = LoggerFactory.getLogger(MallNotificationOutboxHandler.class);
@@ -93,6 +95,7 @@ public final class MallNotificationOutboxHandler implements OutboxHandler {
             case TOPIC_WITHDRAWAL_PAID -> handleWithdrawalPaid(tenantId, payload);
             case TOPIC_WITHDRAWAL_FAILED -> handleWithdrawalFailed(tenantId, payload);
             case TOPIC_OPS_RECONCILE_ALERT -> handleReconcileAlert(tenantId, payload);
+            case InvoiceService.TOPIC_INVOICE_RED_FLUSH_REQUIRED -> handleInvoiceRedFlushRequired(tenantId, payload);
             default -> Future.succeededFuture();
         };
     }
@@ -392,6 +395,47 @@ public final class MallNotificationOutboxHandler implements OutboxHandler {
                         + status + reasonSuffix + "。",
                 payload,
                 "WITHDRAWAL_FAILED:" + withdrawalNo + ":" + status + ":merchant:" + merchantId)));
+    }
+
+    private Future<Void> handleInvoiceRedFlushRequired(String tenantId, JsonObject payload) {
+        String invoiceNo = payload.getString("invoiceNo");
+        String orderNo = payload.getString("orderNo");
+        Long merchantId = payload.getLong("merchantId");
+        long amountCents = payload.getLong("amountCents", 0L);
+        if (isBlank(invoiceNo) || isBlank(orderNo)) {
+            return Future.succeededFuture();
+        }
+        String title = "电子发票待红冲提醒";
+        String content = "订单 " + orderNo + " 已发生全额退款，原已开具电子发票 " + invoiceNo
+                + "（金额 ¥" + formatYuan(amountCents) + "）已标记为待红冲，请及时处理红冲！";
+        if (merchantId != null && merchantId > 1L) {
+            return dispatchAll(List.of(new NotificationDispatchCommand(
+                    tenantId,
+                    NotificationService.REALM_MERCHANT,
+                    merchantId,
+                    "INVOICE_RED_FLUSH_REQUIRED",
+                    invoiceNo,
+                    title,
+                    content,
+                    payload,
+                    "INVOICE_RED_FLUSH_REQUIRED:" + invoiceNo + ":merchant:" + merchantId)));
+        }
+        return listActiveAdminIds().compose(adminIds -> {
+            List<NotificationDispatchCommand> commands = new ArrayList<>(adminIds.size());
+            for (Long adminId : adminIds) {
+                commands.add(new NotificationDispatchCommand(
+                        tenantId,
+                        NotificationService.REALM_ADMIN,
+                        adminId,
+                        "INVOICE_RED_FLUSH_REQUIRED",
+                        invoiceNo,
+                        title,
+                        content,
+                        payload,
+                        "INVOICE_RED_FLUSH_REQUIRED:" + invoiceNo + ":admin:" + adminId));
+            }
+            return dispatchAll(commands);
+        });
     }
 
     private Future<Void> handleReconcileAlert(String tenantId, JsonObject payload) {

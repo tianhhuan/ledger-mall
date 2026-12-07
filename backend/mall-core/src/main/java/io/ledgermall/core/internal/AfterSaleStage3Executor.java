@@ -221,6 +221,15 @@ final class AfterSaleStage3Executor {
                                                                         payloadJson, Instant.now());
                                                             })
                                                             .compose(v -> {
+                                                                long totalRefunded = order.refundedAmountCents()
+                                                                        + as.refundBuyerCents();
+                                                                if (totalRefunded < order.payableAmountCents()) {
+                                                                    return Future.succeededFuture();
+                                                                }
+                                                                return DefaultInvoiceService.markRedFlushRequiredOnFullRefund(
+                                                                        conn, outboxPort, tenantId, order.orderNo());
+                                                            })
+                                                            .compose(v -> {
                                                                 if (!expectedOrderSettled
                                                                         || !as.receivableAdvanceFlag()
                                                                         || as.receivableAdvanceCents() <= 0L) {

@@ -91,6 +91,14 @@ export const MERCHANT_NAVIGATION: MerchantNavGroup[] = [
         icon: 'afterSales',
         allowedRoles: ['OWNER', 'OPERATOR'],
       },
+      {
+        id: 'invoices',
+        title: '电子发票管理',
+        path: '/invoices',
+        routeName: 'invoices',
+        icon: 'orders',
+        allowedRoles: ['OWNER', 'OPERATOR'],
+      },
     ],
   },
   {

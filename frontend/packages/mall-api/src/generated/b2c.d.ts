@@ -4548,6 +4548,179 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mall/invoice-titles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询当前会员的发票抬头簿 */
+        get: operations["mallListInvoiceTitles"];
+        put?: never;
+        /** 新增会员发票抬头 */
+        post: operations["mallCreateInvoiceTitle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/invoice-titles/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 更新会员发票抬头 */
+        put: operations["mallUpdateInvoiceTitle"];
+        post?: never;
+        /** 删除会员发票抬头 */
+        delete: operations["mallDeleteInvoiceTitle"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/invoice-titles/{id}/default": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 设为默认发票抬头 */
+        post: operations["mallSetDefaultInvoiceTitle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/invoices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 分页查询当前会员的电子发票申请 */
+        get: operations["mallListMyInvoices"];
+        put?: never;
+        /** 买家为已支付/已完成订单申请电子发票 */
+        post: operations["mallApplyInvoice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/orders/{orderNo}/invoice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询指定子订单关联的电子发票 */
+        get: operations["mallGetOrderInvoice"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/invoices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 平台管理端分页查询电子发票申请列表 */
+        get: operations["mallAdminListInvoices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/invoices/{invoiceNo}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 平台管理端查询电子发票详情 */
+        get: operations["mallAdminGetInvoice"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/invoices/{invoiceNo}/issue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 平台管理端确认开具电子发票（支持人工上传 PDF 或自动开票） */
+        post: operations["mallAdminIssueInvoice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/invoices/{invoiceNo}/red-flush": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 平台管理端登记电子发票红冲 */
+        post: operations["mallAdminRedFlushInvoice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/invoices/{invoiceNo}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 平台管理端驳回电子发票申请 */
+        post: operations["mallAdminRejectInvoice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mall/admin/b2c/tiers": {
         parameters: {
             query?: never;
@@ -8618,6 +8791,140 @@ export interface components {
             /** @enum {string} */
             engine: "MEILISEARCH" | "MYSQL";
             items: components["schemas"]["MallSearchRebuildJobView"][];
+            /** Format: int64 */
+            total: number;
+            page: number;
+            pageSize: number;
+        };
+        /** @enum {string} */
+        MallInvoiceTitleType: "PERSONAL" | "ENTERPRISE";
+        /** @enum {string} */
+        MallInvoiceStatus: "PENDING" | "ISSUED" | "RED_FLUSH_REQUIRED" | "RED_FLUSHED" | "REJECTED";
+        MallInvoiceTitleView: {
+            id: components["schemas"]["Id"];
+            memberId: components["schemas"]["Id"];
+            titleType: components["schemas"]["MallInvoiceTitleType"];
+            titleName: string;
+            taxNo?: string | null;
+            registerAddress?: string | null;
+            registerPhone?: string | null;
+            bankName?: string | null;
+            bankAccount?: string | null;
+            isDefault: boolean;
+            /** Format: int64 */
+            version: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        MallInvoiceTitleListResponse: {
+            items: components["schemas"]["MallInvoiceTitleView"][];
+        };
+        MallInvoiceTitleCreateRequest: {
+            titleType: components["schemas"]["MallInvoiceTitleType"];
+            titleName: string;
+            taxNo?: string | null;
+            registerAddress?: string | null;
+            registerPhone?: string | null;
+            bankName?: string | null;
+            bankAccount?: string | null;
+            isDefault?: boolean;
+        };
+        MallInvoiceTitleUpdateRequest: {
+            titleType: components["schemas"]["MallInvoiceTitleType"];
+            titleName: string;
+            taxNo?: string | null;
+            registerAddress?: string | null;
+            registerPhone?: string | null;
+            bankName?: string | null;
+            bankAccount?: string | null;
+            isDefault?: boolean;
+            /** Format: int64 */
+            version: number;
+        };
+        MallApplyInvoiceRequest: {
+            orderNo: string;
+            titleId?: components["schemas"]["Id"];
+            titleType?: components["schemas"]["MallInvoiceTitleType"];
+            titleName?: string | null;
+            taxNo?: string | null;
+            registerAddress?: string | null;
+            registerPhone?: string | null;
+            bankName?: string | null;
+            bankAccount?: string | null;
+            buyerEmail?: string | null;
+            /** Format: int64 */
+            amountCents?: number | null;
+        };
+        MallIssueInvoiceRequest: {
+            gatewayCode?: string | null;
+            invoiceCode?: string | null;
+            invoiceNumber?: string | null;
+            pdfObjectKey?: string | null;
+            pdfUrl?: string | null;
+            /** Format: int64 */
+            version?: number | null;
+        };
+        MallRedFlushInvoiceRequest: {
+            redInvoiceCode?: string | null;
+            redInvoiceNumber?: string | null;
+            redPdfObjectKey?: string | null;
+            redPdfUrl?: string | null;
+            /** Format: int64 */
+            version?: number | null;
+        };
+        MallRejectInvoiceRequest: {
+            reason: string;
+            /** Format: int64 */
+            version?: number | null;
+        };
+        MallInvoiceRequestView: {
+            id: components["schemas"]["Id"];
+            invoiceNo: string;
+            orderId: components["schemas"]["Id"];
+            orderNo: string;
+            memberId: components["schemas"]["Id"];
+            merchantId: components["schemas"]["Id"];
+            titleType: components["schemas"]["MallInvoiceTitleType"];
+            titleName: string;
+            taxNo?: string | null;
+            registerAddress?: string | null;
+            registerPhone?: string | null;
+            bankName?: string | null;
+            bankAccount?: string | null;
+            buyerEmail?: string | null;
+            /** Format: int64 */
+            amountCents: number;
+            status: components["schemas"]["MallInvoiceStatus"];
+            pdfObjectKey?: string | null;
+            pdfUrl?: string | null;
+            invoiceCode?: string | null;
+            invoiceNumber?: string | null;
+            redInvoiceCode?: string | null;
+            redInvoiceNumber?: string | null;
+            redPdfObjectKey?: string | null;
+            redPdfUrl?: string | null;
+            gatewayCode?: string | null;
+            gatewaySerialNo?: string | null;
+            rejectReason?: string | null;
+            /** Format: date-time */
+            issuedAt?: string | null;
+            /** Format: date-time */
+            redFlushRequiredAt?: string | null;
+            /** Format: date-time */
+            redFlushedAt?: string | null;
+            /** Format: date-time */
+            rejectedAt?: string | null;
+            /** Format: int64 */
+            version: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        MallInvoiceRequestPage: {
+            items: components["schemas"]["MallInvoiceRequestView"][];
             /** Format: int64 */
             total: number;
             page: number;
@@ -17720,6 +18027,329 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MallSearchRebuildJobView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallListInvoiceTitles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallInvoiceTitleListResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallCreateInvoiceTitle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallInvoiceTitleCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description 创建成功。 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallInvoiceTitleView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallUpdateInvoiceTitle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallInvoiceTitleUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description 更新成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallInvoiceTitleView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallDeleteInvoiceTitle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 删除成功。 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallSetDefaultInvoiceTitle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 设置成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallInvoiceTitleView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallListMyInvoices: {
+        parameters: {
+            query?: {
+                status?: components["schemas"]["MallInvoiceStatus"];
+                orderNo?: string;
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallInvoiceRequestPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallApplyInvoice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallApplyInvoiceRequest"];
+            };
+        };
+        responses: {
+            /** @description 申请成功。 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallInvoiceRequestView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallGetOrderInvoice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderNo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallInvoiceRequestView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminListInvoices: {
+        parameters: {
+            query?: {
+                status?: components["schemas"]["MallInvoiceStatus"];
+                merchantId?: components["schemas"]["Id"];
+                orderNo?: string;
+                invoiceNo?: string;
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallInvoiceRequestPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminGetInvoice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invoiceNo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallInvoiceRequestView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminIssueInvoice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invoiceNo: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallIssueInvoiceRequest"];
+            };
+        };
+        responses: {
+            /** @description 开具成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallInvoiceRequestView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminRedFlushInvoice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invoiceNo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["MallRedFlushInvoiceRequest"];
+            };
+        };
+        responses: {
+            /** @description 红冲登记成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallInvoiceRequestView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminRejectInvoice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invoiceNo: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallRejectInvoiceRequest"];
+            };
+        };
+        responses: {
+            /** @description 驳回成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallInvoiceRequestView"];
                 };
             };
             default: components["responses"]["Error"];

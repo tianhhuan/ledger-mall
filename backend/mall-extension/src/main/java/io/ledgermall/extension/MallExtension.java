@@ -26,6 +26,7 @@ import io.ledgermall.core.service.ExpressCarrierService;
 import io.ledgermall.core.service.FavoriteService;
 import io.ledgermall.core.service.GuaranteeCatalogService;
 import io.ledgermall.core.service.InventoryService;
+import io.ledgermall.core.service.InvoiceService;
 import io.ledgermall.core.service.LogisticsService;
 import io.ledgermall.core.service.MallAnalyticsService;
 import io.ledgermall.core.service.MediaService;
@@ -43,6 +44,7 @@ import io.ledgermall.core.service.ShipmentService;
 import io.ledgermall.core.service.ShippingTemplateService;
 import io.ledgermall.core.service.SqlMerchantGuard;
 import io.ledgermall.core.spi.DistributionHook;
+import io.ledgermall.core.spi.ElectronicInvoiceGateway;
 import io.ledgermall.core.spi.GovernancePolicy;
 import io.ledgermall.core.spi.LogisticsTrackingPort;
 import io.ledgermall.core.spi.MallCachePort;
@@ -435,6 +437,12 @@ public final class MallExtension implements AdminExtension {
 
         var analyticsService = MallAnalyticsService.create(pool, scopePolicy);
         context.registerService(MallAnalyticsService.class, analyticsService);
+
+        var invoiceGateways = context.getService(ElectronicInvoiceGateway.class)
+                .map(List::of)
+                .orElseGet(List::of);
+        var invoiceService = InvoiceService.create(pool, scopePolicy, outboxPort, idGenerator, invoiceGateways);
+        context.registerService(InvoiceService.class, invoiceService);
     }
 
     @Override
@@ -538,6 +546,7 @@ public final class MallExtension implements AdminExtension {
         context.registerService(MallRiskService.class, riskService);
 
         MallSearchRebuildService searchRebuildService = context.requireService(MallSearchRebuildService.class);
+        InvoiceService invoiceService = context.requireService(InvoiceService.class);
         this.httpHandlers = new MallHttpHandlers(
                 memberService, categoryService, productService, inventoryService,
                 cartService, couponService, orderService,
@@ -549,7 +558,8 @@ public final class MallExtension implements AdminExtension {
                 seckillService, distributionService, opsConfigService,
                 metricsService, outboxOpsService, notificationService,
                 notificationTemplateService, notificationDeliveryOpsService,
-                authenticator, rateLimiter, captchaService, riskService, searchRebuildService);
+                authenticator, rateLimiter, captchaService, riskService, searchRebuildService,
+                invoiceService);
         LOG.info("MallExtension initialized with scopePolicy={} and {} contract handlers",
                 scopePolicy.getClass().getSimpleName(), httpHandlers.handlers().size());
     }

@@ -6,6 +6,7 @@ import {
 } from '@ledgermall/api'
 import { createAdminCatalogApi } from './admin/catalog'
 import { createAdminMarketingApi } from './admin/marketing'
+import { createAdminInvoiceApi } from './adminInvoiceApi'
 import { createAdminOpsApi } from './admin/ops'
 import type { AdminApiContext, CreateAdminApiOptions } from './admin/shared'
 import { createAdminTradeApi } from './admin/trade'
@@ -15,6 +16,7 @@ export * from './admin/catalog'
 export * from './admin/trade'
 export * from './admin/marketing'
 export * from './admin/ops'
+export * from './adminInvoiceApi'
 
 export function createAdminApi(options: CreateAdminApiOptions = {}) {
   const baseUrl = options.baseUrl ?? ''
@@ -50,6 +52,7 @@ export function createAdminApi(options: CreateAdminApiOptions = {}) {
     ...createAdminCatalogApi(ctx),
     ...createAdminTradeApi(ctx),
     ...createAdminMarketingApi(ctx),
+    ...createAdminInvoiceApi(ctx),
   }
 }
 

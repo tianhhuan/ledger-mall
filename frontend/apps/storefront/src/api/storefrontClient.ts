@@ -6,6 +6,7 @@ import {
 } from '@ledgermall/api'
 import { createStorefrontCatalogApi } from './storefront/catalog'
 import { createStorefrontMarketingApi } from './storefront/marketing'
+import { createStorefrontInvoiceApi } from './storefrontInvoiceApi'
 import { createStorefrontMemberApi } from './storefront/member'
 import type { CreateStorefrontApiOptions, StorefrontApiContext } from './storefront/shared'
 import { createStorefrontTradeApi } from './storefront/trade'
@@ -15,6 +16,7 @@ export * from './storefront/member'
 export * from './storefront/catalog'
 export * from './storefront/trade'
 export * from './storefront/marketing'
+export * from './storefrontInvoiceApi'
 
 export function createStorefrontApi(options: CreateStorefrontApiOptions = {}) {
   const baseUrl = options.baseUrl ?? ''
@@ -53,6 +55,7 @@ export function createStorefrontApi(options: CreateStorefrontApiOptions = {}) {
     ...createStorefrontCatalogApi(ctx),
     ...createStorefrontTradeApi(ctx),
     ...createStorefrontMarketingApi(ctx),
+    ...createStorefrontInvoiceApi(ctx),
   }
 }
 

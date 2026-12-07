@@ -3,6 +3,7 @@ import { computed, onMounted, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   ArrowLeft,
+  FileText,
   MapPin,
   PackageCheck,
   RefreshCw,
@@ -32,6 +33,7 @@ import {
 } from '@ledgermall/ui'
 import type {
   AfterSaleView,
+  InvoiceRequestView,
   OrderDetailView,
   OrderItemView,
   ProductReviewView,
@@ -41,6 +43,7 @@ import { getStorefrontApi, useMemberAuthStore } from '@/stores/auth'
 import { formatMerchantLabel } from '@/utils/cart'
 import OrderShipmentTracksDialog from './OrderShipmentTracksDialog.vue'
 import OrderAfterSaleDialog from './OrderAfterSaleDialog.vue'
+import OrderInvoiceDialog from './OrderInvoiceDialog.vue'
 import OrderReviewDialog from './OrderReviewDialog.vue'
 
 const route = useRoute()
@@ -56,18 +59,27 @@ const detail = shallowRef<OrderDetailView | null>(null)
 const shipments = shallowRef<ShipmentDetailView[]>([])
 const afterSales = shallowRef<AfterSaleView[]>([])
 const myOrderReviews = shallowRef<ProductReviewView[]>([])
+const orderInvoice = shallowRef<InvoiceRequestView | null>(null)
 
 const reviewDialogOpen = ref(false)
 const reviewTargetItem = shallowRef<OrderItemView | null>(null)
 const confirmReceiptOpen = ref(false)
 const cancelOrderOpen = ref(false)
 const applyOpen = ref(false)
+const invoiceDialogOpen = ref(false)
 
 const order = computed(() => detail.value?.order ?? null)
 const canConfirmReceipt = computed(() => order.value?.status === 'SHIPPED')
 const canApplyAfterSale = computed(() => {
   const s = order.value?.status
   return s === 'PAID' || s === 'PARTIALLY_SHIPPED' || s === 'SHIPPED' || s === 'COMPLETED'
+})
+const invoicableCents = computed(() =>
+  Math.max(0, (order.value?.payableAmountCents ?? 0) - (order.value?.refundedAmountCents ?? 0)),
+)
+const canManageInvoice = computed(() => {
+  const s = order.value?.status
+  return Boolean(orderInvoice.value) || ((s === 'PAID' || s === 'SHIPPED' || s === 'COMPLETED') && invoicableCents.value > 0)
 })
 
 const reviewByItemId = computed<Record<string, ProductReviewView>>(() => {
@@ -88,18 +100,23 @@ async function fetchAll() {
   loading.value = true
   errorMessage.value = ''
   try {
-    const [orderRes, shipRes, asRes, revRes] = await Promise.all([
+    const [orderRes, shipRes, asRes, revRes, invRes] = await Promise.all([
       api.getMyOrder(orderNo.value),
       api.listMyOrderShipments(orderNo.value),
       api.listMyAfterSales({ orderNo: orderNo.value, page: 1, pageSize: 50 }),
       api.listMyReviews({ orderNo: orderNo.value, page: 1, pageSize: 50 }).catch(() => ({
         items: [] as ProductReviewView[],
       })),
+      api
+        .listMyInvoices({ orderNo: orderNo.value, page: 1, pageSize: 1 })
+        .then((res) => res?.items?.[0] ?? null)
+        .catch(() => null),
     ])
     detail.value = orderRes
     shipments.value = shipRes
     afterSales.value = asRes.items
     myOrderReviews.value = revRes.items
+    orderInvoice.value = invRes
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '加载订单详情失败'
   } finally {
@@ -212,6 +229,16 @@ onMounted(() => {
             >
               <RotateCcw class="size-4" />
               申请售后
+            </Button>
+            <Button
+              v-if="canManageInvoice"
+              type="button"
+              variant="outline"
+              data-testid="open-invoice-btn"
+              @click="invoiceDialogOpen = true"
+            >
+              <FileText class="size-4" />
+              {{ orderInvoice ? '查看/下载发票' : '申请开票' }}
             </Button>
           </div>
         </CardContent>
@@ -363,6 +390,15 @@ onMounted(() => {
       v-model:open="reviewDialogOpen"
       :order-no="orderNo"
       :target-item="reviewTargetItem"
+      @submitted="fetchAll"
+    />
+
+    <OrderInvoiceDialog
+      :open="invoiceDialogOpen"
+      :order-no="orderNo"
+      :invoicable-cents="invoicableCents"
+      :existing-invoice="orderInvoice"
+      @update:open="invoiceDialogOpen = $event"
       @submitted="fetchAll"
     />
   </div>

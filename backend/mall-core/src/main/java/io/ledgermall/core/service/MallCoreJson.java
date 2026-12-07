@@ -5,6 +5,8 @@ import io.ledgermall.core.model.DistributionModels.DistributionOrder;
 import io.ledgermall.core.model.DistributionModels.DistributorProfile;
 import io.ledgermall.core.model.FinancialOverview;
 import io.ledgermall.core.model.GuaranteeService;
+import io.ledgermall.core.model.InvoiceRequest;
+import io.ledgermall.core.model.MemberInvoiceTitle;
 import io.ledgermall.core.model.LogisticsTrackNode;
 import io.ledgermall.core.model.LogisticsTrackingResult;
 import io.ledgermall.core.model.MediaAsset;
@@ -461,5 +463,94 @@ public final class MallCoreJson {
             items.add(platformAgreement(a));
         }
         return new JsonObject().put("items", items);
+    }
+
+    public static JsonObject invoiceTitle(MemberInvoiceTitle t) {
+        var json = new JsonObject()
+                .put("id", Long.toUnsignedString(t.id()))
+                .put("memberId", Long.toUnsignedString(t.memberId()))
+                .put("titleType", t.titleType().name())
+                .put("titleName", t.titleName())
+                .put("isDefault", t.isDefault())
+                .put("version", t.version())
+                .put("createdAt", utc(t.createdAt()))
+                .put("updatedAt", utc(t.updatedAt()));
+        putIfNonNull(json, "taxNo", t.taxNo());
+        putIfNonNull(json, "registerAddress", t.registerAddress());
+        putIfNonNull(json, "registerPhone", t.registerPhone());
+        putIfNonNull(json, "bankName", t.bankName());
+        putIfNonNull(json, "bankAccount", t.bankAccount());
+        return json;
+    }
+
+    public static JsonObject invoiceTitleList(List<MemberInvoiceTitle> titles) {
+        var items = new JsonArray();
+        for (MemberInvoiceTitle t : titles) {
+            items.add(invoiceTitle(t));
+        }
+        return new JsonObject().put("items", items);
+    }
+
+    public static JsonObject invoiceRequest(InvoiceRequest inv) {
+        var json = new JsonObject()
+                .put("id", Long.toUnsignedString(inv.id()))
+                .put("invoiceNo", inv.invoiceNo())
+                .put("orderId", Long.toUnsignedString(inv.orderId()))
+                .put("orderNo", inv.orderNo())
+                .put("memberId", Long.toUnsignedString(inv.memberId()))
+                .put("merchantId", Long.toUnsignedString(inv.merchantId()))
+                .put("titleType", inv.titleType().name())
+                .put("titleName", inv.titleName())
+                .put("amountCents", inv.amountCents())
+                .put("status", inv.status().name())
+                .put("version", inv.version())
+                .put("createdAt", utc(inv.createdAt()))
+                .put("updatedAt", utc(inv.updatedAt()));
+        putIfNonNull(json, "taxNo", inv.taxNo());
+        putIfNonNull(json, "registerAddress", inv.registerAddress());
+        putIfNonNull(json, "registerPhone", inv.registerPhone());
+        putIfNonNull(json, "bankName", inv.bankName());
+        putIfNonNull(json, "bankAccount", inv.bankAccount());
+        putIfNonNull(json, "buyerEmail", inv.buyerEmail());
+        putIfNonNull(json, "pdfObjectKey", inv.pdfObjectKey());
+        putIfNonNull(json, "pdfUrl", inv.pdfUrl());
+        putIfNonNull(json, "invoiceCode", inv.invoiceCode());
+        putIfNonNull(json, "invoiceNumber", inv.invoiceNumber());
+        putIfNonNull(json, "redInvoiceCode", inv.redInvoiceCode());
+        putIfNonNull(json, "redInvoiceNumber", inv.redInvoiceNumber());
+        putIfNonNull(json, "redPdfObjectKey", inv.redPdfObjectKey());
+        putIfNonNull(json, "redPdfUrl", inv.redPdfUrl());
+        putIfNonNull(json, "gatewayCode", inv.gatewayCode());
+        putIfNonNull(json, "gatewaySerialNo", inv.gatewaySerialNo());
+        putIfNonNull(json, "rejectReason", inv.rejectReason());
+        putIfNonNull(json, "issuedAt", inv.issuedAt());
+        putIfNonNull(json, "redFlushRequiredAt", inv.redFlushRequiredAt());
+        putIfNonNull(json, "redFlushedAt", inv.redFlushedAt());
+        putIfNonNull(json, "rejectedAt", inv.rejectedAt());
+        return json;
+    }
+
+    private static void putIfNonNull(JsonObject json, String key, String value) {
+        if (value != null) {
+            json.put(key, value);
+        }
+    }
+
+    private static void putIfNonNull(JsonObject json, String key, Instant value) {
+        if (value != null) {
+            json.put(key, utc(value));
+        }
+    }
+
+    public static JsonObject invoiceRequestPage(PageResult<InvoiceRequest> page) {
+        var items = new JsonArray();
+        for (InvoiceRequest inv : page.items()) {
+            items.add(invoiceRequest(inv));
+        }
+        return new JsonObject()
+                .put("items", items)
+                .put("total", page.total())
+                .put("page", page.page())
+                .put("pageSize", page.pageSize());
     }
 }

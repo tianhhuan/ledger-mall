@@ -4297,6 +4297,397 @@ paths:
                 $ref: '#/components/schemas/MallSearchRebuildJobView'
         default:
           $ref: '#/components/responses/Error'
+  /api/v1/mall/invoice-titles:
+    get:
+      tags:
+        - MallInvoices
+      operationId: mallListInvoiceTitles
+      summary: 查询当前会员的发票抬头簿
+      x-extension: true
+      security:
+        - mallBearerAuth: []
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallInvoiceTitleListResponse'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      tags:
+        - MallInvoices
+      operationId: mallCreateInvoiceTitle
+      summary: 新增会员发票抬头
+      x-extension: true
+      security:
+        - mallBearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallInvoiceTitleCreateRequest'
+      responses:
+        '201':
+          description: 创建成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallInvoiceTitleView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/invoice-titles/{id}:
+    put:
+      tags:
+        - MallInvoices
+      operationId: mallUpdateInvoiceTitle
+      summary: 更新会员发票抬头
+      x-extension: true
+      security:
+        - mallBearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallInvoiceTitleUpdateRequest'
+      responses:
+        '200':
+          description: 更新成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallInvoiceTitleView'
+        default:
+          $ref: '#/components/responses/Error'
+    delete:
+      tags:
+        - MallInvoices
+      operationId: mallDeleteInvoiceTitle
+      summary: 删除会员发票抬头
+      x-extension: true
+      security:
+        - mallBearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '204':
+          description: 删除成功。
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/invoice-titles/{id}/default:
+    post:
+      tags:
+        - MallInvoices
+      operationId: mallSetDefaultInvoiceTitle
+      summary: 设为默认发票抬头
+      x-extension: true
+      security:
+        - mallBearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: 设置成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallInvoiceTitleView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/invoices:
+    get:
+      tags:
+        - MallInvoices
+      operationId: mallListMyInvoices
+      summary: 分页查询当前会员的电子发票申请
+      x-extension: true
+      security:
+        - mallBearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/MallInvoiceStatus'
+        - name: orderNo
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 64
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: pageSize
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallInvoiceRequestPage'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      tags:
+        - MallInvoices
+      operationId: mallApplyInvoice
+      summary: 买家为已支付/已完成订单申请电子发票
+      x-extension: true
+      security:
+        - mallBearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallApplyInvoiceRequest'
+      responses:
+        '201':
+          description: 申请成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallInvoiceRequestView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/orders/{orderNo}/invoice:
+    get:
+      tags:
+        - MallInvoices
+      operationId: mallGetOrderInvoice
+      summary: 查询指定子订单关联的电子发票
+      x-extension: true
+      security:
+        - mallBearerAuth: []
+      parameters:
+        - name: orderNo
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 64
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallInvoiceRequestView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/invoices:
+    get:
+      tags:
+        - MallAdminInvoices
+      operationId: mallAdminListInvoices
+      summary: 平台管理端分页查询电子发票申请列表
+      x-extension: true
+      x-permission: mall:invoice:read
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/MallInvoiceStatus'
+        - name: merchantId
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: orderNo
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 64
+        - name: invoiceNo
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 64
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: pageSize
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallInvoiceRequestPage'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/invoices/{invoiceNo}:
+    get:
+      tags:
+        - MallAdminInvoices
+      operationId: mallAdminGetInvoice
+      summary: 平台管理端查询电子发票详情
+      x-extension: true
+      x-permission: mall:invoice:read
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: invoiceNo
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 64
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallInvoiceRequestView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/invoices/{invoiceNo}/issue:
+    post:
+      tags:
+        - MallAdminInvoices
+      operationId: mallAdminIssueInvoice
+      summary: 平台管理端确认开具电子发票（支持人工上传 PDF 或自动开票）
+      x-extension: true
+      x-permission: mall:invoice:write
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: invoiceNo
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallIssueInvoiceRequest'
+      responses:
+        '200':
+          description: 开具成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallInvoiceRequestView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/invoices/{invoiceNo}/red-flush:
+    post:
+      tags:
+        - MallAdminInvoices
+      operationId: mallAdminRedFlushInvoice
+      summary: 平台管理端登记电子发票红冲
+      x-extension: true
+      x-permission: mall:invoice:write
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: invoiceNo
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 64
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallRedFlushInvoiceRequest'
+      responses:
+        '200':
+          description: 红冲登记成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallInvoiceRequestView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/invoices/{invoiceNo}/reject:
+    post:
+      tags:
+        - MallAdminInvoices
+      operationId: mallAdminRejectInvoice
+      summary: 平台管理端驳回电子发票申请
+      x-extension: true
+      x-permission: mall:invoice:write
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: invoiceNo
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallRejectInvoiceRequest'
+      responses:
+        '200':
+          description: 驳回成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallInvoiceRequestView'
+        default:
+          $ref: '#/components/responses/Error'
 components:
   securitySchemes:
     mallBearerAuth:
@@ -10586,6 +10977,410 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/MallSearchRebuildJobView'
+        total:
+          type: integer
+          format: int64
+          minimum: 0
+        page:
+          type: integer
+          minimum: 1
+        pageSize:
+          type: integer
+          minimum: 1
+    MallInvoiceTitleType:
+      type: string
+      enum:
+        - PERSONAL
+        - ENTERPRISE
+    MallInvoiceStatus:
+      type: string
+      enum:
+        - PENDING
+        - ISSUED
+        - RED_FLUSH_REQUIRED
+        - RED_FLUSHED
+        - REJECTED
+    MallInvoiceTitleView:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - memberId
+        - titleType
+        - titleName
+        - isDefault
+        - version
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        memberId:
+          $ref: '#/components/schemas/Id'
+        titleType:
+          $ref: '#/components/schemas/MallInvoiceTitleType'
+        titleName:
+          type: string
+        taxNo:
+          type: string
+          nullable: true
+        registerAddress:
+          type: string
+          nullable: true
+        registerPhone:
+          type: string
+          nullable: true
+        bankName:
+          type: string
+          nullable: true
+        bankAccount:
+          type: string
+          nullable: true
+        isDefault:
+          type: boolean
+        version:
+          type: integer
+          format: int64
+          minimum: 1
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    MallInvoiceTitleListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallInvoiceTitleView'
+    MallInvoiceTitleCreateRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - titleType
+        - titleName
+      properties:
+        titleType:
+          $ref: '#/components/schemas/MallInvoiceTitleType'
+        titleName:
+          type: string
+          minLength: 1
+          maxLength: 128
+        taxNo:
+          type: string
+          maxLength: 32
+          nullable: true
+        registerAddress:
+          type: string
+          maxLength: 255
+          nullable: true
+        registerPhone:
+          type: string
+          maxLength: 32
+          nullable: true
+        bankName:
+          type: string
+          maxLength: 128
+          nullable: true
+        bankAccount:
+          type: string
+          maxLength: 64
+          nullable: true
+        isDefault:
+          type: boolean
+    MallInvoiceTitleUpdateRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - titleType
+        - titleName
+        - version
+      properties:
+        titleType:
+          $ref: '#/components/schemas/MallInvoiceTitleType'
+        titleName:
+          type: string
+          minLength: 1
+          maxLength: 128
+        taxNo:
+          type: string
+          maxLength: 32
+          nullable: true
+        registerAddress:
+          type: string
+          maxLength: 255
+          nullable: true
+        registerPhone:
+          type: string
+          maxLength: 32
+          nullable: true
+        bankName:
+          type: string
+          maxLength: 128
+          nullable: true
+        bankAccount:
+          type: string
+          maxLength: 64
+          nullable: true
+        isDefault:
+          type: boolean
+        version:
+          type: integer
+          format: int64
+          minimum: 1
+    MallApplyInvoiceRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - orderNo
+      properties:
+        orderNo:
+          type: string
+          minLength: 1
+          maxLength: 64
+        titleId:
+          $ref: '#/components/schemas/Id'
+          nullable: true
+        titleType:
+          $ref: '#/components/schemas/MallInvoiceTitleType'
+          nullable: true
+        titleName:
+          type: string
+          maxLength: 128
+          nullable: true
+        taxNo:
+          type: string
+          maxLength: 32
+          nullable: true
+        registerAddress:
+          type: string
+          maxLength: 255
+          nullable: true
+        registerPhone:
+          type: string
+          maxLength: 32
+          nullable: true
+        bankName:
+          type: string
+          maxLength: 128
+          nullable: true
+        bankAccount:
+          type: string
+          maxLength: 64
+          nullable: true
+        buyerEmail:
+          type: string
+          maxLength: 128
+          nullable: true
+        amountCents:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+    MallIssueInvoiceRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        gatewayCode:
+          type: string
+          maxLength: 32
+          nullable: true
+        invoiceCode:
+          type: string
+          maxLength: 64
+          nullable: true
+        invoiceNumber:
+          type: string
+          maxLength: 64
+          nullable: true
+        pdfObjectKey:
+          type: string
+          maxLength: 512
+          nullable: true
+        pdfUrl:
+          type: string
+          maxLength: 1024
+          nullable: true
+        version:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+    MallRedFlushInvoiceRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        redInvoiceCode:
+          type: string
+          maxLength: 64
+          nullable: true
+        redInvoiceNumber:
+          type: string
+          maxLength: 64
+          nullable: true
+        redPdfObjectKey:
+          type: string
+          maxLength: 512
+          nullable: true
+        redPdfUrl:
+          type: string
+          maxLength: 1024
+          nullable: true
+        version:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+    MallRejectInvoiceRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - reason
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+        version:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+    MallInvoiceRequestView:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - invoiceNo
+        - orderId
+        - orderNo
+        - memberId
+        - merchantId
+        - titleType
+        - titleName
+        - amountCents
+        - status
+        - version
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        invoiceNo:
+          type: string
+        orderId:
+          $ref: '#/components/schemas/Id'
+        orderNo:
+          type: string
+        memberId:
+          $ref: '#/components/schemas/Id'
+        merchantId:
+          $ref: '#/components/schemas/Id'
+        titleType:
+          $ref: '#/components/schemas/MallInvoiceTitleType'
+        titleName:
+          type: string
+        taxNo:
+          type: string
+          nullable: true
+        registerAddress:
+          type: string
+          nullable: true
+        registerPhone:
+          type: string
+          nullable: true
+        bankName:
+          type: string
+          nullable: true
+        bankAccount:
+          type: string
+          nullable: true
+        buyerEmail:
+          type: string
+          nullable: true
+        amountCents:
+          type: integer
+          format: int64
+          minimum: 1
+        status:
+          $ref: '#/components/schemas/MallInvoiceStatus'
+        pdfObjectKey:
+          type: string
+          nullable: true
+        pdfUrl:
+          type: string
+          nullable: true
+        invoiceCode:
+          type: string
+          nullable: true
+        invoiceNumber:
+          type: string
+          nullable: true
+        redInvoiceCode:
+          type: string
+          nullable: true
+        redInvoiceNumber:
+          type: string
+          nullable: true
+        redPdfObjectKey:
+          type: string
+          nullable: true
+        redPdfUrl:
+          type: string
+          nullable: true
+        gatewayCode:
+          type: string
+          nullable: true
+        gatewaySerialNo:
+          type: string
+          nullable: true
+        rejectReason:
+          type: string
+          nullable: true
+        issuedAt:
+          type: string
+          format: date-time
+          nullable: true
+        redFlushRequiredAt:
+          type: string
+          format: date-time
+          nullable: true
+        redFlushedAt:
+          type: string
+          format: date-time
+          nullable: true
+        rejectedAt:
+          type: string
+          format: date-time
+          nullable: true
+        version:
+          type: integer
+          format: int64
+          minimum: 1
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    MallInvoiceRequestPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - total
+        - page
+        - pageSize
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallInvoiceRequestView'
         total:
           type: integer
           format: int64

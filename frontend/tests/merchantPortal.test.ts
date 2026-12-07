@@ -109,6 +109,7 @@ describe('Merchant Portal role guards, B2C isolation, 401 eviction, onboarding &
       '/coupons',
       '/orders',
       '/after-sales',
+      '/invoices',
       '/settlements',
       '/payout-accounts',
       '/withdrawals',
@@ -116,7 +117,7 @@ describe('Merchant Portal role guards, B2C isolation, 401 eviction, onboarding &
 
     expect(
       filterMerchantNavigation(MERCHANT_NAVIGATION, 'OPERATOR').flatMap((g) => g.items.map((i) => i.path)),
-    ).toEqual(['/', '/products', '/shipping-templates', '/coupons', '/orders', '/after-sales'])
+    ).toEqual(['/', '/products', '/shipping-templates', '/coupons', '/orders', '/after-sales', '/invoices'])
 
     expect(
       filterMerchantNavigation(MERCHANT_NAVIGATION, 'FINANCE').flatMap((g) => g.items.map((i) => i.path)),
@@ -137,6 +138,7 @@ describe('Merchant Portal role guards, B2C isolation, 401 eviction, onboarding &
           '/coupons',
           '/orders',
           '/after-sales',
+          '/invoices',
           '/settlements',
           '/payout-accounts',
           '/withdrawals',
@@ -145,13 +147,13 @@ describe('Merchant Portal role guards, B2C isolation, 401 eviction, onboarding &
       },
       {
         role: 'OPERATOR',
-        allowed: ['/', '/products', '/shipping-templates', '/coupons', '/orders', '/after-sales'],
+        allowed: ['/', '/products', '/shipping-templates', '/coupons', '/orders', '/after-sales', '/invoices'],
         forbidden: ['/operators', '/settlements', '/payout-accounts', '/withdrawals'],
       },
       {
         role: 'FINANCE',
         allowed: ['/', '/settlements', '/payout-accounts', '/withdrawals'],
-        forbidden: ['/operators', '/products', '/shipping-templates', '/coupons', '/orders', '/after-sales'],
+        forbidden: ['/operators', '/products', '/shipping-templates', '/coupons', '/orders', '/after-sales', '/invoices'],
       },
     ]
 

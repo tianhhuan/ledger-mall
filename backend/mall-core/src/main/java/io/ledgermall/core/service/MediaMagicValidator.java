@@ -12,7 +12,7 @@ import java.util.Set;
 public final class MediaMagicValidator {
     public static final long DEFAULT_MAX_SIZE_BYTES = 5L * 1024L * 1024L;
     private static final Set<String> ALLOWED_CONTENT_TYPES = Set.of(
-            "image/jpeg", "image/png", "image/gif", "image/webp");
+            "image/jpeg", "image/png", "image/gif", "image/webp", "application/pdf");
 
     public record DetectedImage(String contentType, String extension) {}
 
@@ -49,7 +49,7 @@ public final class MediaMagicValidator {
         DetectedImage detected = detectByMagicBytes(data);
         if (detected == null) {
             throw new MallException(MallErrorCode.MEDIA_TYPE_UNSUPPORTED, "file",
-                    "File header magic bytes do not match a valid JPEG, PNG, GIF, or WebP image");
+                    "File header magic bytes do not match a valid JPEG, PNG, GIF, WebP image, or PDF document");
         }
         if (declaredContentType != null && !declaredContentType.isBlank()) {
             String normalized = normalizeContentType(declaredContentType);
@@ -64,7 +64,16 @@ public final class MediaMagicValidator {
 
     public static DetectedImage detectByMagicBytes(Buffer data) {
         if (data == null || data.length() < 4) {
-            return null;
+            // PDF: %PDF-
+        if (data.length() >= 5
+                && data.getByte(0) == '%'
+                && data.getByte(1) == 'P'
+                && data.getByte(2) == 'D'
+                && data.getByte(3) == 'F'
+                && data.getByte(4) == '-') {
+            return new DetectedImage("application/pdf", "pdf");
+        }
+        return null;
         }
         // JPEG: FF D8 FF
         if (data.getUnsignedByte(0) == 0xFF
@@ -83,7 +92,16 @@ public final class MediaMagicValidator {
                 && data.getUnsignedByte(6) == 0x1A
                 && data.getUnsignedByte(7) == 0x0A) {
             if (data.length() >= 16 && data.getInt(12) != 0x49484452) {
-                return null;
+                // PDF: %PDF-
+        if (data.length() >= 5
+                && data.getByte(0) == '%'
+                && data.getByte(1) == 'P'
+                && data.getByte(2) == 'D'
+                && data.getByte(3) == 'F'
+                && data.getByte(4) == '-') {
+            return new DetectedImage("application/pdf", "pdf");
+        }
+        return null;
             }
             return new DetectedImage("image/png", "png");
         }
@@ -108,6 +126,15 @@ public final class MediaMagicValidator {
                 && data.getByte(10) == 'B'
                 && data.getByte(11) == 'P') {
             return new DetectedImage("image/webp", "webp");
+        }
+        // PDF: %PDF-
+        if (data.length() >= 5
+                && data.getByte(0) == '%'
+                && data.getByte(1) == 'P'
+                && data.getByte(2) == 'D'
+                && data.getByte(3) == 'F'
+                && data.getByte(4) == '-') {
+            return new DetectedImage("application/pdf", "pdf");
         }
         return null;
     }

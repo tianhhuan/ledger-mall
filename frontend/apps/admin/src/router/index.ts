@@ -170,6 +170,16 @@ export const adminRoutes: RouteRecordRaw[] = [
         },
       },
       {
+        path: 'trade/invoices',
+        name: 'trade-invoices',
+        component: () => import('@/views/trade/InvoicesView.vue'),
+        meta: {
+          title: '电子发票监管与开票台',
+          requiredModule: 'mall',
+          requiredPermission: 'mall:invoice:read',
+        },
+      },
+      {
         path: 'marketing/coupons',
         name: 'marketing-coupons',
         component: () => import('@/views/marketing/CouponsView.vue'),

@@ -7,6 +7,7 @@ import {
 import { createMerchantAuthApi } from './merchant/auth'
 import { createMerchantCatalogApi } from './merchant/catalog'
 import { createMerchantFinanceApi } from './merchant/finance'
+import { createMerchantInvoiceApi } from './merchantInvoiceApi'
 import type { CreateMerchantApiOptions, MerchantApiContext } from './merchant/shared'
 import { createMerchantTradeApi } from './merchant/trade'
 
@@ -15,6 +16,7 @@ export * from './merchant/auth'
 export * from './merchant/catalog'
 export * from './merchant/trade'
 export * from './merchant/finance'
+export * from './merchantInvoiceApi'
 
 export function createMerchantApi(options: CreateMerchantApiOptions = {}) {
   const baseUrl = options.baseUrl ?? ''
@@ -44,6 +46,7 @@ export function createMerchantApi(options: CreateMerchantApiOptions = {}) {
     ...createMerchantCatalogApi(ctx),
     ...createMerchantTradeApi(ctx),
     ...createMerchantFinanceApi(ctx),
+    ...createMerchantInvoiceApi(ctx),
   }
 }
 

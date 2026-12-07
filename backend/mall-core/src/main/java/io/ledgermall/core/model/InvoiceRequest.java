@@ -1,0 +1,43 @@
+package io.ledgermall.core.model;
+
+import java.time.Instant;
+
+public record InvoiceRequest(
+        long id,
+        String tenantId,
+        String invoiceNo,
+        long orderId,
+        String orderNo,
+        long memberId,
+        long merchantId,
+        InvoiceTitleType titleType,
+        String titleName,
+        String taxNo,
+        String registerAddress,
+        String registerPhone,
+        String bankName,
+        String bankAccount,
+        String buyerEmail,
+        long amountCents,
+        InvoiceStatus status,
+        String pdfObjectKey,
+        String pdfUrl,
+        String invoiceCode,
+        String invoiceNumber,
+        String redInvoiceCode,
+        String redInvoiceNumber,
+        String redPdfObjectKey,
+        String redPdfUrl,
+        String gatewayCode,
+        String gatewaySerialNo,
+        String rejectReason,
+        String operatorType,
+        Long operatorId,
+        Instant issuedAt,
+        Instant redFlushRequiredAt,
+        Instant redFlushedAt,
+        Instant rejectedAt,
+        long version,
+        Instant createdAt,
+        Instant updatedAt) {
+}

@@ -123,6 +123,15 @@ export const merchantRoutes: RouteRecordRaw[] = [
         },
       },
       {
+        path: 'invoices',
+        name: 'invoices',
+        component: () => import('@/views/invoices/InvoicesView.vue'),
+        meta: {
+          title: '电子发票管理',
+          allowedRoles: ['OWNER', 'OPERATOR'],
+        },
+      },
+      {
         path: 'settlements',
         name: 'settlements',
         component: () => import('@/views/settlements/SettlementsView.vue'),
