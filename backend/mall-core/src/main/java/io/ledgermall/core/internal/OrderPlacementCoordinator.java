@@ -28,6 +28,7 @@ import io.ledgermall.core.service.InventoryService;
 import io.ledgermall.core.spi.MallLedgerPort;
 import io.ledgermall.core.spi.MallLedgerPort.AccountSpec;
 import io.ledgermall.core.spi.MallLedgerPort.LedgerHoldRequest;
+import io.ledgermall.core.spi.MallMetricsPort;
 import io.ledgermall.core.spi.MallOutboxPort;
 import io.ledgermall.core.spi.PaymentGateway;
 import io.ledgermall.core.spi.PaymentGateway.CreatePaymentRequest;
@@ -74,6 +75,7 @@ final class OrderPlacementCoordinator {
     private final BizIdGenerator idGenerator;
     private final PointsDeductionPort pointsDeductionPort;
     private final SeckillLuaPort seckillLuaPort;
+    private final MallMetricsPort metricsPort;
     private final OrderRepository repository;
     private final SeckillRepository seckillRepository;
     private final OrderPricingPlanner pricingPlanner;
@@ -87,6 +89,7 @@ final class OrderPlacementCoordinator {
                               BizIdGenerator idGenerator,
                               PointsDeductionPort pointsDeductionPort,
                               SeckillLuaPort seckillLuaPort,
+                              MallMetricsPort metricsPort,
                               OrderRepository repository,
                               SeckillRepository seckillRepository,
                               OrderPricingPlanner pricingPlanner,
@@ -99,6 +102,7 @@ final class OrderPlacementCoordinator {
         this.idGenerator = idGenerator;
         this.pointsDeductionPort = pointsDeductionPort;
         this.seckillLuaPort = seckillLuaPort;
+        this.metricsPort = metricsPort;
         this.repository = repository;
         this.seckillRepository = seckillRepository;
         this.pricingPlanner = pricingPlanner;
@@ -191,6 +195,11 @@ final class OrderPlacementCoordinator {
                                                 .compose(res -> completePlaceOrderPhaseC(scope, res, openId, returnUrl));
                                     }
                                     return Future.failedFuture(cause);
+                                })
+                                .onSuccess(res -> {
+                                    if (!res.idempotentReplay()) {
+                                        metricsPort.recordOrderCreated();
+                                    }
                                 });
                     });
         });
@@ -417,6 +426,7 @@ final class OrderPlacementCoordinator {
                 return Future.succeededFuture(txResult);
             }
             return completeZeroAmountPayOrder(scope, payOrder.payOrderNo())
+                    .onSuccess(ignored -> metricsPort.recordPaymentResult(true))
                     .compose(ignored -> support.loadPayOrderAndDetails(scope.tenantId(), payOrder.payOrderNo()))
                     .map(loaded -> new PlaceOrderResult(
                             loaded.payOrder(), loaded.details(), null, txResult.idempotentReplay()));

@@ -42,6 +42,7 @@ import io.ledgermall.core.spi.GovernancePolicy;
 import io.ledgermall.core.spi.LogisticsTrackingPort;
 import io.ledgermall.core.spi.MallCachePort;
 import io.ledgermall.core.spi.MallLedgerPort;
+import io.ledgermall.core.spi.MallMetricsPort;
 import io.ledgermall.core.spi.MallOutboxPort;
 import io.ledgermall.core.spi.MerchantDebtHook;
 import io.ledgermall.core.spi.MerchantScopePolicy;
@@ -104,12 +105,17 @@ public final class MallExtension implements AdminExtension {
     private static final String LOGISTICS_API_KEY_KEY = "APP_MODULE_MALL_LOGISTICS_API_KEY";
     private static final String LOGISTICS_CUSTOMER_KEY = "APP_MODULE_MALL_LOGISTICS_CUSTOMER";
     private static final String LOGISTICS_CACHE_TTL_SECONDS_KEY = "APP_MODULE_MALL_LOGISTICS_CACHE_TTL_SECONDS";
+    private static final String METRICS_ENABLED_KEY = "APP_MODULE_MALL_METRICS_ENABLED";
+    private static final String METRICS_TOKEN_KEY = "APP_MODULE_MALL_METRICS_TOKEN";
+    private static final String METRICS_BASIC_AUTH_KEY = "APP_MODULE_MALL_METRICS_BASIC_AUTH";
+    private static final String METRICS_ALLOW_INTERNAL_KEY = "APP_MODULE_MALL_METRICS_ALLOW_INTERNAL";
 
     private MallHttpHandlers httpHandlers;
     private MallOpsReconcileService opsReconcileService;
     private MallPaymentCompensatorService compensatorService;
     private MallWebhookRoutes webhookRoutes;
     private MallMediaRoutes mediaRoutes;
+    private MallMetricsService metricsService;
 
     @Override
     public ModuleDescriptor descriptor() {
@@ -231,16 +237,29 @@ public final class MallExtension implements AdminExtension {
         context.registerService(DistributionService.class, distributionService);
         context.registerService(DistributionHook.class, distributionService);
 
+        var metricsConfig = new MallMetricsService.MetricsConfig(
+                parseBooleanSetting(context, METRICS_ENABLED_KEY, true),
+                resolveSetting(context, METRICS_TOKEN_KEY),
+                resolveSetting(context, METRICS_BASIC_AUTH_KEY),
+                parseBooleanSetting(context, METRICS_ALLOW_INTERNAL_KEY, true));
+        var metrics = new MallMetricsService(pool, metricsConfig);
+        context.registerService(MallMetricsService.class, metrics);
+        context.registerService(MallMetricsPort.class, metrics);
+
+        var outboxOpsService = new MallOutboxOpsService(pool);
+        context.registerService(MallOutboxOpsService.class, outboxOpsService);
+
         long autoReviewSeconds = parsePositiveLongSetting(
                 context, AUTO_REVIEW_SECONDS_KEY, DefaultOrderService.DEFAULT_AUTO_REVIEW_SECONDS);
         var orderService = OrderService.create(
                 pool, inventoryService, scopePolicy, governancePolicy,
                 orderSplitStrategy, promoAllocationStrategy, settlementStrategy,
                 paymentGatewayRegistry, ledgerPort, outboxPort, idGenerator, lifecycleHook,
-                merchantDebtHook, autoReviewSeconds, pointsDeductionPort, seckillLuaPort, distributionService);
+                merchantDebtHook, autoReviewSeconds, pointsDeductionPort, seckillLuaPort,
+                distributionService, metrics);
         context.registerService(OrderService.class, orderService);
 
-        var seckillService = SeckillService.create(pool, scopePolicy, seckillLuaPort, orderService);
+        var seckillService = SeckillService.create(pool, scopePolicy, seckillLuaPort, orderService, metrics);
         context.registerService(SeckillService.class, seckillService);
 
         var opsConfigService = OpsConfigService.create(pool);
@@ -267,7 +286,7 @@ public final class MallExtension implements AdminExtension {
                 pool, inventoryService, scopePolicy, governancePolicy, settlementStrategy,
                 paymentGatewayRegistry, ledgerPort, outboxPort, idGenerator,
                 afterSaleTimeoutOverrideSeconds, lifecycleHook, autoConfirmSeconds, merchantDebtHook,
-                pointsDeductionPort, distributionService);
+                pointsDeductionPort, distributionService, metrics);
         context.registerService(AfterSaleService.class, afterSaleService);
 
         boolean reconcileEnabled = parseBooleanSetting(context, OPS_RECONCILE_ENABLED_KEY, true);
@@ -369,6 +388,8 @@ public final class MallExtension implements AdminExtension {
         OpsConfigService opsConfigService = context.requireService(OpsConfigService.class);
         MediaService mediaService = context.requireService(MediaService.class);
         ObjectStoragePort objectStorage = context.requireService(ObjectStoragePort.class);
+        this.metricsService = context.requireService(MallMetricsService.class);
+        MallOutboxOpsService outboxOpsService = context.requireService(MallOutboxOpsService.class);
         this.opsReconcileService = context.requireService(MallOpsReconcileService.class);
 
         context.registerOutboxHandler(DefaultOrderService.TOPIC_ORDER_TIMEOUT_CLOSE,
@@ -408,6 +429,7 @@ public final class MallExtension implements AdminExtension {
                 logisticsService, favoriteService, mediaService,
                 guaranteeCatalogService, productReviewService, analyticsService,
                 seckillService, distributionService, opsConfigService,
+                metricsService, outboxOpsService,
                 authenticator);
         LOG.info("MallExtension initialized with scopePolicy={} and {} contract handlers",
                 scopePolicy.getClass().getSimpleName(), httpHandlers.handlers().size());
@@ -420,6 +442,9 @@ public final class MallExtension implements AdminExtension {
         }
         if (mediaRoutes != null) {
             mediaRoutes.register(rootRouter);
+        }
+        if (metricsService != null) {
+            rootRouter.get("/metrics").handler(metricsService::serve);
         }
     }
 

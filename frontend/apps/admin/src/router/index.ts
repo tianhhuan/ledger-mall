@@ -70,6 +70,16 @@ export const adminRoutes: RouteRecordRaw[] = [
         },
       },
       {
+        path: 'ops/health-outbox',
+        name: 'ops-health-outbox',
+        component: () => import('@/views/ops/HealthOutboxView.vue'),
+        meta: {
+          title: '系统健康与任务死信',
+          requiredModule: 'mall',
+          requiredPermission: 'mall:ops:read',
+        },
+      },
+      {
         path: 'ops/payment-channels',
         name: 'ops-payment-channels',
         component: () => import('@/views/ops/PaymentChannelsView.vue'),

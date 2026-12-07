@@ -150,7 +150,12 @@ final class MallContractTest {
             "mallAdminUpdateOpsSlot",
             "mallAdminDeleteOpsSlot",
             "mallAdminListAgreements",
-            "mallAdminUpsertAgreement");
+            "mallAdminUpsertAgreement",
+            // Phase A4 Prometheus observability & Outbox dead-letter governance (4 endpoints)
+            "mallAdminGetOpsHealthSummary",
+            "mallAdminListOutboxEvents",
+            "mallAdminRetryOutboxEvent",
+            "mallAdminBatchRetryOutboxEvents");
 
     private static final Set<String> EXPECTED_B2C_OPERATIONS = Set.of(
             "mallB2cAdminListTiers",
@@ -289,7 +294,7 @@ final class MallContractTest {
         List<Contract.Operation> mallOps = merged.operations().stream()
                 .filter(op -> op.extension() && op.path().startsWith("/api/v1/mall/"))
                 .toList();
-        assertEquals(133, mallOps.size());
+        assertEquals(137, mallOps.size());
         Set<String> expectedPathA = new java.util.HashSet<>(EXPECTED_OPERATIONS);
         expectedPathA.addAll(EXPECTED_B2C_OPERATIONS);
         assertEquals(expectedPathA, mallOps.stream().map(Contract.Operation::id).collect(Collectors.toSet()));
@@ -566,7 +571,7 @@ final class MallContractTest {
         List<Contract.Operation> mallOps = mergedB2b2c.operations().stream()
                 .filter(op -> op.extension() && op.path().startsWith("/api/v1/mall/"))
                 .toList();
-        assertEquals(211, mallOps.size());
+        assertEquals(215, mallOps.size());
 
         Set<String> expectedAll = new java.util.HashSet<>(EXPECTED_OPERATIONS);
         expectedAll.addAll(EXPECTED_B2B2C_OPERATIONS);

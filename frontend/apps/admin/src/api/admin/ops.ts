@@ -43,6 +43,15 @@ export type PlatformAgreementView = AdminSchemas['MallPlatformAgreementView']
 export type PlatformAgreementListResponse = AdminSchemas['MallAgreementListResponse']
 export type UpsertAgreementRequest = AdminSchemas['MallUpsertAgreementRequest']
 
+// System Health & Outbox Dead-Letter
+export type OpsHealthSummaryView = AdminSchemas['MallOpsHealthSummaryView']
+export type OutboxEventStatus = AdminSchemas['MallOutboxEventStatus']
+export type OutboxEventFilterStatus = AdminSchemas['MallOutboxEventFilterStatus']
+export type OutboxEventView = AdminSchemas['MallOutboxEventView']
+export type OutboxEventPage = AdminSchemas['MallOutboxEventPage']
+export type BatchRetryOutboxRequest = AdminSchemas['MallBatchRetryOutboxRequest']
+export type BatchRetryOutboxResponse = AdminSchemas['MallBatchRetryOutboxResponse']
+
 export function createAdminOpsApi({ client, tokenStore, fetchImpl, buildUrl }: AdminApiContext) {
   return {
     async getCaptcha(): Promise<CaptchaResponse> {
@@ -250,6 +259,38 @@ export function createAdminOpsApi({ client, tokenStore, fetchImpl, buildUrl }: A
       return unwrapData(
         await client.PUT('/api/v1/mall/admin/agreements/{agreementCode}', {
           params: { path: { agreementCode } },
+          body,
+        }),
+      )
+    },
+
+    // System Health & Outbox Dead-Letter Governance
+    async getOpsHealthSummary(): Promise<OpsHealthSummaryView> {
+      return unwrapData(await client.GET('/api/v1/mall/admin/ops/health-summary'))
+    },
+    async listOutboxEvents(query?: {
+      page?: number
+      pageSize?: number
+      status?: OutboxEventFilterStatus
+      topic?: string
+      bizKey?: string
+    }): Promise<OutboxEventPage> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/admin/ops/outbox-events', {
+          params: { query },
+        }),
+      )
+    },
+    async retryOutboxEvent(id: string): Promise<OutboxEventView> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/admin/ops/outbox-events/{id}/retry', {
+          params: { path: { id } },
+        }),
+      )
+    },
+    async batchRetryOutboxEvents(body: BatchRetryOutboxRequest): Promise<BatchRetryOutboxResponse> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/admin/ops/outbox-events/batch-retry', {
           body,
         }),
       )

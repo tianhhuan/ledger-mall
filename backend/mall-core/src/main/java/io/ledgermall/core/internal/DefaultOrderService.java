@@ -22,6 +22,7 @@ import io.ledgermall.core.service.SqlMerchantGuard;
 import io.ledgermall.core.spi.DistributionHook;
 import io.ledgermall.core.spi.GovernancePolicy;
 import io.ledgermall.core.spi.MallLedgerPort;
+import io.ledgermall.core.spi.MallMetricsPort;
 import io.ledgermall.core.spi.MallOutboxPort;
 import io.ledgermall.core.spi.MerchantDebtHook;
 import io.ledgermall.core.spi.MerchantScopePolicy;
@@ -159,6 +160,31 @@ public final class DefaultOrderService implements OrderService {
                                PointsDeductionPort pointsDeductionPort,
                                SeckillLuaPort seckillLuaPort,
                                DistributionHook distributionHook) {
+        this(pool, inventoryService, scopePolicy, governancePolicy, orderSplitStrategy,
+                promoAllocationStrategy, settlementStrategy, paymentGatewayRegistry,
+                ledgerPort, outboxPort, idGenerator, lifecycleHook, merchantDebtHook,
+                autoReviewSeconds, pointsDeductionPort, seckillLuaPort, distributionHook,
+                MallMetricsPort.NOOP);
+    }
+
+    public DefaultOrderService(Pool pool,
+                               InventoryService inventoryService,
+                               MerchantScopePolicy scopePolicy,
+                               GovernancePolicy governancePolicy,
+                               OrderSplitStrategy orderSplitStrategy,
+                               PromoAllocationStrategy promoAllocationStrategy,
+                               SettlementStrategy settlementStrategy,
+                               PaymentGatewayRegistry paymentGatewayRegistry,
+                               MallLedgerPort ledgerPort,
+                               MallOutboxPort outboxPort,
+                               BizIdGenerator idGenerator,
+                               OrderLifecycleHook lifecycleHook,
+                               MerchantDebtHook merchantDebtHook,
+                               long autoReviewSeconds,
+                               PointsDeductionPort pointsDeductionPort,
+                               SeckillLuaPort seckillLuaPort,
+                               DistributionHook distributionHook,
+                               MallMetricsPort metricsPort) {
         this.pool = Objects.requireNonNull(pool, "pool");
         Objects.requireNonNull(inventoryService, "inventoryService");
         this.merchantGuard = new SqlMerchantGuard(Objects.requireNonNull(scopePolicy, "scopePolicy"));
@@ -176,6 +202,7 @@ public final class DefaultOrderService implements OrderService {
         PointsDeductionPort effPoints = pointsDeductionPort == null ? PointsDeductionPort.NOOP : pointsDeductionPort;
         SeckillLuaPort effSeckillLua = seckillLuaPort == null ? SeckillLuaPort.NOOP : seckillLuaPort;
         DistributionHook effDist = distributionHook == null ? DistributionHook.NOOP : distributionHook;
+        MallMetricsPort effMetrics = metricsPort == null ? MallMetricsPort.NOOP : metricsPort;
 
         CouponRepository couponRepository = new CouponRepository();
         ShippingTemplateRepository shippingTemplateRepository = new ShippingTemplateRepository();
@@ -190,10 +217,10 @@ public final class DefaultOrderService implements OrderService {
                 seckillRepository, this.support);
         this.placementCoordinator = new OrderPlacementCoordinator(
                 this.pool, inventoryService, paymentGatewayRegistry, ledgerPort, outboxPort, idGenerator,
-                effPoints, effSeckillLua, this.repository, seckillRepository, this.pricingPlanner, this.support);
+                effPoints, effSeckillLua, effMetrics, this.repository, seckillRepository, this.pricingPlanner, this.support);
         this.paymentCoordinator = new OrderPaymentCoordinator(
                 this.pool, inventoryService, settlementStrategy, paymentGatewayRegistry, ledgerPort, outboxPort,
-                effPoints, effSeckillLua, this.repository, seckillRepository, this.support);
+                effPoints, effSeckillLua, effMetrics, this.repository, seckillRepository, this.support);
         this.completionCoordinator = new OrderCompletionCoordinator(
                 this.pool, settlementStrategy, ledgerPort, outboxPort, effLifecycle, effDebt,
                 effAutoReview, effDist, this.repository, afterSaleRepository, this.support);

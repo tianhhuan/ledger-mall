@@ -36,6 +36,8 @@ final class MallMarketingOpsHandlers {
     private final SeckillService seckillService;
     private final DistributionService distributionService;
     private final OpsConfigService opsConfigService;
+    private final MallMetricsService metricsService;
+    private final MallOutboxOpsService outboxOpsService;
 
     MallMarketingOpsHandlers(CouponService couponService,
                              MallOpsReconcileService opsReconcileService,
@@ -44,7 +46,9 @@ final class MallMarketingOpsHandlers {
                              MallAnalyticsService analyticsService,
                              SeckillService seckillService,
                              DistributionService distributionService,
-                             OpsConfigService opsConfigService) {
+                             OpsConfigService opsConfigService,
+                             MallMetricsService metricsService,
+                             MallOutboxOpsService outboxOpsService) {
         this.couponService = Objects.requireNonNull(couponService, "couponService");
         this.opsReconcileService = Objects.requireNonNull(opsReconcileService, "opsReconcileService");
         this.channelOpsService = Objects.requireNonNull(channelOpsService, "channelOpsService");
@@ -53,6 +57,8 @@ final class MallMarketingOpsHandlers {
         this.seckillService = Objects.requireNonNull(seckillService, "seckillService");
         this.distributionService = Objects.requireNonNull(distributionService, "distributionService");
         this.opsConfigService = Objects.requireNonNull(opsConfigService, "opsConfigService");
+        this.metricsService = Objects.requireNonNull(metricsService, "metricsService");
+        this.outboxOpsService = Objects.requireNonNull(outboxOpsService, "outboxOpsService");
     }
 
     Map<String, Function<RoutingContext, Future<?>>> handlers() {
@@ -97,7 +103,11 @@ final class MallMarketingOpsHandlers {
                 Map.entry("mallAdminUpdateOpsSlot", this::adminUpdateOpsSlot),
                 Map.entry("mallAdminDeleteOpsSlot", this::adminDeleteOpsSlot),
                 Map.entry("mallAdminListAgreements", this::adminListAgreements),
-                Map.entry("mallAdminUpsertAgreement", this::adminUpsertAgreement));
+                Map.entry("mallAdminUpsertAgreement", this::adminUpsertAgreement),
+                Map.entry("mallAdminGetOpsHealthSummary", this::adminGetOpsHealthSummary),
+                Map.entry("mallAdminListOutboxEvents", this::adminListOutboxEvents),
+                Map.entry("mallAdminRetryOutboxEvent", this::adminRetryOutboxEvent),
+                Map.entry("mallAdminBatchRetryOutboxEvents", this::adminBatchRetryOutboxEvents));
     }
 
     private Future<JsonObject> adminCreateCouponTemplate(RoutingContext ctx) {
@@ -558,5 +568,51 @@ final class MallMarketingOpsHandlers {
                         body.getString("title"), body.getString("content"),
                         body.getString("versionNo"), body.getString("status"))
                 .map(MallCoreJson::platformAgreement);
+    }
+
+    private Future<JsonObject> adminGetOpsHealthSummary(RoutingContext ctx) {
+        MallHttpSupport.requireAdminPrincipal(ctx);
+        return metricsService.healthSummaryJson();
+    }
+
+    private Future<JsonObject> adminListOutboxEvents(RoutingContext ctx) {
+        MallHttpSupport.requireAdminPrincipal(ctx);
+        Map<String, Object> params = MallHttpSupport.parameters(ctx);
+        int page = ((Number) params.getOrDefault("page", 1)).intValue();
+        int pageSize = ((Number) params.getOrDefault("pageSize", 20)).intValue();
+        String status = (String) params.get("status");
+        String topic = (String) params.get("topic");
+        String bizKey = (String) params.get("bizKey");
+        return outboxOpsService.listEvents(page, pageSize, status, topic, bizKey);
+    }
+
+    private Future<JsonObject> adminRetryOutboxEvent(RoutingContext ctx) {
+        AuthPrincipal principal = MallHttpSupport.requireAdminPrincipal(ctx);
+        long id = MallHttpSupport.parsePositiveId(ctx.pathParam("id"));
+        String requestId = ctx.get("requestId");
+        String ip = ctx.request().remoteAddress() == null ? null : ctx.request().remoteAddress().hostAddress();
+        String userAgent = ctx.request().getHeader("User-Agent");
+        return outboxOpsService.retryEvent(id, principal, requestId, ip, userAgent);
+    }
+
+    private Future<JsonObject> adminBatchRetryOutboxEvents(RoutingContext ctx) {
+        AuthPrincipal principal = MallHttpSupport.requireAdminPrincipal(ctx);
+        JsonObject body = MallHttpSupport.body(ctx);
+        var rawIds = body.getJsonArray("ids");
+        var ids = new java.util.ArrayList<Long>();
+        if (rawIds != null) {
+            for (int i = 0; i < rawIds.size(); i++) {
+                Object val = rawIds.getValue(i);
+                if (val == null) {
+                    ids.add(null);
+                } else {
+                    ids.add(MallHttpSupport.parsePositiveIdFromField(String.valueOf(val), "ids[" + i + "]"));
+                }
+            }
+        }
+        String requestId = ctx.get("requestId");
+        String ip = ctx.request().remoteAddress() == null ? null : ctx.request().remoteAddress().hostAddress();
+        String userAgent = ctx.request().getHeader("User-Agent");
+        return outboxOpsService.batchRetryEvents(ids, principal, requestId, ip, userAgent);
     }
 }

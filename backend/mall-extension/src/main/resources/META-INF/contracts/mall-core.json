@@ -4653,6 +4653,148 @@
           }
         }
       }
+    },
+    "/api/v1/mall/admin/ops/health-summary" : {
+      "get" : {
+        "operationId" : "mallAdminGetOpsHealthSummary",
+        "x-extension" : true,
+        "x-permission" : "mall:ops:read",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallOpsHealthSummaryView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/admin/ops/outbox-events" : {
+      "get" : {
+        "operationId" : "mallAdminListOutboxEvents",
+        "x-extension" : true,
+        "x-permission" : "mall:ops:read",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "$ref" : "#/components/parameters/Page"
+        }, {
+          "$ref" : "#/components/parameters/PageSize"
+        }, {
+          "name" : "status",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "$ref" : "#/components/schemas/MallOutboxEventFilterStatus"
+          }
+        }, {
+          "name" : "topic",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 64
+          }
+        }, {
+          "name" : "bizKey",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 128
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallOutboxEventPage"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/admin/ops/outbox-events/{id}/retry" : {
+      "post" : {
+        "operationId" : "mallAdminRetryOutboxEvent",
+        "x-extension" : true,
+        "x-permission" : "mall:ops:write",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/Id"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallOutboxEventView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/admin/ops/outbox-events/batch-retry" : {
+      "post" : {
+        "operationId" : "mallAdminBatchRetryOutboxEvents",
+        "x-extension" : true,
+        "x-permission" : "mall:ops:write",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "requestBody" : {
+          "required" : true,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MallBatchRetryOutboxRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallBatchRetryOutboxResponse"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
     }
   },
   "components" : {
@@ -9906,6 +10048,218 @@
         "properties" : {
           "deleted" : {
             "type" : "boolean"
+          }
+        }
+      },
+      "MallOpsHealthSummaryView" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "httpRequestsTotal", "httpLatencyP95Ms", "httpLatencyP99Ms", "ordersCreatedTotal", "paymentSuccessTotal", "paymentFailedTotal", "seckillHitTotal", "seckillRateLimitedTotal", "afterSalesCreatedTotal", "afterSalesArbitrationAdvanceTotal", "outboxPendingCount", "outboxRetryingCount", "outboxDeadCount", "reconcileLastDiscrepancyCount", "paymentCompensatePendingCount", "capturedAt" ],
+        "properties" : {
+          "httpRequestsTotal" : {
+            "type" : "integer",
+            "format" : "int64",
+            "minimum" : 0
+          },
+          "httpLatencyP95Ms" : {
+            "type" : "number",
+            "minimum" : 0
+          },
+          "httpLatencyP99Ms" : {
+            "type" : "number",
+            "minimum" : 0
+          },
+          "ordersCreatedTotal" : {
+            "type" : "integer",
+            "format" : "int64",
+            "minimum" : 0
+          },
+          "paymentSuccessTotal" : {
+            "type" : "integer",
+            "format" : "int64",
+            "minimum" : 0
+          },
+          "paymentFailedTotal" : {
+            "type" : "integer",
+            "format" : "int64",
+            "minimum" : 0
+          },
+          "seckillHitTotal" : {
+            "type" : "integer",
+            "format" : "int64",
+            "minimum" : 0
+          },
+          "seckillRateLimitedTotal" : {
+            "type" : "integer",
+            "format" : "int64",
+            "minimum" : 0
+          },
+          "afterSalesCreatedTotal" : {
+            "type" : "integer",
+            "format" : "int64",
+            "minimum" : 0
+          },
+          "afterSalesArbitrationAdvanceTotal" : {
+            "type" : "integer",
+            "format" : "int64",
+            "minimum" : 0
+          },
+          "outboxPendingCount" : {
+            "type" : "integer",
+            "format" : "int64",
+            "minimum" : 0
+          },
+          "outboxRetryingCount" : {
+            "type" : "integer",
+            "format" : "int64",
+            "minimum" : 0
+          },
+          "outboxDeadCount" : {
+            "type" : "integer",
+            "format" : "int64",
+            "minimum" : 0
+          },
+          "reconcileLastDiscrepancyCount" : {
+            "type" : "integer",
+            "format" : "int64",
+            "minimum" : 0
+          },
+          "paymentCompensatePendingCount" : {
+            "type" : "integer",
+            "format" : "int64",
+            "minimum" : 0
+          },
+          "capturedAt" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          }
+        }
+      },
+      "MallOutboxEventStatus" : {
+        "type" : "string",
+        "enum" : [ "PENDING", "DONE", "DEAD" ]
+      },
+      "MallOutboxEventFilterStatus" : {
+        "type" : "string",
+        "enum" : [ "ABNORMAL", "DEAD", "FAILED", "PENDING", "DONE" ]
+      },
+      "MallOutboxEventView" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "id", "topic", "bizKey", "status", "retryCount", "maxRetries", "availableAt", "createdAt", "updatedAt" ],
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "topic" : {
+            "type" : "string",
+            "maxLength" : 64
+          },
+          "bizKey" : {
+            "type" : "string",
+            "maxLength" : 128
+          },
+          "payload" : {
+            "type" : [ "object", "null" ],
+            "additionalProperties" : true
+          },
+          "status" : {
+            "$ref" : "#/components/schemas/MallOutboxEventStatus"
+          },
+          "retryCount" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "maxRetries" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "availableAt" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          },
+          "lockedUntil" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/UtcTimestamp"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "lockOwner" : {
+            "type" : [ "string", "null" ]
+          },
+          "lastError" : {
+            "type" : [ "string", "null" ]
+          },
+          "traceId" : {
+            "type" : [ "string", "null" ]
+          },
+          "createdAt" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          },
+          "updatedAt" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          }
+        }
+      },
+      "MallOutboxEventPage" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "items", "total", "page", "pageSize" ],
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/MallOutboxEventView"
+            }
+          },
+          "total" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "page" : {
+            "$ref" : "#/components/schemas/PageNumber"
+          },
+          "pageSize" : {
+            "$ref" : "#/components/schemas/PageSize"
+          }
+        }
+      },
+      "MallBatchRetryOutboxRequest" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "ids" ],
+        "properties" : {
+          "ids" : {
+            "type" : "array",
+            "minItems" : 1,
+            "maxItems" : 100,
+            "items" : {
+              "$ref" : "#/components/schemas/Id"
+            }
+          }
+        }
+      },
+      "MallBatchRetryOutboxResponse" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "requestedCount", "retriedCount", "skippedCount", "retriedIds" ],
+        "properties" : {
+          "requestedCount" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "retriedCount" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "skippedCount" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "retriedIds" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Id"
+            }
           }
         }
       }

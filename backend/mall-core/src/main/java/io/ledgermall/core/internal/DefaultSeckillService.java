@@ -15,6 +15,7 @@ import io.ledgermall.core.model.SeckillItemStatus;
 import io.ledgermall.core.service.OrderService;
 import io.ledgermall.core.service.SeckillService;
 import io.ledgermall.core.service.SqlMerchantGuard;
+import io.ledgermall.core.spi.MallMetricsPort;
 import io.ledgermall.core.spi.MerchantScopePolicy;
 import io.ledgermall.core.spi.SeckillLuaPort;
 import io.vertx.core.Future;
@@ -35,15 +36,23 @@ public final class DefaultSeckillService implements SeckillService {
     private final SqlMerchantGuard merchantGuard;
     private final SeckillLuaPort luaPort;
     private final OrderService orderService;
+    private final MallMetricsPort metricsPort;
     private final SeckillRepository repository = new SeckillRepository();
 
     public DefaultSeckillService(Pool pool, MerchantScopePolicy scopePolicy,
                                  SeckillLuaPort luaPort, OrderService orderService) {
+        this(pool, scopePolicy, luaPort, orderService, MallMetricsPort.NOOP);
+    }
+
+    public DefaultSeckillService(Pool pool, MerchantScopePolicy scopePolicy,
+                                 SeckillLuaPort luaPort, OrderService orderService,
+                                 MallMetricsPort metricsPort) {
         this.pool = Objects.requireNonNull(pool, "pool");
         this.scopePolicy = Objects.requireNonNull(scopePolicy, "scopePolicy");
         this.merchantGuard = new SqlMerchantGuard(scopePolicy);
         this.luaPort = luaPort == null ? SeckillLuaPort.NOOP : luaPort;
         this.orderService = Objects.requireNonNull(orderService, "orderService");
+        this.metricsPort = metricsPort == null ? MallMetricsPort.NOOP : metricsPort;
     }
 
     @Override
@@ -288,7 +297,21 @@ public final class DefaultSeckillService implements SeckillService {
                     baseCommand.buyerRemark(),
                     baseCommand.ttlSeconds(),
                     baseCommand.receiverRegionCode());
-            return orderService.placeOrder(scope, memberId, cmd);
+            return orderService.placeOrder(scope, memberId, cmd)
+                    .onSuccess(res -> {
+                        if (!res.idempotentReplay()) {
+                            metricsPort.recordSeckillHit();
+                        }
+                    })
+                    .onFailure(err -> {
+                        if (err instanceof MallException me && switch (me.code()) {
+                            case SECKILL_ONCE_LIMIT_EXCEEDED, SECKILL_USER_LIMIT_EXCEEDED,
+                                 SECKILL_OUT_OF_STOCK, SECKILL_NOT_ACTIVE -> true;
+                            default -> false;
+                        }) {
+                            metricsPort.recordSeckillRateLimited();
+                        }
+                    });
         });
     }
 

@@ -10,6 +10,7 @@ import io.ledgermall.core.model.SeckillActivityDetail;
 import io.ledgermall.core.model.SeckillActivityStatus;
 import io.ledgermall.core.model.SeckillItem;
 import io.ledgermall.core.model.SeckillItemStatus;
+import io.ledgermall.core.spi.MallMetricsPort;
 import io.ledgermall.core.spi.MerchantScopePolicy;
 import io.ledgermall.core.spi.SeckillLuaPort;
 import io.vertx.core.Future;
@@ -45,6 +46,12 @@ public interface SeckillService {
 
     static SeckillService create(Pool pool, MerchantScopePolicy scopePolicy,
                                  SeckillLuaPort luaPort, OrderService orderService) {
-        return new DefaultSeckillService(pool, scopePolicy, luaPort, orderService);
+        return create(pool, scopePolicy, luaPort, orderService, MallMetricsPort.NOOP);
+    }
+
+    static SeckillService create(Pool pool, MerchantScopePolicy scopePolicy,
+                                 SeckillLuaPort luaPort, OrderService orderService,
+                                 MallMetricsPort metricsPort) {
+        return new DefaultSeckillService(pool, scopePolicy, luaPort, orderService, metricsPort);
     }
 }

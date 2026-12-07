@@ -34,6 +34,7 @@ final class MallHttpHandlers {
     private final MallMemberCatalogHandlers memberCatalogHandlers;
     private final MallTradeHandlers tradeHandlers;
     private final MallMarketingOpsHandlers marketingOpsHandlers;
+    private final MallMetricsService metricsService;
 
     MallHttpHandlers(MemberService memberService,
                      CategoryService categoryService,
@@ -60,7 +61,10 @@ final class MallHttpHandlers {
                      SeckillService seckillService,
                      DistributionService distributionService,
                      OpsConfigService opsConfigService,
+                     MallMetricsService metricsService,
+                     MallOutboxOpsService outboxOpsService,
                      MallRealmAuthenticator authenticator) {
+        this.metricsService = metricsService;
         this.memberProfileHandlers = new MallMemberProfileHandlers(
                 memberService,
                 regionService,
@@ -90,7 +94,9 @@ final class MallHttpHandlers {
                 analyticsService,
                 seckillService,
                 distributionService,
-                opsConfigService);
+                opsConfigService,
+                metricsService,
+                outboxOpsService);
     }
 
     Map<String, Function<RoutingContext, Future<?>>> handlers() {
@@ -101,9 +107,20 @@ final class MallHttpHandlers {
         operations.putAll(marketingOpsHandlers.handlers());
         return operations.entrySet().stream().collect(Collectors.toUnmodifiableMap(
                 Map.Entry::getKey,
-                entry -> ctx -> Future.succeededFuture(ctx)
-                        .compose(req -> entry.getValue().apply(req).map(val -> (Object) val))
-                        .recover(MallHttpSupport::mapFailure)));
+                entry -> ctx -> {
+                    long startedNanos = System.nanoTime();
+                    if (metricsService != null) {
+                        ctx.addEndHandler(end -> {
+                            int status = end.failed() || !ctx.response().ended()
+                                    ? 499
+                                    : ctx.response().getStatusCode();
+                            metricsService.recordHttpRequest(entry.getKey(), status, System.nanoTime() - startedNanos);
+                        });
+                    }
+                    return Future.succeededFuture(ctx)
+                            .compose(req -> entry.getValue().apply(req).map(val -> (Object) val))
+                            .recover(MallHttpSupport::mapFailure);
+                }));
     }
 
     public static Throwable mapThrowable(Throwable failure) {

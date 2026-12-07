@@ -4052,6 +4052,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mall/admin/ops/health-summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** B 端查询系统健康与交易异步指标摘要 */
+        get: operations["mallAdminGetOpsHealthSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/ops/outbox-events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** B 端分页查询 Outbox 异常/死信事件 */
+        get: operations["mallAdminListOutboxEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/ops/outbox-events/{id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** B 端单条重置 Outbox 异常/死信事件为待投递重试 */
+        post: operations["mallAdminRetryOutboxEvent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/ops/outbox-events/batch-retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** B 端批量重置 Outbox 异常/死信事件为待投递重试 */
+        post: operations["mallAdminBatchRetryOutboxEvents"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mall/b2b2c/onboarding/applications": {
         parameters: {
             query?: never;
@@ -8908,6 +8976,74 @@ export interface components {
         };
         MallDeleteResult: {
             deleted: boolean;
+        };
+        MallOpsHealthSummaryView: {
+            /** Format: int64 */
+            httpRequestsTotal: number;
+            httpLatencyP95Ms: number;
+            httpLatencyP99Ms: number;
+            /** Format: int64 */
+            ordersCreatedTotal: number;
+            /** Format: int64 */
+            paymentSuccessTotal: number;
+            /** Format: int64 */
+            paymentFailedTotal: number;
+            /** Format: int64 */
+            seckillHitTotal: number;
+            /** Format: int64 */
+            seckillRateLimitedTotal: number;
+            /** Format: int64 */
+            afterSalesCreatedTotal: number;
+            /** Format: int64 */
+            afterSalesArbitrationAdvanceTotal: number;
+            /** Format: int64 */
+            outboxPendingCount: number;
+            /** Format: int64 */
+            outboxRetryingCount: number;
+            /** Format: int64 */
+            outboxDeadCount: number;
+            /** Format: int64 */
+            reconcileLastDiscrepancyCount: number;
+            /** Format: int64 */
+            paymentCompensatePendingCount: number;
+            capturedAt: components["schemas"]["UtcTimestamp"];
+        };
+        /** @enum {string} */
+        MallOutboxEventStatus: "PENDING" | "DONE" | "DEAD";
+        /** @enum {string} */
+        MallOutboxEventFilterStatus: "ABNORMAL" | "DEAD" | "FAILED" | "PENDING" | "DONE";
+        MallOutboxEventView: {
+            id: components["schemas"]["Id"];
+            topic: string;
+            bizKey: string;
+            payload?: {
+                [key: string]: unknown;
+            } | null;
+            status: components["schemas"]["MallOutboxEventStatus"];
+            retryCount: number;
+            maxRetries: number;
+            availableAt: components["schemas"]["UtcTimestamp"];
+            lockedUntil?: components["schemas"]["UtcTimestamp"] | null;
+            lockOwner?: string | null;
+            lastError?: string | null;
+            traceId?: string | null;
+            createdAt: components["schemas"]["UtcTimestamp"];
+            updatedAt: components["schemas"]["UtcTimestamp"];
+        };
+        MallOutboxEventPage: {
+            items: components["schemas"]["MallOutboxEventView"][];
+            total: number;
+            page: components["schemas"]["PageNumber"];
+            pageSize: components["schemas"]["PageSize"];
+        };
+        MallBatchRetryOutboxRequest: {
+            ids: components["schemas"]["Id"][];
+        };
+        MallBatchRetryOutboxResponse: {
+            requestedCount: number;
+            retriedCount: number;
+            skippedCount: number;
+            retriedIds: components["schemas"]["Id"][];
         };
         MallMerchantSpuSaleStatusRequest: {
             /** @enum {string} */
@@ -17625,6 +17761,104 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MallPlatformAgreementView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminGetOpsHealthSummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallOpsHealthSummaryView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminListOutboxEvents: {
+        parameters: {
+            query?: {
+                /** @description 页码，从 1 开始。 */
+                page?: components["parameters"]["Page"];
+                /** @description 每页条目数，默认 20。 */
+                pageSize?: components["parameters"]["PageSize"];
+                status?: components["schemas"]["MallOutboxEventFilterStatus"];
+                topic?: string;
+                bizKey?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallOutboxEventPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminRetryOutboxEvent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 重置成功（幂等）。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallOutboxEventView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminBatchRetryOutboxEvents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallBatchRetryOutboxRequest"];
+            };
+        };
+        responses: {
+            /** @description 批量重置成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallBatchRetryOutboxResponse"];
                 };
             };
             default: components["responses"]["Error"];

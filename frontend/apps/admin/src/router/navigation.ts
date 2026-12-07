@@ -63,6 +63,15 @@ export const ADMIN_NAVIGATION: AdminNavGroup[] = [
         requiredPermission: 'mall:ops:read',
       },
       {
+        id: 'ops-health-outbox',
+        title: '系统健康与任务死信',
+        path: '/ops/health-outbox',
+        routeName: 'ops-health-outbox',
+        icon: 'reconcile',
+        requiredModule: 'mall',
+        requiredPermission: 'mall:ops:read',
+      },
+      {
         id: 'ops-payment-channels',
         title: '支付通道与T+1对账',
         path: '/ops/payment-channels',

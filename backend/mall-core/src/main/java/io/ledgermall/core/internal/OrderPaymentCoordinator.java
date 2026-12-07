@@ -13,6 +13,7 @@ import io.ledgermall.core.model.TimeoutCloseResult;
 import io.ledgermall.core.service.InventoryService;
 import io.ledgermall.core.spi.MallLedgerPort;
 import io.ledgermall.core.spi.MallLedgerPort.AccountSpec;
+import io.ledgermall.core.spi.MallMetricsPort;
 import io.ledgermall.core.spi.MallOutboxPort;
 import io.ledgermall.core.spi.PaymentGateway;
 import io.ledgermall.core.spi.PaymentGateway.CallbackPaymentStatus;
@@ -58,6 +59,7 @@ final class OrderPaymentCoordinator {
     private final MallOutboxPort outboxPort;
     private final PointsDeductionPort pointsDeductionPort;
     private final SeckillLuaPort seckillLuaPort;
+    private final MallMetricsPort metricsPort;
     private final OrderRepository repository;
     private final SeckillRepository seckillRepository;
     private final OrderSupport support;
@@ -70,6 +72,7 @@ final class OrderPaymentCoordinator {
                             MallOutboxPort outboxPort,
                             PointsDeductionPort pointsDeductionPort,
                             SeckillLuaPort seckillLuaPort,
+                            MallMetricsPort metricsPort,
                             OrderRepository repository,
                             SeckillRepository seckillRepository,
                             OrderSupport support) {
@@ -81,6 +84,7 @@ final class OrderPaymentCoordinator {
         this.outboxPort = outboxPort;
         this.pointsDeductionPort = pointsDeductionPort;
         this.seckillLuaPort = seckillLuaPort;
+        this.metricsPort = metricsPort;
         this.repository = repository;
         this.seckillRepository = seckillRepository;
         this.support = support;
@@ -94,7 +98,8 @@ final class OrderPaymentCoordinator {
             String channelCode = requireNonBlank(channel, "channel", 32);
             PaymentGateway gateway = paymentGatewayRegistry.require(channelCode);
             return gateway.verifyAndParseCallback(scope, rawCallback)
-                    .compose(verified -> captureVerifiedPayment(scope, channelCode, verified));
+                    .compose(verified -> captureVerifiedPayment(scope, channelCode, verified))
+                    .onFailure(err -> metricsPort.recordPaymentResult(false));
         });
     }
 
@@ -105,6 +110,7 @@ final class OrderPaymentCoordinator {
             require(verified != null, "verified", "verified callback is required");
             String channelCode = requireNonBlank(channel, "channel", 32);
             if (verified.status() != CallbackPaymentStatus.SUCCEEDED) {
+                metricsPort.recordPaymentResult(false);
                 return support.loadPayOrderAndOrders(scope.tenantId(), verified.payOrderNo())
                         .map(loaded -> new PaymentCallbackResult(loaded.payOrder(), loaded.orders(), false));
             }
@@ -267,7 +273,14 @@ final class OrderPaymentCoordinator {
                         ? Future.succeededFuture(Map.of())
                         : ledgerPort.ensureAccounts(scope, specs);
                 return accountsFuture.compose(resolvedAccounts -> executeCaptureTx(
-                        scope, payOrderNo, gatewayTradeNo, paidAmountCents, plansByOrderNo, resolvedAccounts));
+                        scope, payOrderNo, gatewayTradeNo, paidAmountCents, plansByOrderNo, resolvedAccounts))
+                        .onSuccess(res -> {
+                            if (!res.idempotentReplay()
+                                    && res.payOrder() != null
+                                    && res.payOrder().status() == PayOrderStatus.PAID) {
+                                metricsPort.recordPaymentResult(true);
+                            }
+                        });
             });
         });
     }

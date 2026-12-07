@@ -20,6 +20,7 @@ import io.ledgermall.core.service.SqlMerchantGuard;
 import io.ledgermall.core.spi.DistributionHook;
 import io.ledgermall.core.spi.GovernancePolicy;
 import io.ledgermall.core.spi.MallLedgerPort;
+import io.ledgermall.core.spi.MallMetricsPort;
 import io.ledgermall.core.spi.MallOutboxPort;
 import io.ledgermall.core.spi.MerchantDebtHook;
 import io.ledgermall.core.spi.MerchantScopePolicy;
@@ -47,6 +48,7 @@ public final class DefaultAfterSaleService implements AfterSaleService {
     private final AfterSaleApplyCoordinator applyCoordinator;
     private final AfterSaleRefundExecutor refundExecutor;
     private final AfterSaleStateTransitions stateTransitions;
+    private final MallMetricsPort metricsPort;
 
     public DefaultAfterSaleService(Pool pool,
                                    InventoryService inventoryService,
@@ -115,6 +117,28 @@ public final class DefaultAfterSaleService implements AfterSaleService {
                                    MerchantDebtHook merchantDebtHook,
                                    PointsDeductionPort pointsDeductionPort,
                                    DistributionHook distributionHook) {
+        this(pool, inventoryService, scopePolicy, governancePolicy, settlementStrategy,
+                paymentGatewayRegistry, ledgerPort, outboxPort, idGenerator,
+                merchantTimeoutOverrideSeconds, lifecycleHook, autoConfirmSeconds, merchantDebtHook,
+                pointsDeductionPort, distributionHook, MallMetricsPort.NOOP);
+    }
+
+    public DefaultAfterSaleService(Pool pool,
+                                   InventoryService inventoryService,
+                                   MerchantScopePolicy scopePolicy,
+                                   GovernancePolicy governancePolicy,
+                                   SettlementStrategy settlementStrategy,
+                                   PaymentGatewayRegistry paymentGatewayRegistry,
+                                   MallLedgerPort ledgerPort,
+                                   MallOutboxPort outboxPort,
+                                   BizIdGenerator idGenerator,
+                                   long merchantTimeoutOverrideSeconds,
+                                   OrderLifecycleHook lifecycleHook,
+                                   long autoConfirmSeconds,
+                                   MerchantDebtHook merchantDebtHook,
+                                   PointsDeductionPort pointsDeductionPort,
+                                   DistributionHook distributionHook,
+                                   MallMetricsPort metricsPort) {
         this.pool = Objects.requireNonNull(pool, "pool");
         Objects.requireNonNull(inventoryService, "inventoryService");
         Objects.requireNonNull(scopePolicy, "scopePolicy");
@@ -132,6 +156,7 @@ public final class DefaultAfterSaleService implements AfterSaleService {
         MerchantDebtHook effDebt = merchantDebtHook == null ? MerchantDebtHook.NOOP : merchantDebtHook;
         PointsDeductionPort effPoints = pointsDeductionPort == null ? PointsDeductionPort.NOOP : pointsDeductionPort;
         DistributionHook effDist = distributionHook == null ? DistributionHook.NOOP : distributionHook;
+        this.metricsPort = metricsPort == null ? MallMetricsPort.NOOP : metricsPort;
 
         this.support = new AfterSaleSupport(
                 this.orderRepository, this.repository, outboxPort, effDist, effAutoConfirm);
@@ -153,7 +178,12 @@ public final class DefaultAfterSaleService implements AfterSaleService {
 
     @Override
     public Future<AfterSaleDetail> apply(MallScope scope, long memberId, ApplyAfterSaleCommand command) {
-        return applyCoordinator.apply(scope, memberId, command);
+        return applyCoordinator.apply(scope, memberId, command)
+                .onSuccess(detail -> {
+                    if (!detail.idempotentReplay()) {
+                        metricsPort.recordAfterSaleCreated();
+                    }
+                });
     }
 
     @Override
@@ -256,7 +286,12 @@ public final class DefaultAfterSaleService implements AfterSaleService {
 
     @Override
     public Future<AfterSaleDetail> arbitrate(MallScope scope, String afterSaleNo, ArbitrateAfterSaleCommand command) {
-        return stateTransitions.arbitrate(scope, afterSaleNo, command);
+        return stateTransitions.arbitrate(scope, afterSaleNo, command)
+                .onSuccess(detail -> {
+                    if (detail.afterSale() != null && detail.afterSale().receivableAdvanceFlag()) {
+                        metricsPort.recordAfterSaleArbitrationAdvance();
+                    }
+                });
     }
 
     @Override

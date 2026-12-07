@@ -77,6 +77,7 @@ describe('Dynamic module discovery & route guard matrix', () => {
     expect(b2cPaths).toEqual([
       '/',
       '/ops/reconcile',
+      '/ops/health-outbox',
       '/ops/payment-channels',
       '/ops/slots-agreements',
       '/members',
@@ -101,6 +102,7 @@ describe('Dynamic module discovery & route guard matrix', () => {
     expect(b2b2cPaths).toEqual([
       '/',
       '/ops/reconcile',
+      '/ops/health-outbox',
       '/ops/payment-channels',
       '/ops/slots-agreements',
       '/members',

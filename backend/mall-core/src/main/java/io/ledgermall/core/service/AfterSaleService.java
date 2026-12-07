@@ -17,6 +17,7 @@ import io.ledgermall.core.model.PageResult;
 import io.ledgermall.core.spi.DistributionHook;
 import io.ledgermall.core.spi.GovernancePolicy;
 import io.ledgermall.core.spi.MallLedgerPort;
+import io.ledgermall.core.spi.MallMetricsPort;
 import io.ledgermall.core.spi.MallOutboxPort;
 import io.ledgermall.core.spi.MerchantDebtHook;
 import io.ledgermall.core.spi.MerchantScopePolicy;
@@ -136,10 +137,33 @@ public interface AfterSaleService {
                                    MerchantDebtHook merchantDebtHook,
                                    PointsDeductionPort pointsDeductionPort,
                                    DistributionHook distributionHook) {
+        return create(
+                pool, inventoryService, scopePolicy, governancePolicy, settlementStrategy,
+                paymentGatewayRegistry, ledgerPort, outboxPort, idGenerator,
+                merchantTimeoutOverrideSeconds, lifecycleHook, autoConfirmSeconds, merchantDebtHook,
+                pointsDeductionPort, distributionHook, MallMetricsPort.NOOP);
+    }
+
+    static AfterSaleService create(Pool pool,
+                                   InventoryService inventoryService,
+                                   MerchantScopePolicy scopePolicy,
+                                   GovernancePolicy governancePolicy,
+                                   SettlementStrategy settlementStrategy,
+                                   PaymentGatewayRegistry paymentGatewayRegistry,
+                                   MallLedgerPort ledgerPort,
+                                   MallOutboxPort outboxPort,
+                                   BizIdGenerator idGenerator,
+                                   long merchantTimeoutOverrideSeconds,
+                                   OrderLifecycleHook lifecycleHook,
+                                   long autoConfirmSeconds,
+                                   MerchantDebtHook merchantDebtHook,
+                                   PointsDeductionPort pointsDeductionPort,
+                                   DistributionHook distributionHook,
+                                   MallMetricsPort metricsPort) {
         return new DefaultAfterSaleService(
                 pool, inventoryService, scopePolicy, governancePolicy, settlementStrategy,
                 paymentGatewayRegistry, ledgerPort, outboxPort, idGenerator,
                 merchantTimeoutOverrideSeconds, lifecycleHook, autoConfirmSeconds, merchantDebtHook,
-                pointsDeductionPort, distributionHook);
+                pointsDeductionPort, distributionHook, metricsPort);
     }
 }

@@ -18,6 +18,7 @@ import io.ledgermall.core.model.TimeoutCloseResult;
 import io.ledgermall.core.spi.DistributionHook;
 import io.ledgermall.core.spi.GovernancePolicy;
 import io.ledgermall.core.spi.MallLedgerPort;
+import io.ledgermall.core.spi.MallMetricsPort;
 import io.ledgermall.core.spi.MallOutboxPort;
 import io.ledgermall.core.spi.MerchantDebtHook;
 import io.ledgermall.core.spi.MerchantScopePolicy;
@@ -162,10 +163,36 @@ public interface OrderService {
                                PointsDeductionPort pointsDeductionPort,
                                SeckillLuaPort seckillLuaPort,
                                DistributionHook distributionHook) {
+        return create(pool, inventoryService, scopePolicy, governancePolicy,
+                orderSplitStrategy, promoAllocationStrategy, settlementStrategy,
+                paymentGatewayRegistry, ledgerPort, outboxPort, idGenerator, lifecycleHook,
+                merchantDebtHook, autoReviewSeconds, pointsDeductionPort, seckillLuaPort,
+                distributionHook, MallMetricsPort.NOOP);
+    }
+
+    static OrderService create(Pool pool,
+                               InventoryService inventoryService,
+                               MerchantScopePolicy scopePolicy,
+                               GovernancePolicy governancePolicy,
+                               OrderSplitStrategy orderSplitStrategy,
+                               PromoAllocationStrategy promoAllocationStrategy,
+                               SettlementStrategy settlementStrategy,
+                               PaymentGatewayRegistry paymentGatewayRegistry,
+                               MallLedgerPort ledgerPort,
+                               MallOutboxPort outboxPort,
+                               BizIdGenerator idGenerator,
+                               OrderLifecycleHook lifecycleHook,
+                               MerchantDebtHook merchantDebtHook,
+                               long autoReviewSeconds,
+                               PointsDeductionPort pointsDeductionPort,
+                               SeckillLuaPort seckillLuaPort,
+                               DistributionHook distributionHook,
+                               MallMetricsPort metricsPort) {
         return new DefaultOrderService(
                 pool, inventoryService, scopePolicy, governancePolicy,
                 orderSplitStrategy, promoAllocationStrategy, settlementStrategy,
                 paymentGatewayRegistry, ledgerPort, outboxPort, idGenerator, lifecycleHook,
-                merchantDebtHook, autoReviewSeconds, pointsDeductionPort, seckillLuaPort, distributionHook);
+                merchantDebtHook, autoReviewSeconds, pointsDeductionPort, seckillLuaPort,
+                distributionHook, metricsPort);
     }
 }
