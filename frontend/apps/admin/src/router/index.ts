@@ -254,7 +254,7 @@ export function createAdminRouter(
   options: { history?: RouterHistory } = {},
 ) {
   const router = createRouter({
-    history: options.history ?? createWebHistory(),
+    history: options.history ?? createWebHistory(import.meta.env.BASE_URL),
     routes: adminRoutes,
     scrollBehavior: () => ({ top: 0 }),
   })

@@ -6,6 +6,7 @@ import { defineConfig, loadEnv, type ProxyOptions } from 'vite'
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
   const target = env.VITE_API_TARGET || 'http://127.0.0.1:8080'
+  const base = env.VITE_BASE_PATH || '/'
   const backend: ProxyOptions = {
     target,
     changeOrigin: true,
@@ -16,6 +17,7 @@ export default defineConfig(({ mode }) => {
   }
 
   return {
+    base,
     plugins: [vue(), tailwindcss()],
     resolve: {
       alias: {
