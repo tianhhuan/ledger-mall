@@ -4256,6 +4256,108 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mall/admin/notifications/channels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 平台管理端查询多渠道通知适配器运行时状态（密钥脱敏） */
+        get: operations["mallAdminListNotificationChannels"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/notifications/templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 平台管理端查询通知模板列表 */
+        get: operations["mallAdminListNotificationTemplates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/notifications/templates/{eventType}/{channel}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 平台管理端新增或更新通知渠道模板及开关 */
+        put: operations["mallAdminUpsertNotificationTemplate"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/notifications/templates/{eventType}/{channel}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 平台管理端测试发送通知模板 */
+        post: operations["mallAdminTestNotificationTemplate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/notifications/delivery-logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 平台管理端分页查询外部通知投递日志 */
+        get: operations["mallAdminListNotificationDeliveryLogs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/notifications/delivery-logs/{logId}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 平台管理端手动重发失败的外部通知投递记录 */
+        post: operations["mallAdminRetryNotificationDeliveryLog"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mall/admin/b2c/tiers": {
         parameters: {
             query?: never;
@@ -8064,6 +8166,96 @@ export interface components {
         MallNotificationReadAllResponse: {
             /** Format: int64 */
             updatedCount: number;
+        };
+        /** @enum {string} */
+        MallNotificationChannel: "IN_APP" | "SMS" | "EMAIL" | "WEBHOOK";
+        /** @enum {string} */
+        MallNotificationDeliveryStatus: "PENDING" | "SENT" | "FAILED";
+        MallNotificationChannelStatusView: {
+            channel: components["schemas"]["MallNotificationChannel"];
+            provider: string;
+            configured: boolean;
+            sandboxMode: boolean;
+            maskedEndpoint: string | null;
+        };
+        MallNotificationChannelListResponse: {
+            items: components["schemas"]["MallNotificationChannelStatusView"][];
+        };
+        MallNotificationTemplateView: {
+            id: components["schemas"]["Id"];
+            eventType: string;
+            channel: components["schemas"]["MallNotificationChannel"];
+            enabled: boolean;
+            titleTemplate: string;
+            contentTemplate: string;
+            smsTemplateCode: string | null;
+            signName: string | null;
+            webhookTarget: string | null;
+            remark: string | null;
+            createdAt: components["schemas"]["UtcTimestamp"];
+            updatedAt: components["schemas"]["UtcTimestamp"];
+        };
+        MallNotificationTemplateListResponse: {
+            items: components["schemas"]["MallNotificationTemplateView"][];
+        };
+        MallUpsertNotificationTemplateRequest: {
+            enabled: boolean;
+            titleTemplate: string;
+            contentTemplate: string;
+            smsTemplateCode?: string | null;
+            signName?: string | null;
+            webhookTarget?: string | null;
+            remark?: string | null;
+        };
+        MallTestNotificationTemplateRequest: {
+            /** @enum {string|null} */
+            recipientRealm?: "mall" | "merchant" | "admin" | null;
+            recipientId?: string | null;
+            target?: string | null;
+            bizNo?: string | null;
+            variables?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        MallTestNotificationTemplateResponse: {
+            success: boolean;
+            channel: components["schemas"]["MallNotificationChannel"];
+            provider: string;
+            latencyMs: number;
+            renderedTitle: string;
+            renderedContent: string;
+            errorCode: string | null;
+            errorMessage: string | null;
+            deliveryLogId: string | null;
+        };
+        MallNotificationDeliveryLogView: {
+            id: components["schemas"]["Id"];
+            eventType: string;
+            channel: components["schemas"]["MallNotificationChannel"];
+            /** @enum {string} */
+            recipientRealm: "mall" | "merchant" | "admin";
+            recipientId: components["schemas"]["Id"];
+            recipientTarget: string | null;
+            bizNo: string;
+            title: string;
+            content: string;
+            status: components["schemas"]["MallNotificationDeliveryStatus"];
+            provider: string;
+            latencyMs: number;
+            errorCode: string | null;
+            errorMessage: string | null;
+            retryCount: number;
+            maxRetries: number;
+            nextRetryAt: components["schemas"]["UtcTimestamp"] | null;
+            sentAt: components["schemas"]["UtcTimestamp"] | null;
+            createdAt: components["schemas"]["UtcTimestamp"];
+            updatedAt: components["schemas"]["UtcTimestamp"];
+        };
+        MallNotificationDeliveryLogPage: {
+            items: components["schemas"]["MallNotificationDeliveryLogView"][];
+            total: number;
+            page: components["schemas"]["PageNumber"];
+            pageSize: components["schemas"]["PageSize"];
         };
         /** @enum {string} */
         MallB2cTierStatus: "ACTIVE" | "DISABLED";
@@ -16662,6 +16854,160 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MallNotificationReadAllResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminListNotificationChannels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallNotificationChannelListResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminListNotificationTemplates: {
+        parameters: {
+            query?: {
+                eventType?: string;
+                channel?: components["schemas"]["MallNotificationChannel"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallNotificationTemplateListResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminUpsertNotificationTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                eventType: string;
+                channel: components["schemas"]["MallNotificationChannel"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallUpsertNotificationTemplateRequest"];
+            };
+        };
+        responses: {
+            /** @description 保存成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallNotificationTemplateView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminTestNotificationTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                eventType: string;
+                channel: components["schemas"]["MallNotificationChannel"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["MallTestNotificationTemplateRequest"];
+            };
+        };
+        responses: {
+            /** @description 测试发送已执行。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallTestNotificationTemplateResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminListNotificationDeliveryLogs: {
+        parameters: {
+            query?: {
+                /** @description 页码，从 1 开始。 */
+                page?: components["parameters"]["Page"];
+                /** @description 每页条目数，默认 20。 */
+                pageSize?: components["parameters"]["PageSize"];
+                channel?: components["schemas"]["MallNotificationChannel"];
+                status?: components["schemas"]["MallNotificationDeliveryStatus"];
+                eventType?: string;
+                bizNo?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallNotificationDeliveryLogPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminRetryNotificationDeliveryLog: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                logId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 重发已执行。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallNotificationDeliveryLogView"];
                 };
             };
             default: components["responses"]["Error"];

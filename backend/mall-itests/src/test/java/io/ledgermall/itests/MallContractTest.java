@@ -164,7 +164,14 @@ final class MallContractTest {
             "mallAdminGetNotificationUnreadCount",
             "mallAdminListNotifications",
             "mallAdminMarkNotificationRead",
-            "mallAdminMarkAllNotificationsRead");
+            "mallAdminMarkAllNotificationsRead",
+            // Phase C2 Multi-channel notification templates & delivery logs (6 core endpoints)
+            "mallAdminListNotificationChannels",
+            "mallAdminListNotificationTemplates",
+            "mallAdminUpsertNotificationTemplate",
+            "mallAdminTestNotificationTemplate",
+            "mallAdminListNotificationDeliveryLogs",
+            "mallAdminRetryNotificationDeliveryLog");
 
     private static final Set<String> EXPECTED_B2C_OPERATIONS = Set.of(
             "mallB2cAdminListTiers",
@@ -308,7 +315,7 @@ final class MallContractTest {
         List<Contract.Operation> mallOps = merged.operations().stream()
                 .filter(op -> op.extension() && op.path().startsWith("/api/v1/mall/"))
                 .toList();
-        assertEquals(145, mallOps.size());
+        assertEquals(151, mallOps.size());
         Set<String> expectedPathA = new java.util.HashSet<>(EXPECTED_OPERATIONS);
         expectedPathA.addAll(EXPECTED_B2C_OPERATIONS);
         assertEquals(expectedPathA, mallOps.stream().map(Contract.Operation::id).collect(Collectors.toSet()));
@@ -598,7 +605,7 @@ final class MallContractTest {
         List<Contract.Operation> mallOps = mergedB2b2c.operations().stream()
                 .filter(op -> op.extension() && op.path().startsWith("/api/v1/mall/"))
                 .toList();
-        assertEquals(227, mallOps.size());
+        assertEquals(233, mallOps.size());
 
         Set<String> expectedAll = new java.util.HashSet<>(EXPECTED_OPERATIONS);
         expectedAll.addAll(EXPECTED_B2B2C_OPERATIONS);

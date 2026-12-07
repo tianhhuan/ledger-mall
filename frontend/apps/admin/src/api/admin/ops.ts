@@ -52,6 +52,17 @@ export type OutboxEventPage = AdminSchemas['MallOutboxEventPage']
 export type BatchRetryOutboxRequest = AdminSchemas['MallBatchRetryOutboxRequest']
 export type BatchRetryOutboxResponse = AdminSchemas['MallBatchRetryOutboxResponse']
 
+// Multi-channel Notification Templates & Delivery Logs
+export type NotificationChannel = AdminSchemas['MallNotificationChannel']
+export type NotificationDeliveryStatus = AdminSchemas['MallNotificationDeliveryStatus']
+export type NotificationChannelStatusView = AdminSchemas['MallNotificationChannelStatusView']
+export type NotificationTemplateView = AdminSchemas['MallNotificationTemplateView']
+export type UpsertNotificationTemplateRequest = AdminSchemas['MallUpsertNotificationTemplateRequest']
+export type TestNotificationTemplateRequest = AdminSchemas['MallTestNotificationTemplateRequest']
+export type TestNotificationTemplateResponse = AdminSchemas['MallTestNotificationTemplateResponse']
+export type NotificationDeliveryLogView = AdminSchemas['MallNotificationDeliveryLogView']
+export type NotificationDeliveryLogPage = AdminSchemas['MallNotificationDeliveryLogPage']
+
 export function createAdminOpsApi({ client, tokenStore, fetchImpl, buildUrl }: AdminApiContext) {
   return {
     async getCaptcha(): Promise<CaptchaResponse> {
@@ -323,6 +334,66 @@ export function createAdminOpsApi({ client, tokenStore, fetchImpl, buildUrl }: A
       return unwrapData(
         await client.POST('/api/v1/mall/admin/notifications/read-all', {
           body: eventType ? { eventType } : {},
+        }),
+      )
+    },
+    async listNotificationChannels(): Promise<NotificationChannelStatusView[]> {
+      const res = unwrapData(await client.GET('/api/v1/mall/admin/notifications/channels'))
+      return res.items
+    },
+    async listNotificationTemplates(query?: {
+      eventType?: string
+      channel?: NotificationChannel
+    }): Promise<NotificationTemplateView[]> {
+      const res = unwrapData(
+        await client.GET('/api/v1/mall/admin/notifications/templates', {
+          params: { query },
+        }),
+      )
+      return res.items
+    },
+    async upsertNotificationTemplate(
+      eventType: string,
+      channel: NotificationChannel,
+      body: UpsertNotificationTemplateRequest,
+    ): Promise<NotificationTemplateView> {
+      return unwrapData(
+        await client.PUT('/api/v1/mall/admin/notifications/templates/{eventType}/{channel}', {
+          params: { path: { eventType, channel } },
+          body,
+        }),
+      )
+    },
+    async testNotificationTemplate(
+      eventType: string,
+      channel: NotificationChannel,
+      body?: TestNotificationTemplateRequest,
+    ): Promise<TestNotificationTemplateResponse> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/admin/notifications/templates/{eventType}/{channel}/test', {
+          params: { path: { eventType, channel } },
+          body: body ?? {},
+        }),
+      )
+    },
+    async listNotificationDeliveryLogs(query?: {
+      page?: number
+      pageSize?: number
+      channel?: NotificationChannel
+      status?: NotificationDeliveryStatus
+      eventType?: string
+      bizNo?: string
+    }): Promise<NotificationDeliveryLogPage> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/admin/notifications/delivery-logs', {
+          params: { query },
+        }),
+      )
+    },
+    async retryNotificationDeliveryLog(logId: string): Promise<NotificationDeliveryLogView> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/admin/notifications/delivery-logs/{logId}/retry', {
+          params: { path: { logId } },
         }),
       )
     },

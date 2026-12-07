@@ -81,6 +81,15 @@ export const ADMIN_NAVIGATION: AdminNavGroup[] = [
         requiredPermission: 'mall:ops:read',
       },
       {
+        id: 'ops-notification-channels',
+        title: '多渠道通知与模板',
+        path: '/ops/notification-channels',
+        routeName: 'ops-notification-channels',
+        icon: 'opsConfig',
+        requiredModule: 'mall',
+        requiredPermission: 'mall:notification:read',
+      },
+      {
         id: 'ops-slots-agreements',
         title: '首页运营位与协议',
         path: '/ops/slots-agreements',

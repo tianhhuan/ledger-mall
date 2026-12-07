@@ -3676,6 +3676,201 @@ paths:
                 $ref: '#/components/schemas/MallNotificationReadAllResponse'
         default:
           $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/notifications/channels:
+    get:
+      tags:
+        - MallAdminNotifications
+      operationId: mallAdminListNotificationChannels
+      summary: 平台管理端查询多渠道通知适配器运行时状态（密钥脱敏）
+      x-extension: true
+      x-permission: mall:notification:read
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallNotificationChannelListResponse'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/notifications/templates:
+    get:
+      tags:
+        - MallAdminNotifications
+      operationId: mallAdminListNotificationTemplates
+      summary: 平台管理端查询通知模板列表
+      x-extension: true
+      x-permission: mall:notification:read
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: eventType
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 64
+        - name: channel
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/MallNotificationChannel'
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallNotificationTemplateListResponse'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/notifications/templates/{eventType}/{channel}:
+    put:
+      tags:
+        - MallAdminNotifications
+      operationId: mallAdminUpsertNotificationTemplate
+      summary: 平台管理端新增或更新通知渠道模板及开关
+      x-extension: true
+      x-permission: mall:notification:write
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: eventType
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 64
+        - name: channel
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/MallNotificationChannel'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallUpsertNotificationTemplateRequest'
+      responses:
+        '200':
+          description: 保存成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallNotificationTemplateView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/notifications/templates/{eventType}/{channel}/test:
+    post:
+      tags:
+        - MallAdminNotifications
+      operationId: mallAdminTestNotificationTemplate
+      summary: 平台管理端测试发送通知模板
+      x-extension: true
+      x-permission: mall:notification:write
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: eventType
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 64
+        - name: channel
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/MallNotificationChannel'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallTestNotificationTemplateRequest'
+      responses:
+        '200':
+          description: 测试发送已执行。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallTestNotificationTemplateResponse'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/notifications/delivery-logs:
+    get:
+      tags:
+        - MallAdminNotifications
+      operationId: mallAdminListNotificationDeliveryLogs
+      summary: 平台管理端分页查询外部通知投递日志
+      x-extension: true
+      x-permission: mall:notification:read
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: channel
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/MallNotificationChannel'
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/MallNotificationDeliveryStatus'
+        - name: eventType
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 64
+        - name: bizNo
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 128
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallNotificationDeliveryLogPage'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/notifications/delivery-logs/{logId}/retry:
+    post:
+      tags:
+        - MallAdminNotifications
+      operationId: mallAdminRetryNotificationDeliveryLog
+      summary: 平台管理端手动重发失败的外部通知投递记录
+      x-extension: true
+      x-permission: mall:notification:write
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: logId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: 重发已执行。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallNotificationDeliveryLogView'
+        default:
+          $ref: '#/components/responses/Error'
 components:
   securitySchemes:
     mallBearerAuth:
@@ -9086,3 +9281,340 @@ components:
           type: integer
           format: int64
           minimum: 0
+    MallNotificationChannel:
+      type: string
+      enum:
+        - IN_APP
+        - SMS
+        - EMAIL
+        - WEBHOOK
+    MallNotificationDeliveryStatus:
+      type: string
+      enum:
+        - PENDING
+        - SENT
+        - FAILED
+    MallNotificationChannelStatusView:
+      type: object
+      additionalProperties: false
+      required:
+        - channel
+        - provider
+        - configured
+        - sandboxMode
+        - maskedEndpoint
+      properties:
+        channel:
+          $ref: '#/components/schemas/MallNotificationChannel'
+        provider:
+          type: string
+          maxLength: 32
+        configured:
+          type: boolean
+        sandboxMode:
+          type: boolean
+        maskedEndpoint:
+          type:
+            - string
+            - 'null'
+          maxLength: 255
+    MallNotificationChannelListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallNotificationChannelStatusView'
+    MallNotificationTemplateView:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - eventType
+        - channel
+        - enabled
+        - titleTemplate
+        - contentTemplate
+        - smsTemplateCode
+        - signName
+        - webhookTarget
+        - remark
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        eventType:
+          type: string
+          maxLength: 64
+        channel:
+          $ref: '#/components/schemas/MallNotificationChannel'
+        enabled:
+          type: boolean
+        titleTemplate:
+          type: string
+          maxLength: 200
+        contentTemplate:
+          type: string
+          maxLength: 1000
+        smsTemplateCode:
+          type:
+            - string
+            - 'null'
+          maxLength: 128
+        signName:
+          type:
+            - string
+            - 'null'
+          maxLength: 64
+        webhookTarget:
+          type:
+            - string
+            - 'null'
+          maxLength: 32
+        remark:
+          type:
+            - string
+            - 'null'
+          maxLength: 255
+        createdAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+        updatedAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+    MallNotificationTemplateListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallNotificationTemplateView'
+    MallUpsertNotificationTemplateRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - enabled
+        - titleTemplate
+        - contentTemplate
+      properties:
+        enabled:
+          type: boolean
+        titleTemplate:
+          type: string
+          minLength: 1
+          maxLength: 200
+        contentTemplate:
+          type: string
+          minLength: 1
+          maxLength: 1000
+        smsTemplateCode:
+          type:
+            - string
+            - 'null'
+          maxLength: 128
+        signName:
+          type:
+            - string
+            - 'null'
+          maxLength: 64
+        webhookTarget:
+          type:
+            - string
+            - 'null'
+          maxLength: 32
+        remark:
+          type:
+            - string
+            - 'null'
+          maxLength: 255
+    MallTestNotificationTemplateRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        recipientRealm:
+          type:
+            - string
+            - 'null'
+          enum:
+            - mall
+            - merchant
+            - admin
+            - null
+        recipientId:
+          type:
+            - string
+            - 'null'
+        target:
+          type:
+            - string
+            - 'null'
+          maxLength: 255
+        bizNo:
+          type:
+            - string
+            - 'null'
+          maxLength: 128
+        variables:
+          type:
+            - object
+            - 'null'
+          additionalProperties: true
+    MallTestNotificationTemplateResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - success
+        - channel
+        - provider
+        - latencyMs
+        - renderedTitle
+        - renderedContent
+        - errorCode
+        - errorMessage
+        - deliveryLogId
+      properties:
+        success:
+          type: boolean
+        channel:
+          $ref: '#/components/schemas/MallNotificationChannel'
+        provider:
+          type: string
+          maxLength: 32
+        latencyMs:
+          type: integer
+          minimum: 0
+        renderedTitle:
+          type: string
+          maxLength: 200
+        renderedContent:
+          type: string
+          maxLength: 1000
+        errorCode:
+          type:
+            - string
+            - 'null'
+          maxLength: 64
+        errorMessage:
+          type:
+            - string
+            - 'null'
+          maxLength: 512
+        deliveryLogId:
+          type:
+            - string
+            - 'null'
+    MallNotificationDeliveryLogView:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - eventType
+        - channel
+        - recipientRealm
+        - recipientId
+        - recipientTarget
+        - bizNo
+        - title
+        - content
+        - status
+        - provider
+        - latencyMs
+        - errorCode
+        - errorMessage
+        - retryCount
+        - maxRetries
+        - nextRetryAt
+        - sentAt
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        eventType:
+          type: string
+          maxLength: 64
+        channel:
+          $ref: '#/components/schemas/MallNotificationChannel'
+        recipientRealm:
+          type: string
+          enum:
+            - mall
+            - merchant
+            - admin
+        recipientId:
+          $ref: '#/components/schemas/Id'
+        recipientTarget:
+          type:
+            - string
+            - 'null'
+          maxLength: 255
+        bizNo:
+          type: string
+          maxLength: 128
+        title:
+          type: string
+          maxLength: 200
+        content:
+          type: string
+          maxLength: 1000
+        status:
+          $ref: '#/components/schemas/MallNotificationDeliveryStatus'
+        provider:
+          type: string
+          maxLength: 32
+        latencyMs:
+          type: integer
+          minimum: 0
+        errorCode:
+          type:
+            - string
+            - 'null'
+          maxLength: 64
+        errorMessage:
+          type:
+            - string
+            - 'null'
+          maxLength: 512
+        retryCount:
+          type: integer
+          minimum: 0
+        maxRetries:
+          type: integer
+          minimum: 0
+        nextRetryAt:
+          anyOf:
+            - $ref: '#/components/schemas/UtcTimestamp'
+            - type: 'null'
+        sentAt:
+          anyOf:
+            - $ref: '#/components/schemas/UtcTimestamp'
+            - type: 'null'
+        createdAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+        updatedAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+    MallNotificationDeliveryLogPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - total
+        - page
+        - pageSize
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallNotificationDeliveryLogView'
+        total:
+          type: integer
+          minimum: 0
+        page:
+          $ref: '#/components/schemas/PageNumber'
+        pageSize:
+          $ref: '#/components/schemas/PageSize'

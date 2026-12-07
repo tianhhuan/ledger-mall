@@ -30,6 +30,7 @@ import io.ledgermall.core.service.MediaService;
 import io.ledgermall.core.service.MemberAddressService;
 import io.ledgermall.core.service.MemberService;
 import io.ledgermall.core.service.NotificationService;
+import io.ledgermall.core.service.NotificationTemplateService;
 import io.ledgermall.core.service.OpsConfigService;
 import io.ledgermall.core.service.OrderService;
 import io.ledgermall.core.service.ProductReviewService;
@@ -97,6 +98,10 @@ public final class MallExtension implements AdminExtension {
     private static final String PAYMENT_COMPENSATE_ENABLED_KEY = "APP_MODULE_MALL_PAYMENT_COMPENSATE_ENABLED";
     private static final String PAYMENT_COMPENSATE_INTERVAL_SECONDS_KEY =
             "APP_MODULE_MALL_PAYMENT_COMPENSATE_INTERVAL_SECONDS";
+    private static final String NOTIFICATION_RETRY_ENABLED_KEY =
+            "APP_MODULE_MALL_NOTIFICATION_RETRY_ENABLED";
+    private static final String NOTIFICATION_RETRY_INTERVAL_SECONDS_KEY =
+            "APP_MODULE_MALL_NOTIFICATION_RETRY_INTERVAL_SECONDS";
     private static final String S3_ENDPOINT_KEY = "APP_MODULE_MALL_S3_ENDPOINT";
     private static final String S3_BUCKET_KEY = "APP_MODULE_MALL_S3_BUCKET";
     private static final String S3_REGION_KEY = "APP_MODULE_MALL_S3_REGION";
@@ -119,6 +124,7 @@ public final class MallExtension implements AdminExtension {
     private MallWebhookRoutes webhookRoutes;
     private MallMediaRoutes mediaRoutes;
     private MallMetricsService metricsService;
+    private MallNotificationDeliveryOpsService notificationDeliveryOpsService;
 
     @Override
     public ModuleDescriptor descriptor() {
@@ -306,6 +312,22 @@ public final class MallExtension implements AdminExtension {
         context.registerService(NotificationChannelSender.class, inAppNotificationSender);
         var notificationService = NotificationService.create(pool);
         context.registerService(NotificationService.class, notificationService);
+        var notificationTemplateService = NotificationTemplateService.create(pool);
+        context.registerService(NotificationTemplateService.class, notificationTemplateService);
+
+        var channelConfigs = NotificationChannelConfigLoader.load(key -> resolveSetting(context, key));
+        var smsSender = new SmsNotificationSender(vertx, pool, channelConfigs.sms());
+        var emailSender = new EmailNotificationSender(vertx, channelConfigs.email());
+        var webhookSender = new WebhookNotificationSender(vertx, channelConfigs.webhook());
+        List<NotificationChannelSender> allNotificationSenders = List.of(
+                inAppNotificationSender, smsSender, emailSender, webhookSender);
+        boolean notifRetryEnabled = parseBooleanSetting(context, NOTIFICATION_RETRY_ENABLED_KEY, true);
+        long notifRetryIntervalSeconds = parsePositiveLongSetting(
+                context, NOTIFICATION_RETRY_INTERVAL_SECONDS_KEY, 30L);
+        this.notificationDeliveryOpsService = new MallNotificationDeliveryOpsService(
+                vertx, notificationTemplateService, allNotificationSenders,
+                notifRetryEnabled, notifRetryIntervalSeconds);
+        context.registerService(MallNotificationDeliveryOpsService.class, notificationDeliveryOpsService);
 
         var channelOpsService = new MallChannelOpsService(pool, paymentGatewayRegistry, ledgerPort, idGenerator);
         context.registerService(MallChannelOpsService.class, channelOpsService);
@@ -413,10 +435,22 @@ public final class MallExtension implements AdminExtension {
 
         Pool pool = context.requireService(Pool.class);
         NotificationService notificationService = context.requireService(NotificationService.class);
+        NotificationTemplateService notificationTemplateService =
+                context.requireService(NotificationTemplateService.class);
         NotificationChannelSender inAppSender = context.requireService(NotificationChannelSender.class);
-        var notificationOutboxHandler = new MallNotificationOutboxHandler(pool, List.of(inAppSender));
+        var channelConfigs = NotificationChannelConfigLoader.load(key -> resolveSetting(context, key));
+        List<NotificationChannelSender> allSenders = List.of(
+                inAppSender,
+                new SmsNotificationSender(vertx, pool, channelConfigs.sms()),
+                new EmailNotificationSender(vertx, channelConfigs.email()),
+                new WebhookNotificationSender(vertx, channelConfigs.webhook()));
+        var notificationOutboxHandler = new MallNotificationOutboxHandler(
+                pool, allSenders, notificationTemplateService);
         for (String topic : MallNotificationOutboxHandler.SUPPORTED_TOPICS) {
             context.registerOutboxHandler(topic, notificationOutboxHandler);
+        }
+        if (notificationDeliveryOpsService != null) {
+            notificationDeliveryOpsService.start();
         }
 
         opsReconcileService.start();
@@ -446,6 +480,7 @@ public final class MallExtension implements AdminExtension {
                 guaranteeCatalogService, productReviewService, analyticsService,
                 seckillService, distributionService, opsConfigService,
                 metricsService, outboxOpsService, notificationService,
+                notificationTemplateService, notificationDeliveryOpsService,
                 authenticator);
         LOG.info("MallExtension initialized with scopePolicy={} and {} contract handlers",
                 scopePolicy.getClass().getSimpleName(), httpHandlers.handlers().size());
@@ -466,6 +501,9 @@ public final class MallExtension implements AdminExtension {
 
     @Override
     public Future<Void> stop() {
+        if (notificationDeliveryOpsService != null) {
+            notificationDeliveryOpsService.stop();
+        }
         if (compensatorService != null) {
             compensatorService.stop();
         }

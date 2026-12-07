@@ -90,6 +90,16 @@ export const adminRoutes: RouteRecordRaw[] = [
         },
       },
       {
+        path: 'ops/notification-channels',
+        name: 'ops-notification-channels',
+        component: () => import('@/views/ops/NotificationChannelsView.vue'),
+        meta: {
+          title: '多渠道通知与模板',
+          requiredModule: 'mall',
+          requiredPermission: 'mall:notification:read',
+        },
+      },
+      {
         path: 'ops/slots-agreements',
         name: 'ops-slots-agreements',
         component: () => import('@/views/ops/OpsSlotsAgreementsView.vue'),

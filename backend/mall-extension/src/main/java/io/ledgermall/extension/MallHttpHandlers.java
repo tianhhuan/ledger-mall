@@ -15,6 +15,7 @@ import io.ledgermall.core.service.MediaService;
 import io.ledgermall.core.service.MemberAddressService;
 import io.ledgermall.core.service.MemberService;
 import io.ledgermall.core.service.NotificationService;
+import io.ledgermall.core.service.NotificationTemplateService;
 import io.ledgermall.core.service.OpsConfigService;
 import io.ledgermall.core.service.OrderService;
 import io.ledgermall.core.service.ProductReviewService;
@@ -66,6 +67,8 @@ final class MallHttpHandlers {
                      MallMetricsService metricsService,
                      MallOutboxOpsService outboxOpsService,
                      NotificationService notificationService,
+                     NotificationTemplateService notificationTemplateService,
+                     MallNotificationDeliveryOpsService notificationDeliveryOpsService,
                      MallRealmAuthenticator authenticator) {
         this.metricsService = metricsService;
         this.memberProfileHandlers = new MallMemberProfileHandlers(
@@ -100,7 +103,8 @@ final class MallHttpHandlers {
                 opsConfigService,
                 metricsService,
                 outboxOpsService);
-        this.notificationHandlers = new MallNotificationHandlers(notificationService);
+        this.notificationHandlers = new MallNotificationHandlers(
+                notificationService, notificationTemplateService, notificationDeliveryOpsService);
     }
 
     Map<String, Function<RoutingContext, Future<?>>> handlers() {

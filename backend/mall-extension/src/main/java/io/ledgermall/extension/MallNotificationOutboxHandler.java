@@ -6,9 +6,13 @@ import io.ledgermall.core.internal.DefaultAfterSaleService;
 import io.ledgermall.core.internal.DefaultOrderService;
 import io.ledgermall.core.internal.DefaultShipmentService;
 import io.ledgermall.core.service.AfterSaleService;
+import io.ledgermall.core.internal.NotificationTemplateRenderer;
+import io.ledgermall.core.model.NotificationTemplate;
 import io.ledgermall.core.service.NotificationService;
+import io.ledgermall.core.service.NotificationTemplateService;
 import io.ledgermall.core.spi.NotificationChannelSender;
 import io.ledgermall.core.spi.NotificationChannelSender.NotificationDispatchCommand;
+import io.ledgermall.core.spi.NotificationDeliveryException;
 import io.vertx.core.Future;
 import io.vertx.core.json.JsonObject;
 import io.vertx.sqlclient.Pool;
@@ -18,7 +22,11 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Unified outbox consumer that translates core mall domain events into multi-channel notifications
@@ -44,16 +52,27 @@ public final class MallNotificationOutboxHandler implements OutboxHandler {
             TOPIC_OPS_RECONCILE_ALERT
     );
 
+    private static final Logger LOG = LoggerFactory.getLogger(MallNotificationOutboxHandler.class);
+
     private final Pool pool;
     private final List<NotificationChannelSender> channelSenders;
+    private final NotificationTemplateService templateService;
 
     public MallNotificationOutboxHandler(Pool pool, List<NotificationChannelSender> channelSenders) {
+        this(pool, channelSenders, null);
+    }
+
+    public MallNotificationOutboxHandler(
+            Pool pool,
+            List<NotificationChannelSender> channelSenders,
+            NotificationTemplateService templateService) {
         this.pool = Objects.requireNonNull(pool, "pool");
         Objects.requireNonNull(channelSenders, "channelSenders");
         if (channelSenders.isEmpty()) {
             throw new IllegalArgumentException("At least one NotificationChannelSender is required");
         }
         this.channelSenders = List.copyOf(channelSenders);
+        this.templateService = templateService;
     }
 
     @Override
@@ -429,11 +448,153 @@ public final class MallNotificationOutboxHandler implements OutboxHandler {
         }
         Future<Void> chain = Future.succeededFuture();
         for (NotificationDispatchCommand command : commands) {
-            for (NotificationChannelSender sender : channelSenders) {
-                chain = chain.compose(ignored -> sender.send(command));
-            }
+            chain = chain.compose(ignored -> dispatchCommandAcrossChannels(command));
         }
         return chain;
+    }
+
+    private Future<Void> dispatchCommandAcrossChannels(NotificationDispatchCommand command) {
+        List<Future<?>> futures = new ArrayList<>(channelSenders.size());
+        for (NotificationChannelSender sender : channelSenders) {
+            futures.add(dispatchToSingleChannel(sender, command));
+        }
+        return Future.join(futures).mapEmpty();
+    }
+
+    private Future<Void> dispatchToSingleChannel(
+            NotificationChannelSender sender, NotificationDispatchCommand command) {
+        String channel = sender.channelCode();
+        boolean isInApp = NotificationTemplateService.CHANNEL_IN_APP.equals(channel);
+        if (templateService == null) {
+            return isInApp ? sender.send(command) : Future.succeededFuture();
+        }
+        return templateService.findTemplate(command.tenantId(), command.eventType(), channel)
+                .recover(err -> {
+                    LOG.warn("Failed to lookup notification template eventType={} channel={}",
+                            command.eventType(), channel, err);
+                    return Future.succeededFuture(Optional.<NotificationTemplate>empty());
+                })
+                .compose(optTemplate -> {
+                    if (optTemplate.isPresent()) {
+                        NotificationTemplate tpl = optTemplate.get();
+                        if (!tpl.enabled()) {
+                            return Future.succeededFuture();
+                        }
+                        NotificationDispatchCommand rendered = applyTemplate(command, tpl);
+                        if (isInApp) {
+                            return sender.send(rendered);
+                        }
+                        return sendExternalWithAudit(sender, rendered);
+                    }
+                    // Backward compatibility: IN_APP still dispatches with default title/content when no template row exists
+                    if (isInApp) {
+                        return sender.send(command);
+                    }
+                    return Future.succeededFuture();
+                });
+    }
+
+    private Future<Void> sendExternalWithAudit(
+            NotificationChannelSender sender, NotificationDispatchCommand command) {
+        long startNs = System.nanoTime();
+        Future<String> targetHintFuture = resolveTargetHint(sender, command);
+        return targetHintFuture.recover(err -> Future.succeededFuture(null))
+                .compose(targetHint -> sender.send(command)
+                        .compose(ignored -> {
+                            int latencyMs = elapsedMs(startNs);
+                            return templateService.recordDeliverySuccess(
+                                            command.tenantId(),
+                                            command.eventType(),
+                                            sender.channelCode(),
+                                            command.recipientRealm(),
+                                            command.recipientId(),
+                                            targetHint,
+                                            command.bizNo(),
+                                            command.idempotencyKey(),
+                                            command.title(),
+                                            command.content(),
+                                            command.payloadJson(),
+                                            sender.provider(),
+                                            latencyMs)
+                                    .<Void>mapEmpty();
+                        })
+                        .recover(err -> {
+                            int latencyMs = elapsedMs(startNs);
+                            String errorCode = (err instanceof NotificationDeliveryException nde)
+                                    ? nde.errorCode()
+                                    : "DELIVERY_FAILED";
+                            boolean retryable = !(err instanceof NotificationDeliveryException nde) || nde.retryable();
+                            String errorMsg = err.getMessage() == null ? err.getClass().getSimpleName() : err.getMessage();
+                            LOG.warn("External notification delivery failed channel={} eventType={} bizNo={} code={}",
+                                    sender.channelCode(), command.eventType(), command.bizNo(), errorCode, err);
+                            return templateService.recordDeliveryFailure(
+                                            command.tenantId(),
+                                            command.eventType(),
+                                            sender.channelCode(),
+                                            command.recipientRealm(),
+                                            command.recipientId(),
+                                            targetHint,
+                                            command.bizNo(),
+                                            command.idempotencyKey(),
+                                            command.title(),
+                                            command.content(),
+                                            command.payloadJson(),
+                                            sender.provider(),
+                                            latencyMs,
+                                            errorCode,
+                                            errorMsg,
+                                            retryable)
+                                    .<Void>mapEmpty()
+                                    .recover(logErr -> {
+                                        LOG.error("Failed to record notification delivery failure", logErr);
+                                        return Future.<Void>succeededFuture();
+                                    });
+                        }));
+    }
+
+    static NotificationDispatchCommand applyTemplate(
+            NotificationDispatchCommand command, NotificationTemplate tpl) {
+        String renderedTitle = NotificationTemplateRenderer.render(tpl.titleTemplate(), command, Map.of());
+        String renderedContent = NotificationTemplateRenderer.render(tpl.contentTemplate(), command, Map.of());
+        JsonObject payload = command.payloadJson() == null ? new JsonObject() : command.payloadJson().copy();
+        if (tpl.smsTemplateCode() != null) {
+            payload.put("_smsTemplateCode", tpl.smsTemplateCode());
+        }
+        if (tpl.signName() != null) {
+            payload.put("_signName", tpl.signName());
+        }
+        if (tpl.webhookTarget() != null) {
+            payload.put("_webhookTarget", tpl.webhookTarget());
+        }
+        return new NotificationDispatchCommand(
+                command.tenantId(),
+                command.recipientRealm(),
+                command.recipientId(),
+                command.eventType(),
+                command.bizNo(),
+                renderedTitle.isBlank() ? command.title() : renderedTitle,
+                renderedContent.isBlank() ? command.content() : renderedContent,
+                payload,
+                command.idempotencyKey());
+    }
+
+    static Future<String> resolveTargetHint(
+            NotificationChannelSender sender, NotificationDispatchCommand command) {
+        if (sender instanceof SmsNotificationSender sms) {
+            return sms.resolveTargetHint(command);
+        }
+        if (sender instanceof EmailNotificationSender email) {
+            return Future.succeededFuture(email.resolveTargetHint(command));
+        }
+        if (sender instanceof WebhookNotificationSender webhook) {
+            return Future.succeededFuture(webhook.resolveTargetHint(command));
+        }
+        return Future.succeededFuture(null);
+    }
+
+    private static int elapsedMs(long startNs) {
+        long ms = (System.nanoTime() - startNs) / 1_000_000L;
+        return (int) Math.max(0L, Math.min(ms, Integer.MAX_VALUE));
     }
 
     private static String formatYuan(long cents) {
