@@ -18,6 +18,7 @@ import io.ledgermall.core.service.AfterSaleService;
 import io.ledgermall.core.service.CartService;
 import io.ledgermall.core.service.CategoryService;
 import io.ledgermall.core.service.CouponService;
+import io.ledgermall.core.service.DistributionService;
 import io.ledgermall.core.service.ExpressCarrierService;
 import io.ledgermall.core.service.FavoriteService;
 import io.ledgermall.core.service.GuaranteeCatalogService;
@@ -27,13 +28,16 @@ import io.ledgermall.core.service.MallAnalyticsService;
 import io.ledgermall.core.service.MediaService;
 import io.ledgermall.core.service.MemberAddressService;
 import io.ledgermall.core.service.MemberService;
+import io.ledgermall.core.service.OpsConfigService;
 import io.ledgermall.core.service.OrderService;
 import io.ledgermall.core.service.ProductReviewService;
 import io.ledgermall.core.service.ProductService;
 import io.ledgermall.core.service.RegionService;
+import io.ledgermall.core.service.SeckillService;
 import io.ledgermall.core.service.ShipmentService;
 import io.ledgermall.core.service.ShippingTemplateService;
 import io.ledgermall.core.service.SqlMerchantGuard;
+import io.ledgermall.core.spi.DistributionHook;
 import io.ledgermall.core.spi.GovernancePolicy;
 import io.ledgermall.core.spi.LogisticsTrackingPort;
 import io.ledgermall.core.spi.MallCachePort;
@@ -47,7 +51,9 @@ import io.ledgermall.core.spi.OrderSplitStrategy;
 import io.ledgermall.core.spi.PasswordHasher;
 import io.ledgermall.core.spi.PaymentGatewayRegistry;
 import io.ledgermall.core.spi.PayoutCompensatorHook;
+import io.ledgermall.core.spi.PointsDeductionPort;
 import io.ledgermall.core.spi.PromoAllocationStrategy;
+import io.ledgermall.core.spi.SeckillLuaPort;
 import io.ledgermall.core.spi.SettlementStrategy;
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
@@ -79,6 +85,8 @@ public final class MallExtension implements AdminExtension {
             "APP_MODULE_MALL_AFTER_SALE_TIMEOUT_OVERRIDE_SECONDS";
     private static final String AUTO_CONFIRM_SECONDS_KEY = "APP_MODULE_MALL_AUTO_CONFIRM_SECONDS";
     private static final String AUTO_REVIEW_SECONDS_KEY = "APP_MODULE_MALL_AUTO_REVIEW_SECONDS";
+    private static final String DISTRIBUTION_FREEZE_OVERRIDE_KEY =
+            "APP_MODULE_MALL_DISTRIBUTION_FREEZE_OVERRIDE_SECONDS";
     private static final String OPS_RECONCILE_ENABLED_KEY = "APP_MODULE_MALL_OPS_RECONCILE_ENABLED";
     private static final String OPS_RECONCILE_INTERVAL_SECONDS_KEY =
             "APP_MODULE_MALL_OPS_RECONCILE_INTERVAL_SECONDS";
@@ -205,14 +213,38 @@ public final class MallExtension implements AdminExtension {
         var couponService = CouponService.create(pool, scopePolicy, idGenerator);
         context.registerService(CouponService.class, couponService);
 
+        PointsDeductionPort pointsDeductionPort = context.getService(PointsDeductionPort.class)
+                .orElse(PointsDeductionPort.NOOP);
+        SeckillLuaPort seckillLuaPort = new RedisSeckillLuaPort(redis, redisPrefix);
+        context.registerService(SeckillLuaPort.class, seckillLuaPort);
+
+        long distFreezeOverrideSeconds = 0L;
+        String distFreezeRaw = resolveSetting(context, DISTRIBUTION_FREEZE_OVERRIDE_KEY);
+        if (distFreezeRaw != null && !distFreezeRaw.isBlank()) {
+            long parsed = Long.parseLong(distFreezeRaw.strip());
+            if (parsed > 0L) {
+                distFreezeOverrideSeconds = parsed;
+            }
+        }
+        var distributionService = DistributionService.create(
+                pool, ledgerPort, outboxPort, idGenerator, distFreezeOverrideSeconds);
+        context.registerService(DistributionService.class, distributionService);
+        context.registerService(DistributionHook.class, distributionService);
+
         long autoReviewSeconds = parsePositiveLongSetting(
                 context, AUTO_REVIEW_SECONDS_KEY, DefaultOrderService.DEFAULT_AUTO_REVIEW_SECONDS);
         var orderService = OrderService.create(
                 pool, inventoryService, scopePolicy, governancePolicy,
                 orderSplitStrategy, promoAllocationStrategy, settlementStrategy,
                 paymentGatewayRegistry, ledgerPort, outboxPort, idGenerator, lifecycleHook,
-                merchantDebtHook, autoReviewSeconds);
+                merchantDebtHook, autoReviewSeconds, pointsDeductionPort, seckillLuaPort, distributionService);
         context.registerService(OrderService.class, orderService);
+
+        var seckillService = SeckillService.create(pool, scopePolicy, seckillLuaPort, orderService);
+        context.registerService(SeckillService.class, seckillService);
+
+        var opsConfigService = OpsConfigService.create(pool);
+        context.registerService(OpsConfigService.class, opsConfigService);
 
         var shippingTemplateService = ShippingTemplateService.create(pool, scopePolicy);
         context.registerService(ShippingTemplateService.class, shippingTemplateService);
@@ -234,7 +266,8 @@ public final class MallExtension implements AdminExtension {
         var afterSaleService = AfterSaleService.create(
                 pool, inventoryService, scopePolicy, governancePolicy, settlementStrategy,
                 paymentGatewayRegistry, ledgerPort, outboxPort, idGenerator,
-                afterSaleTimeoutOverrideSeconds, lifecycleHook, autoConfirmSeconds, merchantDebtHook);
+                afterSaleTimeoutOverrideSeconds, lifecycleHook, autoConfirmSeconds, merchantDebtHook,
+                pointsDeductionPort, distributionService);
         context.registerService(AfterSaleService.class, afterSaleService);
 
         boolean reconcileEnabled = parseBooleanSetting(context, OPS_RECONCILE_ENABLED_KEY, true);
@@ -331,6 +364,9 @@ public final class MallExtension implements AdminExtension {
         GuaranteeCatalogService guaranteeCatalogService = context.requireService(GuaranteeCatalogService.class);
         ProductReviewService productReviewService = context.requireService(ProductReviewService.class);
         MallAnalyticsService analyticsService = context.requireService(MallAnalyticsService.class);
+        SeckillService seckillService = context.requireService(SeckillService.class);
+        DistributionService distributionService = context.requireService(DistributionService.class);
+        OpsConfigService opsConfigService = context.requireService(OpsConfigService.class);
         MediaService mediaService = context.requireService(MediaService.class);
         ObjectStoragePort objectStorage = context.requireService(ObjectStoragePort.class);
         this.opsReconcileService = context.requireService(MallOpsReconcileService.class);
@@ -343,6 +379,8 @@ public final class MallExtension implements AdminExtension {
                 new MallOrderAutoReviewOutboxHandler(productReviewService));
         context.registerOutboxHandler(AfterSaleService.TOPIC_MERCHANT_TIMEOUT,
                 new MallAfterSaleTimeoutOutboxHandler(afterSaleService));
+        context.registerOutboxHandler(DistributionService.TOPIC_DISTRIBUTION_THAW,
+                new MallDistributionThawOutboxHandler(distributionService));
 
         opsReconcileService.start();
 
@@ -369,6 +407,7 @@ public final class MallExtension implements AdminExtension {
                 regionService, memberAddressService, expressCarrierService,
                 logisticsService, favoriteService, mediaService,
                 guaranteeCatalogService, productReviewService, analyticsService,
+                seckillService, distributionService, opsConfigService,
                 authenticator);
         LOG.info("MallExtension initialized with scopePolicy={} and {} contract handlers",
                 scopePolicy.getClass().getSimpleName(), httpHandlers.handlers().size());

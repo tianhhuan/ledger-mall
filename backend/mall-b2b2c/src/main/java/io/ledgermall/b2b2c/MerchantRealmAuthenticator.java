@@ -193,6 +193,9 @@ public final class MerchantRealmAuthenticator implements RealmAuthenticator {
                             resolveNumericTenantId(parsed.tenantId()),
                             parsed.merchantId(),
                             "MERCHANT_PORTAL");
+                    if (ctx != null) {
+                        ctx.put("mallTenantId", parsed.tenantId());
+                    }
                     return Future.succeededFuture(new MerchantPrincipal(
                             parsed.operatorId(),
                             parsed.operatorNo(),

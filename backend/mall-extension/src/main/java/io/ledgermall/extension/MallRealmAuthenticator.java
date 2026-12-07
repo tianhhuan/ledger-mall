@@ -172,6 +172,9 @@ public final class MallRealmAuthenticator implements RealmAuthenticator {
                             resolveNumericTenantId(parsed.tenantId()),
                             null,
                             parsed.channel());
+                    if (ctx != null) {
+                        ctx.put("mallTenantId", parsed.tenantId());
+                    }
                     return Future.succeededFuture(new MallPrincipal(
                             parsed.memberId(),
                             parsed.memberNo(),

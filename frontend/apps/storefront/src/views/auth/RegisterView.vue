@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { reactive, ref } from 'vue'
+import { onMounted, reactive, ref, shallowRef } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { ArrowLeft, Lock, Phone, ShoppingBag, User } from '@lucide/vue'
 import { ApiError } from '@ledgermall/api'
@@ -13,14 +13,18 @@ import {
   Input,
   toast,
 } from '@ledgermall/ui'
+import type { PlatformAgreementView } from '@/api/storefrontClient'
 import { safeRedirect } from '@/router'
-import { useMemberAuthStore } from '@/stores/auth'
+import { getStorefrontApi, useMemberAuthStore } from '@/stores/auth'
 import { useCartStore } from '@/stores/cart'
 
 const route = useRoute()
 const router = useRouter()
+const api = getStorefrontApi()
 const auth = useMemberAuthStore()
 const cart = useCartStore()
+
+const agreements = shallowRef<PlatformAgreementView[]>([])
 
 const form = reactive({
   mobile: '',
@@ -74,6 +78,15 @@ async function handleRegister() {
     submitting.value = false
   }
 }
+
+onMounted(() => {
+  void api
+    .listStoreAgreements()
+    .then((res) => {
+      agreements.value = res.items
+    })
+    .catch(() => {})
+})
 </script>
 
 <template>
@@ -185,6 +198,16 @@ async function handleRegister() {
             >
               注册并自动登录
             </IdempotentButton>
+
+            <div v-if="agreements.length > 0" class="text-center text-[11px] text-muted-foreground" data-testid="register-agreements">
+              注册即表示您已阅读并同意
+              <template v-for="(ag, idx) in agreements" :key="ag.agreementCode">
+                <span v-if="idx > 0">、</span>
+                <RouterLink :to="`/agreements/${ag.agreementCode}`" class="text-primary hover:underline">
+                  《{{ ag.title }}》
+                </RouterLink>
+              </template>
+            </div>
           </form>
 
           <div class="mt-5 flex items-center justify-between border-t border-border pt-4 text-xs text-muted-foreground">

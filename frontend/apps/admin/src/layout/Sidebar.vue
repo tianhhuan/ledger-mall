@@ -4,13 +4,16 @@ import { useRoute } from 'vue-router'
 import {
   Award,
   Coins,
+  Flame,
   FolderTree,
   LayoutDashboard,
+  LayoutGrid,
   Landmark,
   Package,
   Percent,
   ReceiptText,
   Scale,
+  Share2,
   ShieldCheck,
   ShoppingBag,
   Store,
@@ -59,6 +62,9 @@ const iconMap: Record<AdminNavItem['icon'], unknown> = {
   commissions: Percent,
   settlements: ReceiptText,
   withdrawals: Wallet,
+  seckill: Flame,
+  distribution: Share2,
+  opsConfig: LayoutGrid,
 }
 
 function isActive(item: AdminNavItem): boolean {

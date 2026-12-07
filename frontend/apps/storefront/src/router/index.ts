@@ -65,6 +65,24 @@ export const storefrontRoutes: RouteRecordRaw[] = [
         meta: { title: '店铺主页' },
       },
       {
+        path: 'seckill/:activityId?',
+        name: 'seckill',
+        component: () => import('@/views/seckill/SeckillView.vue'),
+        meta: { title: '限时秒杀' },
+      },
+      {
+        path: 'distribution',
+        name: 'distribution',
+        component: () => import('@/views/distribution/DistributionView.vue'),
+        meta: { title: '分销推广', requiresAuth: true },
+      },
+      {
+        path: 'agreements/:code?',
+        name: 'agreement',
+        component: () => import('@/views/agreements/AgreementView.vue'),
+        meta: { title: '平台协议' },
+      },
+      {
         path: 'favorites',
         name: 'favorites',
         component: () => import('@/views/favorites/FavoritesView.vue'),

@@ -3801,6 +3801,858 @@
           }
         }
       }
+    },
+    "/api/v1/mall/seckill/activities" : {
+      "get" : {
+        "operationId" : "mallListStoreSeckillActivities",
+        "x-extension" : true,
+        "security" : [ { } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallSeckillActivityListResponse"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/seckill/activities/{activityId}" : {
+      "get" : {
+        "operationId" : "mallGetStoreSeckillActivity",
+        "x-extension" : true,
+        "security" : [ { } ],
+        "parameters" : [ {
+          "name" : "activityId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/Id"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallSeckillActivityDetail"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/seckill/orders" : {
+      "post" : {
+        "operationId" : "mallPlaceSeckillOrder",
+        "x-extension" : true,
+        "security" : [ {
+          "mallBearerAuth" : [ ]
+        } ],
+        "requestBody" : {
+          "required" : true,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MallPlaceSeckillOrderRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallPlaceOrderResponse"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/distribution/bind" : {
+      "post" : {
+        "operationId" : "mallBindDistributorReferrer",
+        "x-extension" : true,
+        "security" : [ {
+          "mallBearerAuth" : [ ]
+        } ],
+        "requestBody" : {
+          "required" : true,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MallBindReferrerRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallDistributorView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/distribution/me" : {
+      "get" : {
+        "operationId" : "mallGetMyDistributionProfile",
+        "x-extension" : true,
+        "security" : [ {
+          "mallBearerAuth" : [ ]
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallDistributorView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/distribution/orders" : {
+      "get" : {
+        "operationId" : "mallListMyDistributionOrders",
+        "x-extension" : true,
+        "security" : [ {
+          "mallBearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "status",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "$ref" : "#/components/schemas/MallDistributionOrderStatus"
+          }
+        }, {
+          "name" : "page",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "minimum" : 1,
+            "default" : 1
+          }
+        }, {
+          "name" : "pageSize",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "minimum" : 1,
+            "maximum" : 100,
+            "default" : 20
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallDistributionOrderPage"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/ops/slots" : {
+      "get" : {
+        "operationId" : "mallListStoreOpsSlots",
+        "x-extension" : true,
+        "security" : [ { } ],
+        "parameters" : [ {
+          "name" : "slotType",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "$ref" : "#/components/schemas/MallOpsSlotType"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallOpsSlotListResponse"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/agreements" : {
+      "get" : {
+        "operationId" : "mallListStoreAgreements",
+        "x-extension" : true,
+        "security" : [ { } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallAgreementListResponse"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/agreements/{agreementCode}" : {
+      "get" : {
+        "operationId" : "mallGetStoreAgreement",
+        "x-extension" : true,
+        "security" : [ { } ],
+        "parameters" : [ {
+          "name" : "agreementCode",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 64
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallPlatformAgreementView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/admin/seckill/activities" : {
+      "get" : {
+        "operationId" : "mallAdminListSeckillActivities",
+        "x-extension" : true,
+        "x-permission" : "mall:seckill:read",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "merchantId",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "$ref" : "#/components/schemas/Id"
+          }
+        }, {
+          "name" : "status",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "$ref" : "#/components/schemas/MallSeckillActivityStatus"
+          }
+        }, {
+          "name" : "page",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "minimum" : 1,
+            "default" : 1
+          }
+        }, {
+          "name" : "pageSize",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "minimum" : 1,
+            "maximum" : 100,
+            "default" : 20
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallSeckillActivityPage"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      },
+      "post" : {
+        "operationId" : "mallAdminCreateSeckillActivity",
+        "x-extension" : true,
+        "x-permission" : "mall:seckill:write",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "requestBody" : {
+          "required" : true,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MallCreateSeckillActivityRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallSeckillActivityDetail"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/admin/seckill/activities/{activityId}" : {
+      "put" : {
+        "operationId" : "mallAdminUpdateSeckillActivity",
+        "x-extension" : true,
+        "x-permission" : "mall:seckill:write",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "activityId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/Id"
+          }
+        } ],
+        "requestBody" : {
+          "required" : true,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MallUpdateSeckillActivityRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallSeckillActivityDetail"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/admin/seckill/activities/{activityId}/items" : {
+      "post" : {
+        "operationId" : "mallAdminUpsertSeckillItem",
+        "x-extension" : true,
+        "x-permission" : "mall:seckill:write",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "activityId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/Id"
+          }
+        } ],
+        "requestBody" : {
+          "required" : true,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MallUpsertSeckillItemRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallSeckillItemView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/admin/distribution/config" : {
+      "get" : {
+        "operationId" : "mallAdminGetDistributionConfig",
+        "x-extension" : true,
+        "x-permission" : "mall:distribution:read",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallDistributionConfigView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      },
+      "put" : {
+        "operationId" : "mallAdminUpdateDistributionConfig",
+        "x-extension" : true,
+        "x-permission" : "mall:distribution:write",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "requestBody" : {
+          "required" : true,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MallUpdateDistributionConfigRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallDistributionConfigView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/admin/distribution/distributors" : {
+      "get" : {
+        "operationId" : "mallAdminListDistributors",
+        "x-extension" : true,
+        "x-permission" : "mall:distribution:read",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "memberId",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "$ref" : "#/components/schemas/Id"
+          }
+        }, {
+          "name" : "status",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "$ref" : "#/components/schemas/MallDistributorStatus"
+          }
+        }, {
+          "name" : "page",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "minimum" : 1,
+            "default" : 1
+          }
+        }, {
+          "name" : "pageSize",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "minimum" : 1,
+            "maximum" : 100,
+            "default" : 20
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallDistributorPage"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/admin/distribution/orders" : {
+      "get" : {
+        "operationId" : "mallAdminListDistributionOrders",
+        "x-extension" : true,
+        "x-permission" : "mall:distribution:read",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "orderNo",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 64
+          }
+        }, {
+          "name" : "beneficiaryMemberId",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "$ref" : "#/components/schemas/Id"
+          }
+        }, {
+          "name" : "status",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "$ref" : "#/components/schemas/MallDistributionOrderStatus"
+          }
+        }, {
+          "name" : "page",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "minimum" : 1,
+            "default" : 1
+          }
+        }, {
+          "name" : "pageSize",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "minimum" : 1,
+            "maximum" : 100,
+            "default" : 20
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallDistributionOrderPage"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/admin/ops/slots" : {
+      "get" : {
+        "operationId" : "mallAdminListOpsSlots",
+        "x-extension" : true,
+        "x-permission" : "mall:ops-config:read",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "slotType",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "$ref" : "#/components/schemas/MallOpsSlotType"
+          }
+        }, {
+          "name" : "status",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "$ref" : "#/components/schemas/MallCategoryStatus"
+          }
+        }, {
+          "name" : "page",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "minimum" : 1,
+            "default" : 1
+          }
+        }, {
+          "name" : "pageSize",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "minimum" : 1,
+            "maximum" : 100,
+            "default" : 20
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallOpsSlotPage"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      },
+      "post" : {
+        "operationId" : "mallAdminCreateOpsSlot",
+        "x-extension" : true,
+        "x-permission" : "mall:ops-config:write",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "requestBody" : {
+          "required" : true,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MallUpsertOpsSlotRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallOpsSlotView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/admin/ops/slots/{id}" : {
+      "put" : {
+        "operationId" : "mallAdminUpdateOpsSlot",
+        "x-extension" : true,
+        "x-permission" : "mall:ops-config:write",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/Id"
+          }
+        } ],
+        "requestBody" : {
+          "required" : true,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MallUpsertOpsSlotRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallOpsSlotView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      },
+      "delete" : {
+        "operationId" : "mallAdminDeleteOpsSlot",
+        "x-extension" : true,
+        "x-permission" : "mall:ops-config:write",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/Id"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallDeleteResult"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/admin/agreements" : {
+      "get" : {
+        "operationId" : "mallAdminListAgreements",
+        "x-extension" : true,
+        "x-permission" : "mall:ops-config:read",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallAgreementListResponse"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/admin/agreements/{agreementCode}" : {
+      "put" : {
+        "operationId" : "mallAdminUpsertAgreement",
+        "x-extension" : true,
+        "x-permission" : "mall:ops-config:write",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "agreementCode",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 64
+          }
+        } ],
+        "requestBody" : {
+          "required" : true,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MallUpsertAgreementRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallPlatformAgreementView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
     }
   },
   "components" : {
@@ -5217,6 +6069,23 @@
             "type" : [ "string", "null" ],
             "maxLength" : 64
           },
+          "couponNos" : {
+            "type" : [ "array", "null" ],
+            "maxItems" : 20,
+            "items" : {
+              "type" : "string",
+              "maxLength" : 64
+            }
+          },
+          "pointsToUse" : {
+            "type" : "integer",
+            "minimum" : 0,
+            "default" : 0
+          },
+          "seckillActivityId" : {
+            "type" : [ "string", "null" ],
+            "pattern" : "^[1-9][0-9]{0,19}$"
+          },
           "addressId" : {
             "type" : [ "string", "null" ],
             "pattern" : "^[1-9][0-9]{0,19}$"
@@ -5363,6 +6232,20 @@
             "type" : [ "string", "null" ],
             "maxLength" : 64
           },
+          "couponNos" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "pointsUsed" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "pointsDiscountCents" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
           "groups" : {
             "type" : "array",
             "items" : {
@@ -5394,6 +6277,21 @@
           "couponNo" : {
             "type" : [ "string", "null" ],
             "maxLength" : 64
+          },
+          "couponNos" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "pointsToUse" : {
+            "type" : "integer",
+            "minimum" : 0,
+            "default" : 0
+          },
+          "seckillActivityId" : {
+            "type" : [ "string", "null" ],
+            "pattern" : "^[1-9][0-9]{0,19}$"
           },
           "payChannel" : {
             "type" : [ "string", "null" ],
@@ -5529,6 +6427,27 @@
           },
           "couponNo" : {
             "type" : [ "string", "null" ]
+          },
+          "couponNos" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "orderType" : {
+            "type" : "string",
+            "enum" : [ "NORMAL", "SECKILL" ]
+          },
+          "seckillActivityId" : {
+            "type" : [ "string", "null" ]
+          },
+          "pointsUsed" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "pointsDiscountCents" : {
+            "type" : "integer",
+            "minimum" : 0
           },
           "status" : {
             "$ref" : "#/components/schemas/MallPayOrderStatus"
@@ -8176,6 +9095,817 @@
             "items" : {
               "$ref" : "#/components/schemas/MallProductSalesRankItem"
             }
+          }
+        }
+      },
+      "MallSeckillActivityStatus" : {
+        "type" : "string",
+        "enum" : [ "DRAFT", "ACTIVE", "PAUSED", "ENDED" ]
+      },
+      "MallSeckillItemStatus" : {
+        "type" : "string",
+        "enum" : [ "ACTIVE", "PAUSED" ]
+      },
+      "MallSeckillItemView" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "id", "tenantId", "activityId", "merchantId", "spuId", "skuId", "seckillPriceCents", "totalStock", "remainingStock", "onceLimit", "userTotalLimit", "sortOrder", "status", "version" ],
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "tenantId" : {
+            "type" : "string"
+          },
+          "activityId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "merchantId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "spuId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "skuId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "spuTitle" : {
+            "type" : [ "string", "null" ]
+          },
+          "skuName" : {
+            "type" : [ "string", "null" ]
+          },
+          "salePriceCents" : {
+            "type" : [ "integer", "null" ]
+          },
+          "seckillPriceCents" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "totalStock" : {
+            "type" : "integer",
+            "minimum" : 1
+          },
+          "remainingStock" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "onceLimit" : {
+            "type" : "integer",
+            "minimum" : 1
+          },
+          "userTotalLimit" : {
+            "type" : "integer",
+            "minimum" : 1
+          },
+          "sortOrder" : {
+            "type" : "integer"
+          },
+          "status" : {
+            "$ref" : "#/components/schemas/MallSeckillItemStatus"
+          },
+          "version" : {
+            "type" : "integer",
+            "minimum" : 1
+          }
+        }
+      },
+      "MallSeckillActivityView" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "id", "tenantId", "merchantId", "title", "startAt", "endAt", "status", "version", "createdAt", "updatedAt" ],
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "tenantId" : {
+            "type" : "string"
+          },
+          "merchantId" : {
+            "type" : "string"
+          },
+          "title" : {
+            "type" : "string"
+          },
+          "startAt" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          },
+          "endAt" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          },
+          "status" : {
+            "$ref" : "#/components/schemas/MallSeckillActivityStatus"
+          },
+          "version" : {
+            "type" : "integer",
+            "minimum" : 1
+          },
+          "createdAt" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          },
+          "updatedAt" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          }
+        }
+      },
+      "MallSeckillActivityDetail" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "activity", "items" ],
+        "properties" : {
+          "activity" : {
+            "$ref" : "#/components/schemas/MallSeckillActivityView"
+          },
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/MallSeckillItemView"
+            }
+          }
+        }
+      },
+      "MallSeckillActivityListResponse" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "items" ],
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/MallSeckillActivityDetail"
+            }
+          }
+        }
+      },
+      "MallSeckillActivityPage" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "items", "total", "page", "pageSize" ],
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/MallSeckillActivityView"
+            }
+          },
+          "total" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "page" : {
+            "type" : "integer",
+            "minimum" : 1
+          },
+          "pageSize" : {
+            "type" : "integer",
+            "minimum" : 1
+          }
+        }
+      },
+      "MallCreateSeckillActivityRequest" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "title", "startAt", "endAt" ],
+        "properties" : {
+          "merchantId" : {
+            "type" : [ "string", "null" ],
+            "pattern" : "^(0|[1-9][0-9]{0,19})$"
+          },
+          "title" : {
+            "type" : "string",
+            "minLength" : 1,
+            "maxLength" : 128
+          },
+          "startAt" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          },
+          "endAt" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          },
+          "status" : {
+            "$ref" : "#/components/schemas/MallSeckillActivityStatus"
+          }
+        }
+      },
+      "MallUpdateSeckillActivityRequest" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "version" ],
+        "properties" : {
+          "title" : {
+            "type" : [ "string", "null" ],
+            "maxLength" : 128
+          },
+          "startAt" : {
+            "type" : [ "string", "null" ]
+          },
+          "endAt" : {
+            "type" : [ "string", "null" ]
+          },
+          "status" : {
+            "$ref" : "#/components/schemas/MallSeckillActivityStatus"
+          },
+          "version" : {
+            "type" : "integer",
+            "minimum" : 1
+          }
+        }
+      },
+      "MallUpsertSeckillItemRequest" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "skuId", "seckillPriceCents", "totalStock", "onceLimit", "userTotalLimit" ],
+        "properties" : {
+          "skuId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "seckillPriceCents" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "totalStock" : {
+            "type" : "integer",
+            "minimum" : 1
+          },
+          "onceLimit" : {
+            "type" : "integer",
+            "minimum" : 1
+          },
+          "userTotalLimit" : {
+            "type" : "integer",
+            "minimum" : 1
+          },
+          "sortOrder" : {
+            "type" : "integer",
+            "default" : 0
+          },
+          "status" : {
+            "$ref" : "#/components/schemas/MallSeckillItemStatus"
+          }
+        }
+      },
+      "MallPlaceSeckillOrderRequest" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "idempotencyKey", "activityId", "skuId", "quantity" ],
+        "properties" : {
+          "idempotencyKey" : {
+            "type" : "string",
+            "minLength" : 1,
+            "maxLength" : 128
+          },
+          "activityId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "skuId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "quantity" : {
+            "type" : "integer",
+            "minimum" : 1
+          },
+          "couponNo" : {
+            "type" : [ "string", "null" ]
+          },
+          "couponNos" : {
+            "type" : [ "array", "null" ],
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "pointsToUse" : {
+            "type" : "integer",
+            "minimum" : 0,
+            "default" : 0
+          },
+          "payChannel" : {
+            "type" : [ "string", "null" ],
+            "maxLength" : 32
+          },
+          "tradeType" : {
+            "type" : [ "string", "null" ],
+            "maxLength" : 24
+          },
+          "openId" : {
+            "type" : [ "string", "null" ],
+            "maxLength" : 128
+          },
+          "returnUrl" : {
+            "type" : [ "string", "null" ],
+            "maxLength" : 512
+          },
+          "addressId" : {
+            "type" : [ "string", "null" ],
+            "pattern" : "^[1-9][0-9]{0,19}$"
+          },
+          "receiverName" : {
+            "type" : [ "string", "null" ],
+            "maxLength" : 64
+          },
+          "receiverMobile" : {
+            "type" : [ "string", "null" ],
+            "maxLength" : 32
+          },
+          "receiverAddress" : {
+            "type" : [ "string", "null" ],
+            "maxLength" : 512
+          },
+          "receiverProvince" : {
+            "type" : [ "string", "null" ],
+            "maxLength" : 100
+          },
+          "receiverCity" : {
+            "type" : [ "string", "null" ],
+            "maxLength" : 100
+          },
+          "receiverDistrict" : {
+            "type" : [ "string", "null" ],
+            "maxLength" : 100
+          },
+          "buyerRemark" : {
+            "type" : [ "string", "null" ],
+            "maxLength" : 255
+          },
+          "ttlSeconds" : {
+            "type" : "integer",
+            "minimum" : 1,
+            "maximum" : 86400
+          },
+          "receiverRegionCode" : {
+            "type" : [ "string", "null" ],
+            "maxLength" : 32
+          }
+        }
+      },
+      "MallDistributorStatus" : {
+        "type" : "string",
+        "enum" : [ "ACTIVE", "FROZEN" ]
+      },
+      "MallDistributionOrderStatus" : {
+        "type" : "string",
+        "enum" : [ "FROZEN", "SETTLED", "RELEASED" ]
+      },
+      "MallBindReferrerRequest" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "inviteCode" : {
+            "type" : [ "string", "null" ],
+            "maxLength" : 32
+          },
+          "referrerMemberId" : {
+            "type" : [ "string", "null" ],
+            "pattern" : "^[1-9][0-9]{0,19}$"
+          }
+        }
+      },
+      "MallDistributorView" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "id", "tenantId", "memberId", "inviteCode", "status", "totalCommissionCents", "frozenCommissionCents", "availableCommissionCents", "createdAt", "updatedAt" ],
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "tenantId" : {
+            "type" : "string"
+          },
+          "memberId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "parentMemberId" : {
+            "type" : [ "string", "null" ]
+          },
+          "grandparentMemberId" : {
+            "type" : [ "string", "null" ]
+          },
+          "inviteCode" : {
+            "type" : "string"
+          },
+          "status" : {
+            "$ref" : "#/components/schemas/MallDistributorStatus"
+          },
+          "totalCommissionCents" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "frozenCommissionCents" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "availableCommissionCents" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "ledgerAvailableCents" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "createdAt" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          },
+          "updatedAt" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          }
+        }
+      },
+      "MallDistributorPage" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "items", "total", "page", "pageSize" ],
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/MallDistributorView"
+            }
+          },
+          "total" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "page" : {
+            "type" : "integer",
+            "minimum" : 1
+          },
+          "pageSize" : {
+            "type" : "integer",
+            "minimum" : 1
+          }
+        }
+      },
+      "MallDistributionOrderView" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "id", "tenantId", "orderId", "orderNo", "payOrderNo", "buyerMemberId", "beneficiaryMemberId", "level", "commissionBaseCents", "commissionBps", "commissionCents", "ledgerHoldId", "status", "freezeUntil", "createdAt" ],
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "tenantId" : {
+            "type" : "string"
+          },
+          "orderId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "orderNo" : {
+            "type" : "string"
+          },
+          "payOrderNo" : {
+            "type" : "string"
+          },
+          "buyerMemberId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "beneficiaryMemberId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "level" : {
+            "type" : "integer",
+            "minimum" : 1,
+            "maximum" : 2
+          },
+          "commissionBaseCents" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "commissionBps" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "commissionCents" : {
+            "type" : "integer",
+            "minimum" : 1
+          },
+          "ledgerHoldId" : {
+            "type" : "string"
+          },
+          "status" : {
+            "$ref" : "#/components/schemas/MallDistributionOrderStatus"
+          },
+          "freezeUntil" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          },
+          "settledAt" : {
+            "type" : [ "string", "null" ]
+          },
+          "releasedAt" : {
+            "type" : [ "string", "null" ]
+          },
+          "releaseReason" : {
+            "type" : [ "string", "null" ]
+          },
+          "createdAt" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          }
+        }
+      },
+      "MallDistributionOrderPage" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "items", "total", "page", "pageSize" ],
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/MallDistributionOrderView"
+            }
+          },
+          "total" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "page" : {
+            "type" : "integer",
+            "minimum" : 1
+          },
+          "pageSize" : {
+            "type" : "integer",
+            "minimum" : 1
+          }
+        }
+      },
+      "MallDistributionConfigView" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "tenantId", "enabled", "level1Bps", "level2Bps", "freezeDays", "updatedAt" ],
+        "properties" : {
+          "tenantId" : {
+            "type" : "string"
+          },
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "level1Bps" : {
+            "type" : "integer",
+            "minimum" : 0,
+            "maximum" : 5000
+          },
+          "level2Bps" : {
+            "type" : "integer",
+            "minimum" : 0,
+            "maximum" : 5000
+          },
+          "freezeDays" : {
+            "type" : "integer",
+            "minimum" : 0,
+            "maximum" : 365
+          },
+          "updatedAt" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          }
+        }
+      },
+      "MallUpdateDistributionConfigRequest" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "enabled", "level1Bps", "level2Bps", "freezeDays" ],
+        "properties" : {
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "level1Bps" : {
+            "type" : "integer",
+            "minimum" : 0,
+            "maximum" : 5000
+          },
+          "level2Bps" : {
+            "type" : "integer",
+            "minimum" : 0,
+            "maximum" : 5000
+          },
+          "freezeDays" : {
+            "type" : "integer",
+            "minimum" : 0,
+            "maximum" : 365
+          }
+        }
+      },
+      "MallOpsSlotType" : {
+        "type" : "string",
+        "enum" : [ "BANNER", "KINGKONG", "FEATURED" ]
+      },
+      "MallOpsSlotView" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "id", "tenantId", "slotType", "title", "sortOrder", "status", "version", "createdAt", "updatedAt" ],
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "tenantId" : {
+            "type" : "string"
+          },
+          "slotType" : {
+            "$ref" : "#/components/schemas/MallOpsSlotType"
+          },
+          "title" : {
+            "type" : "string"
+          },
+          "subtitle" : {
+            "type" : [ "string", "null" ]
+          },
+          "imageUrl" : {
+            "type" : [ "string", "null" ]
+          },
+          "linkUrl" : {
+            "type" : [ "string", "null" ]
+          },
+          "spuId" : {
+            "type" : [ "string", "null" ]
+          },
+          "sortOrder" : {
+            "type" : "integer"
+          },
+          "status" : {
+            "$ref" : "#/components/schemas/MallCategoryStatus"
+          },
+          "startAt" : {
+            "type" : [ "string", "null" ]
+          },
+          "endAt" : {
+            "type" : [ "string", "null" ]
+          },
+          "version" : {
+            "type" : "integer",
+            "minimum" : 1
+          },
+          "createdAt" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          },
+          "updatedAt" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          }
+        }
+      },
+      "MallOpsSlotListResponse" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "items" ],
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/MallOpsSlotView"
+            }
+          }
+        }
+      },
+      "MallOpsSlotPage" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "items", "total", "page", "pageSize" ],
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/MallOpsSlotView"
+            }
+          },
+          "total" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "page" : {
+            "type" : "integer",
+            "minimum" : 1
+          },
+          "pageSize" : {
+            "type" : "integer",
+            "minimum" : 1
+          }
+        }
+      },
+      "MallUpsertOpsSlotRequest" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "slotType", "title" ],
+        "properties" : {
+          "slotType" : {
+            "$ref" : "#/components/schemas/MallOpsSlotType"
+          },
+          "title" : {
+            "type" : "string",
+            "minLength" : 1,
+            "maxLength" : 128
+          },
+          "subtitle" : {
+            "type" : [ "string", "null" ],
+            "maxLength" : 255
+          },
+          "imageUrl" : {
+            "type" : [ "string", "null" ],
+            "maxLength" : 512
+          },
+          "linkUrl" : {
+            "type" : [ "string", "null" ],
+            "maxLength" : 512
+          },
+          "spuId" : {
+            "type" : [ "string", "null" ],
+            "pattern" : "^[1-9][0-9]{0,19}$"
+          },
+          "sortOrder" : {
+            "type" : "integer",
+            "default" : 0
+          },
+          "status" : {
+            "$ref" : "#/components/schemas/MallCategoryStatus"
+          },
+          "startAt" : {
+            "type" : [ "string", "null" ]
+          },
+          "endAt" : {
+            "type" : [ "string", "null" ]
+          },
+          "version" : {
+            "type" : "integer",
+            "minimum" : 1
+          }
+        }
+      },
+      "MallAgreementStatus" : {
+        "type" : "string",
+        "enum" : [ "PUBLISHED", "DRAFT" ]
+      },
+      "MallPlatformAgreementView" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "id", "tenantId", "agreementCode", "title", "content", "versionNo", "status", "updatedAt" ],
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "tenantId" : {
+            "type" : "string"
+          },
+          "agreementCode" : {
+            "type" : "string"
+          },
+          "title" : {
+            "type" : "string"
+          },
+          "content" : {
+            "type" : "string"
+          },
+          "versionNo" : {
+            "type" : "string"
+          },
+          "status" : {
+            "$ref" : "#/components/schemas/MallAgreementStatus"
+          },
+          "publishedAt" : {
+            "type" : [ "string", "null" ]
+          },
+          "updatedAt" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          }
+        }
+      },
+      "MallAgreementListResponse" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "items" ],
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/MallPlatformAgreementView"
+            }
+          }
+        }
+      },
+      "MallUpsertAgreementRequest" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "title", "content", "versionNo", "status" ],
+        "properties" : {
+          "title" : {
+            "type" : "string",
+            "minLength" : 1,
+            "maxLength" : 128
+          },
+          "content" : {
+            "type" : "string",
+            "minLength" : 1
+          },
+          "versionNo" : {
+            "type" : "string",
+            "minLength" : 1,
+            "maxLength" : 32
+          },
+          "status" : {
+            "$ref" : "#/components/schemas/MallAgreementStatus"
+          }
+        }
+      },
+      "MallDeleteResult" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "deleted" ],
+        "properties" : {
+          "deleted" : {
+            "type" : "boolean"
           }
         }
       }

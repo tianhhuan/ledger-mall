@@ -119,4 +119,30 @@ final class B2cSpiStrategiesTest {
         var wf = gov.resolveAfterSaleWorkflow(customerScope, 1L, "DAMAGED").result();
         assertFalse(wf.merchantFirstReview());
     }
+
+    @Test
+    void stackedPromoAllocationAppliesPlatformThenStoreThenPointsWithFullPlatformBear() {
+        var promo = new B2cPromoAllocationStrategy();
+        var lines = List.of(
+                new PromoTargetLine(1L, 1L, 6_000L, true),
+                new PromoTargetLine(2L, 1L, 4_000L, true));
+        var layers = List.of(
+                new io.ledgermall.core.spi.PromoAllocationStrategy.StackedPromoLayer(
+                        "PLATFORM_COUPON", 11L, "C-PLAT", 0L, 1_000L, FundingParty.PLATFORM, 10_000),
+                new io.ledgermall.core.spi.PromoAllocationStrategy.StackedPromoLayer(
+                        "MERCHANT_COUPON", 12L, "C-MCH", 1L, 500L, FundingParty.MERCHANT, 0),
+                new io.ledgermall.core.spi.PromoAllocationStrategy.StackedPromoLayer(
+                        "POINTS", 0L, null, 0L, 200L, FundingParty.PLATFORM, 10_000));
+        var result = promo.allocateStacked(customerScope,
+                new io.ledgermall.core.spi.PromoAllocationStrategy.StackedPromoInput(lines, layers)).result();
+
+        assertEquals(1_700L, result.totalDiscountCents());
+        assertEquals(1_700L, result.platformBearCents());
+        assertEquals(0L, result.merchantBearCents());
+        long payableSum = result.lineSummaries().stream()
+                .mapToLong(io.ledgermall.core.spi.PromoAllocationStrategy.StackedLineSummary::payableAmountCents)
+                .sum();
+        assertEquals(8_300L, payableSum);
+        assertEquals(6, result.layerAllocations().size());
+    }
 }

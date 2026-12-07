@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, shallowRef, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
-import { ArrowUpDown, Package, Search, Sparkles, Store, X } from '@lucide/vue'
+import { ArrowUpDown, Flame, Package, Search, Sparkles, Store, X } from '@lucide/vue'
 import {
   Badge,
   Button,
@@ -16,7 +16,13 @@ import {
   Skeleton,
   cn,
 } from '@ledgermall/ui'
-import type { CategoryTreeNode, SpuSortOrder, SpuView } from '@/api/storefrontClient'
+import type {
+  CategoryTreeNode,
+  OpsSlotView,
+  SeckillActivityDetailView,
+  SpuSortOrder,
+  SpuView,
+} from '@/api/storefrontClient'
 import { getStorefrontApi, useMemberAuthStore } from '@/stores/auth'
 
 const api = getStorefrontApi()
@@ -45,6 +51,12 @@ const total = ref(0)
 const spus = shallowRef<SpuView[]>([])
 const loading = ref(true)
 const errorMessage = ref('')
+const opsSlots = shallowRef<OpsSlotView[]>([])
+const seckillActivities = shallowRef<SeckillActivityDetailView[]>([])
+
+const bannerSlots = computed(() => opsSlots.value.filter((s) => s.slotType === 'BANNER'))
+const kingkongSlots = computed(() => opsSlots.value.filter((s) => s.slotType === 'KINGKONG'))
+const featuredSlots = computed(() => opsSlots.value.filter((s) => s.slotType === 'FEATURED'))
 
 const activeL1 = computed(() =>
   categories.value.find((c) => c.id === selectedL1Id.value) ?? null,
@@ -141,6 +153,18 @@ watch(page, () => {
 onMounted(() => {
   void fetchCategories()
   void fetchSpus()
+  void api
+    .listStoreOpsSlots()
+    .then((res) => {
+      opsSlots.value = res.items
+    })
+    .catch(() => {})
+  void api
+    .listStoreSeckillActivities()
+    .then((res) => {
+      seckillActivities.value = res.items
+    })
+    .catch(() => {})
 })
 </script>
 
@@ -291,6 +315,78 @@ onMounted(() => {
             {{ leaf.name }}
           </button>
         </div>
+      </div>
+    </section>
+
+    <!-- Structured Light Ops Slots (Banner / Kingkong / Featured) -->
+    <section v-if="opsSlots.length > 0" class="space-y-4" data-testid="home-ops-slots">
+      <div v-if="bannerSlots.length > 0" class="grid gap-3 md:grid-cols-2">
+        <RouterLink
+          v-for="banner in bannerSlots"
+          :key="banner.id"
+          :to="banner.spuId ? `/products/${banner.spuId}` : (banner.linkUrl && banner.linkUrl.startsWith('/') ? banner.linkUrl : '/')"
+          class="group flex items-center justify-between rounded-2xl border border-primary/20 bg-gradient-to-r from-primary/10 to-accent/20 p-4 transition-all hover:border-primary/50"
+        >
+          <div class="space-y-1">
+            <Badge variant="default" class="text-[10px]">活动专题</Badge>
+            <div class="text-base font-semibold text-foreground group-hover:text-primary">{{ banner.title }}</div>
+            <div v-if="banner.subtitle" class="text-xs text-muted-foreground">{{ banner.subtitle }}</div>
+          </div>
+          <span class="text-xs font-medium text-primary">立即前往 →</span>
+        </RouterLink>
+      </div>
+
+      <div v-if="kingkongSlots.length > 0" class="flex flex-wrap gap-2">
+        <RouterLink
+          v-for="item in kingkongSlots"
+          :key="item.id"
+          :to="item.spuId ? `/products/${item.spuId}` : (item.linkUrl && item.linkUrl.startsWith('/') ? item.linkUrl : '/')"
+          class="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card px-3.5 py-2 text-xs font-medium text-foreground shadow-sm hover:border-primary/40 hover:text-primary"
+        >
+          <Sparkles class="size-3.5 text-primary" />
+          <span>{{ item.title }}</span>
+        </RouterLink>
+      </div>
+
+      <div v-if="featuredSlots.length > 0" class="grid gap-3 sm:grid-cols-3">
+        <RouterLink
+          v-for="feat in featuredSlots"
+          :key="feat.id"
+          :to="feat.spuId ? `/products/${feat.spuId}` : (feat.linkUrl && feat.linkUrl.startsWith('/') ? feat.linkUrl : '/')"
+          class="rounded-xl border border-border bg-card p-3.5 hover:border-primary/40"
+        >
+          <div class="text-xs font-semibold text-foreground">{{ feat.title }}</div>
+          <div v-if="feat.subtitle" class="mt-0.5 text-[11px] text-muted-foreground">{{ feat.subtitle }}</div>
+        </RouterLink>
+      </div>
+    </section>
+
+    <!-- Seckill Flash Zone -->
+    <section
+      v-if="seckillActivities.length > 0"
+      class="rounded-2xl border border-danger/30 bg-danger/5 p-4 shadow-panel"
+      data-testid="home-seckill-zone"
+    >
+      <div class="mb-3 flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <Flame class="size-4 text-danger" />
+          <h2 class="text-sm font-semibold text-foreground">限时秒杀专场</h2>
+        </div>
+        <RouterLink to="/seckill" class="text-xs font-medium text-danger hover:underline">查看全部秒杀 →</RouterLink>
+      </div>
+      <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <RouterLink
+          v-for="act in seckillActivities.slice(0, 3)"
+          :key="act.activity.id"
+          :to="`/seckill/${act.activity.id}`"
+          class="flex items-center justify-between rounded-xl border border-border bg-card p-3 transition-colors hover:border-danger/40"
+        >
+          <div>
+            <div class="text-xs font-semibold text-foreground">{{ act.activity.title }}</div>
+            <div class="text-[11px] text-muted-foreground">{{ act.items.length }} 款秒杀商品限量抢购</div>
+          </div>
+          <Badge variant="outline" class="border-danger/40 text-danger">去抢购</Badge>
+        </RouterLink>
       </div>
     </section>
 

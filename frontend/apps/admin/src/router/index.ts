@@ -80,6 +80,16 @@ export const adminRoutes: RouteRecordRaw[] = [
         },
       },
       {
+        path: 'ops/slots-agreements',
+        name: 'ops-slots-agreements',
+        component: () => import('@/views/ops/OpsSlotsAgreementsView.vue'),
+        meta: {
+          title: '首页运营位与平台协议',
+          requiredModule: 'mall',
+          requiredPermission: 'mall:ops-config:read',
+        },
+      },
+      {
         path: 'members',
         name: 'members',
         component: () => import('@/views/members/MembersView.vue'),
@@ -137,6 +147,26 @@ export const adminRoutes: RouteRecordRaw[] = [
           title: '优惠券管理',
           requiredModule: 'mall',
           requiredPermission: 'mall:coupon:read',
+        },
+      },
+      {
+        path: 'marketing/seckill',
+        name: 'marketing-seckill',
+        component: () => import('@/views/marketing/SeckillView.vue'),
+        meta: {
+          title: '限时秒杀管理',
+          requiredModule: 'mall',
+          requiredPermission: 'mall:seckill:read',
+        },
+      },
+      {
+        path: 'marketing/distribution',
+        name: 'marketing-distribution',
+        component: () => import('@/views/marketing/DistributionView.vue'),
+        meta: {
+          title: '二级分销管理',
+          requiredModule: 'mall',
+          requiredPermission: 'mall:distribution:read',
         },
       },
       {

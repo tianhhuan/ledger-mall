@@ -56,9 +56,12 @@ import io.ledgermall.core.model.MallChannel;
 import io.ledgermall.core.model.MallScope;
 import io.ledgermall.core.model.MediaOwnerType;
 import io.ledgermall.core.model.MemberStatus;
+import io.ledgermall.core.model.OpsConfigModels.OpsSlotType;
 import io.ledgermall.core.model.OrderStatus;
 import io.ledgermall.core.model.ReviewStatus;
 import io.ledgermall.core.model.SaleStatus;
+import io.ledgermall.core.model.SeckillActivityStatus;
+import io.ledgermall.core.model.SeckillItemStatus;
 import io.ledgermall.core.model.ShippingChargeType;
 import io.ledgermall.core.model.ShippingTemplateStatus;
 import io.ledgermall.core.model.SpuSortOrder;
@@ -67,6 +70,7 @@ import io.ledgermall.core.service.AfterSaleService;
 import io.ledgermall.core.service.CartService;
 import io.ledgermall.core.service.CategoryService;
 import io.ledgermall.core.service.CouponService;
+import io.ledgermall.core.service.DistributionService;
 import io.ledgermall.core.service.ExpressCarrierService;
 import io.ledgermall.core.service.FavoriteService;
 import io.ledgermall.core.service.GuaranteeCatalogService;
@@ -77,10 +81,12 @@ import io.ledgermall.core.service.MallCoreJson;
 import io.ledgermall.core.service.MediaService;
 import io.ledgermall.core.service.MemberAddressService;
 import io.ledgermall.core.service.MemberService;
+import io.ledgermall.core.service.OpsConfigService;
 import io.ledgermall.core.service.OrderService;
 import io.ledgermall.core.service.ProductReviewService;
 import io.ledgermall.core.service.ProductService;
 import io.ledgermall.core.service.RegionService;
+import io.ledgermall.core.service.SeckillService;
 import io.ledgermall.core.service.ShipmentService;
 import io.ledgermall.core.service.ShippingTemplateService;
 import io.ledgermall.core.spi.PaymentGateway.RawPaymentCallback;
@@ -121,6 +127,9 @@ final class MallHttpHandlers {
     private final GuaranteeCatalogService guaranteeCatalogService;
     private final ProductReviewService productReviewService;
     private final MallAnalyticsService analyticsService;
+    private final SeckillService seckillService;
+    private final DistributionService distributionService;
+    private final OpsConfigService opsConfigService;
     private final MallRealmAuthenticator authenticator;
 
     MallHttpHandlers(MemberService memberService,
@@ -145,6 +154,9 @@ final class MallHttpHandlers {
                      GuaranteeCatalogService guaranteeCatalogService,
                      ProductReviewService productReviewService,
                      MallAnalyticsService analyticsService,
+                     SeckillService seckillService,
+                     DistributionService distributionService,
+                     OpsConfigService opsConfigService,
                      MallRealmAuthenticator authenticator) {
         this.memberService = Objects.requireNonNull(memberService, "memberService");
         this.categoryService = Objects.requireNonNull(categoryService, "categoryService");
@@ -168,6 +180,9 @@ final class MallHttpHandlers {
         this.guaranteeCatalogService = Objects.requireNonNull(guaranteeCatalogService, "guaranteeCatalogService");
         this.productReviewService = Objects.requireNonNull(productReviewService, "productReviewService");
         this.analyticsService = Objects.requireNonNull(analyticsService, "analyticsService");
+        this.seckillService = Objects.requireNonNull(seckillService, "seckillService");
+        this.distributionService = Objects.requireNonNull(distributionService, "distributionService");
+        this.opsConfigService = Objects.requireNonNull(opsConfigService, "opsConfigService");
         this.authenticator = Objects.requireNonNull(authenticator, "authenticator");
     }
 
@@ -281,7 +296,31 @@ final class MallHttpHandlers {
                 Map.entry("mallAdminBindSpuGuarantees", this::adminBindSpuGuarantees),
                 Map.entry("mallAdminGetFinancialOverview", this::adminGetFinancialOverview),
                 Map.entry("mallAdminListProductSales", this::adminListProductSales),
-                Map.entry("mallAdminExportOrdersCsv", this::adminExportOrdersCsv));
+                Map.entry("mallAdminExportOrdersCsv", this::adminExportOrdersCsv),
+                // Slice S3 seckill, two-level distribution, light ops slots & platform agreements
+                Map.entry("mallListStoreSeckillActivities", this::listStoreSeckillActivities),
+                Map.entry("mallGetStoreSeckillActivity", this::getStoreSeckillActivity),
+                Map.entry("mallPlaceSeckillOrder", this::placeSeckillOrder),
+                Map.entry("mallBindDistributorReferrer", this::bindDistributorReferrer),
+                Map.entry("mallGetMyDistributionProfile", this::getMyDistributionProfile),
+                Map.entry("mallListMyDistributionOrders", this::listMyDistributionOrders),
+                Map.entry("mallListStoreOpsSlots", this::listStoreOpsSlots),
+                Map.entry("mallListStoreAgreements", this::listStoreAgreements),
+                Map.entry("mallGetStoreAgreement", this::getStoreAgreement),
+                Map.entry("mallAdminListSeckillActivities", this::adminListSeckillActivities),
+                Map.entry("mallAdminCreateSeckillActivity", this::adminCreateSeckillActivity),
+                Map.entry("mallAdminUpdateSeckillActivity", this::adminUpdateSeckillActivity),
+                Map.entry("mallAdminUpsertSeckillItem", this::adminUpsertSeckillItem),
+                Map.entry("mallAdminGetDistributionConfig", this::adminGetDistributionConfig),
+                Map.entry("mallAdminUpdateDistributionConfig", this::adminUpdateDistributionConfig),
+                Map.entry("mallAdminListDistributors", this::adminListDistributors),
+                Map.entry("mallAdminListDistributionOrders", this::adminListDistributionOrders),
+                Map.entry("mallAdminListOpsSlots", this::adminListOpsSlots),
+                Map.entry("mallAdminCreateOpsSlot", this::adminCreateOpsSlot),
+                Map.entry("mallAdminUpdateOpsSlot", this::adminUpdateOpsSlot),
+                Map.entry("mallAdminDeleteOpsSlot", this::adminDeleteOpsSlot),
+                Map.entry("mallAdminListAgreements", this::adminListAgreements),
+                Map.entry("mallAdminUpsertAgreement", this::adminUpsertAgreement));
         return operations.entrySet().stream().collect(Collectors.toUnmodifiableMap(
                 Map.Entry::getKey,
                 entry -> ctx -> Future.succeededFuture(ctx)
@@ -292,7 +331,7 @@ final class MallHttpHandlers {
     private Future<JsonObject> register(RoutingContext ctx) {
         JsonObject body = body(ctx);
         MallChannel channel = parseEnum(body.getString("channel"), MallChannel.class, "channel", MallChannel.H5);
-        MallScope scope = MallScope.customer(MallScope.DEFAULT_TENANT, channel);
+        MallScope scope = MallScope.customer(resolveTenant(ctx, null), channel);
         return memberService.register(scope, new RegisterMemberCommand(
                 body.getString("mobile"),
                 body.getString("password"),
@@ -303,7 +342,7 @@ final class MallHttpHandlers {
     private Future<JsonObject> login(RoutingContext ctx) {
         JsonObject body = body(ctx);
         MallChannel channel = parseEnum(body.getString("channel"), MallChannel.class, "channel", MallChannel.H5);
-        MallScope scope = MallScope.customer(MallScope.DEFAULT_TENANT, channel);
+        MallScope scope = MallScope.customer(resolveTenant(ctx, null), channel);
         return memberService.authenticate(scope, new LoginMemberCommand(
                 body.getString("mobile"),
                 body.getString("password"),
@@ -658,10 +697,14 @@ final class MallHttpHandlers {
         List<OrderLineInput> items = parseOrderLines(body.getJsonArray("items"));
         boolean fromCart = body.getBoolean("fromCart", false);
         String couponNo = body.getString("couponNo");
+        List<String> couponNos = parseOptionalStringList(body, "couponNos");
+        long pointsToUse = body.getLong("pointsToUse", 0L);
+        Long seckillActivityId = parseOptionalId(body.getString("seckillActivityId"), "seckillActivityId");
         Long addressId = parseOptionalId(body.getString("addressId"), "addressId");
         String receiverRegionCode = body.getString("receiverRegionCode");
         return orderService.previewOrder(memberScope(principal), principal.id(),
-                new PreviewOrderCommand(items, fromCart, couponNo, addressId, receiverRegionCode))
+                new PreviewOrderCommand(items, fromCart, couponNo, couponNos, pointsToUse,
+                        seckillActivityId, addressId, receiverRegionCode))
                 .map(MallJson::orderPreview);
     }
 
@@ -670,6 +713,9 @@ final class MallHttpHandlers {
         JsonObject body = body(ctx);
         List<OrderLineInput> items = parseOrderLines(body.getJsonArray("items"));
         boolean fromCart = body.getBoolean("fromCart", false);
+        List<String> couponNos = parseOptionalStringList(body, "couponNos");
+        long pointsToUse = body.getLong("pointsToUse", 0L);
+        Long seckillActivityId = parseOptionalId(body.getString("seckillActivityId"), "seckillActivityId");
         Integer ttlSeconds = body.getInteger("ttlSeconds");
         Long addressId = parseOptionalId(body.getString("addressId"), "addressId");
         return orderService.placeOrder(memberScope(principal), principal.id(), new PlaceOrderCommand(
@@ -677,6 +723,9 @@ final class MallHttpHandlers {
                 items,
                 fromCart,
                 body.getString("couponNo"),
+                couponNos,
+                pointsToUse,
+                seckillActivityId,
                 body.getString("payChannel"),
                 body.getString("tradeType"),
                 body.getString("openId"),
@@ -736,7 +785,7 @@ final class MallHttpHandlers {
         var headers = new LinkedHashMap<String, String>();
         ctx.request().headers().forEach(e -> headers.put(e.getKey(), e.getValue()));
         return orderService.handlePaymentCallback(
-                MallScope.system(MallScope.DEFAULT_TENANT),
+                MallScope.system(resolveTenant(ctx, null)),
                 channel,
                 new RawPaymentCallback(rawBody == null ? "" : rawBody, signature, headers))
                 .map(MallJson::paymentCallbackResult);
@@ -1035,7 +1084,7 @@ final class MallHttpHandlers {
     }
 
     private Future<JsonObject> listPaymentChannels(RoutingContext ctx) {
-        return channelOpsService.listPublicChannels(MallScope.DEFAULT_TENANT)
+        return channelOpsService.listPublicChannels(resolveTenant(ctx, ctx.get("principal")))
                 .map(MallJson::publicPaymentChannelList);
     }
 
@@ -1047,8 +1096,8 @@ final class MallHttpHandlers {
     }
 
     private Future<JsonObject> adminListPaymentChannels(RoutingContext ctx) {
-        requireAdminPrincipal(ctx);
-        return channelOpsService.listAdminChannels(MallScope.DEFAULT_TENANT)
+        AuthPrincipal principal = requireAdminPrincipal(ctx);
+        return channelOpsService.listAdminChannels(resolveTenant(ctx, principal))
                 .map(MallJson::adminPaymentChannelList);
     }
 
@@ -1059,12 +1108,12 @@ final class MallHttpHandlers {
         boolean enabled = body.getBoolean("enabled");
         String remark = body.getString("remark");
         return channelOpsService.updateChannelEnabled(
-                MallScope.DEFAULT_TENANT, channelCode, enabled, remark, principal.id())
+                resolveTenant(ctx, principal), channelCode, enabled, remark, principal.id())
                 .map(MallJson::adminPaymentChannel);
     }
 
     private Future<JsonObject> adminListPaymentCallbacks(RoutingContext ctx) {
-        requireAdminPrincipal(ctx);
+        AuthPrincipal principal = requireAdminPrincipal(ctx);
         Map<String, Object> params = parameters(ctx);
         int page = ((Number) params.getOrDefault("page", 1)).intValue();
         int pageSize = ((Number) params.getOrDefault("pageSize", 20)).intValue();
@@ -1072,13 +1121,13 @@ final class MallHttpHandlers {
         String verifyStatus = (String) params.get("verifyStatus");
         String bizNo = (String) params.get("bizNo");
         return channelOpsService.listCallbackLogs(
-                MallScope.DEFAULT_TENANT, channelCode, verifyStatus, bizNo, page, pageSize)
+                resolveTenant(ctx, principal), channelCode, verifyStatus, bizNo, page, pageSize)
                 .map(MallJson::callbackLogPage);
     }
 
     private Future<JsonObject> adminTriggerPaymentCompensate(RoutingContext ctx) {
         AuthPrincipal principal = requireAdminPrincipal(ctx);
-        return compensatorService.triggerManual(adminScope(principal))
+        return compensatorService.triggerManual(adminScope(ctx, principal))
                 .map(MallJson::compensateResult);
     }
 
@@ -1086,7 +1135,7 @@ final class MallHttpHandlers {
         AuthPrincipal principal = requireAdminPrincipal(ctx);
         JsonObject body = body(ctx);
         return channelOpsService.reconcileChannelBill(
-                        adminScope(principal),
+                        adminScope(ctx, principal),
                         body.getString("channelCode"),
                         body.getString("billDate"),
                         body.getString("billType"))
@@ -1094,24 +1143,24 @@ final class MallHttpHandlers {
     }
 
     private Future<JsonObject> adminListChannelBills(RoutingContext ctx) {
-        requireAdminPrincipal(ctx);
+        AuthPrincipal principal = requireAdminPrincipal(ctx);
         Map<String, Object> params = parameters(ctx);
         int page = ((Number) params.getOrDefault("page", 1)).intValue();
         int pageSize = ((Number) params.getOrDefault("pageSize", 20)).intValue();
         String channelCode = (String) params.get("channelCode");
-        return channelOpsService.listBillBatches(MallScope.DEFAULT_TENANT, channelCode, page, pageSize)
+        return channelOpsService.listBillBatches(resolveTenant(ctx, principal), channelCode, page, pageSize)
                 .map(MallJson::channelBillBatchPage);
     }
 
     private Future<JsonObject> adminListChannelBillItems(RoutingContext ctx) {
-        requireAdminPrincipal(ctx);
+        AuthPrincipal principal = requireAdminPrincipal(ctx);
         String batchNo = ctx.pathParam("batchNo");
         Map<String, Object> params = parameters(ctx);
         int page = ((Number) params.getOrDefault("page", 1)).intValue();
         int pageSize = ((Number) params.getOrDefault("pageSize", 20)).intValue();
         String reconcileStatus = (String) params.get("reconcileStatus");
         return channelOpsService.listBillItems(
-                MallScope.DEFAULT_TENANT, batchNo, reconcileStatus, page, pageSize)
+                resolveTenant(ctx, principal), batchNo, reconcileStatus, page, pageSize)
                 .map(MallJson::channelBillItemPage);
     }
 
@@ -1135,7 +1184,7 @@ final class MallHttpHandlers {
         if (principal instanceof MallPrincipal mallPrincipal) {
             return memberScope(mallPrincipal);
         }
-        return MallScope.defaultCustomer();
+        return MallScope.customer(resolveTenant(ctx, principal), MallChannel.H5);
     }
 
     private static MallScope memberScope(MallPrincipal principal) {
@@ -1145,12 +1194,25 @@ final class MallHttpHandlers {
     }
 
     private static MallScope adminScope(AuthPrincipal principal) {
+        return adminScope(null, principal);
+    }
+
+    private static MallScope adminScope(RoutingContext ctx, AuthPrincipal principal) {
+        String tenantId = resolveTenant(ctx, principal);
         TenantScope ts = principal.tenantScope();
         if (ts != null && ts.merchantId() != null) {
-            return MallScope.merchant(MallScope.DEFAULT_TENANT, ts.merchantId(),
+            return MallScope.merchant(tenantId, ts.merchantId(),
                     MallChannel.MERCHANT_PORTAL, principal.id());
         }
-        return MallScope.adminPlatform(MallScope.DEFAULT_TENANT, principal.id());
+        return MallScope.adminPlatform(tenantId, principal.id());
+    }
+
+    private static String resolveTenant(RoutingContext ctx, AuthPrincipal principal) {
+        String explicit = ctx == null ? null : ctx.get("mallTenantId");
+        String header = ctx == null ? null : ctx.request().getHeader("X-Tenant-Id");
+        long scopeTenantId = (principal != null && principal.tenantScope() != null)
+                ? principal.tenantScope().tenantId() : 0L;
+        return MallScope.resolveTenantId(explicit, header, scopeTenantId);
     }
 
     private static MallPrincipal requireMallPrincipal(RoutingContext ctx) {
@@ -1295,20 +1357,27 @@ final class MallHttpHandlers {
                         COUPON_TEMPLATE_NOT_FOUND, COUPON_NOT_FOUND, PAY_ORDER_NOT_FOUND,
                         ORDER_NOT_FOUND, PAYMENT_CHANNEL_NOT_FOUND,
                         SHIPPING_TEMPLATE_NOT_FOUND, SHIPMENT_NOT_FOUND, AFTER_SALE_NOT_FOUND,
-                        ADDRESS_NOT_FOUND, MEDIA_NOT_FOUND, GUARANTEE_NOT_FOUND, REVIEW_NOT_FOUND ->
+                        ADDRESS_NOT_FOUND, MEDIA_NOT_FOUND, GUARANTEE_NOT_FOUND, REVIEW_NOT_FOUND,
+                        SECKILL_ACTIVITY_NOT_FOUND, SECKILL_ITEM_NOT_FOUND,
+                        OPS_SLOT_NOT_FOUND, AGREEMENT_NOT_FOUND ->
                         new ApiException(404, "MALL_" + mall.code().name(), mall.getMessage());
                 case MEMBER_MOBILE_EXISTS, CATEGORY_CODE_EXISTS, SPU_CODE_EXISTS, SKU_CODE_EXISTS,
                         SKU_SPEC_DUPLICATE, SPU_EDIT_NOT_ALLOWED, PRODUCT_NOT_APPROVED, PRODUCT_NOT_AVAILABLE,
                         INSUFFICIENT_STOCK, RESERVATION_STATE_CONFLICT, INVENTORY_RESERVATION_CONFLICT,
                         RESERVATION_DUPLICATE, OPTIMISTIC_LOCK_CONFLICT, COUPON_QUOTA_EXCEEDED,
                         COUPON_CLAIM_LIMIT_EXCEEDED, COUPON_NOT_AVAILABLE, COUPON_THRESHOLD_NOT_MET,
-                        COUPON_MERCHANT_MISMATCH, PAY_ORDER_ALREADY_CLOSED, PAYMENT_AMOUNT_MISMATCH,
+                        COUPON_MERCHANT_MISMATCH, COUPON_STACK_CONFLICT, INSUFFICIENT_POINTS,
+                        PAY_ORDER_ALREADY_CLOSED, PAYMENT_AMOUNT_MISMATCH,
                         PAYMENT_CHANNEL_DISABLED,
                         ORDER_STATE_CONFLICT, INSUFFICIENT_BALANCE,
                         SHIPPING_TEMPLATE_CODE_EXISTS, SHIPMENT_EXCEEDS_ORDER_QTY,
                         AFTER_SALE_EXCEEDS_REFUNDABLE, AFTER_SALE_STATE_CONFLICT,
                         AFTER_SALE_ARBITRATION_NOT_ALLOWED, ADDRESS_LIMIT_EXCEEDED,
-                        GUARANTEE_CODE_EXISTS, REVIEW_ALREADY_EXISTS, REVIEW_NOT_ALLOWED, CONFLICT ->
+                        GUARANTEE_CODE_EXISTS, REVIEW_ALREADY_EXISTS, REVIEW_NOT_ALLOWED,
+                        SECKILL_NOT_ACTIVE, SECKILL_ONCE_LIMIT_EXCEEDED, SECKILL_USER_LIMIT_EXCEEDED,
+                        SECKILL_OUT_OF_STOCK, SECKILL_PROMO_NOT_ALLOWED,
+                        DISTRIBUTION_SELF_REFERRAL, DISTRIBUTION_CYCLE_DETECTED,
+                        DISTRIBUTION_REFERRER_ALREADY_BOUND, CONFLICT ->
                         new ApiException(409, "MALL_" + mall.code().name(), mall.getMessage());
                 case PAYMENT_REFUND_FAILED, MEDIA_STORAGE_ERROR, LOGISTICS_QUERY_FAILED ->
                         new ApiException(502, "MALL_" + mall.code().name(), mall.getMessage());
@@ -1664,5 +1733,279 @@ final class MallHttpHandlers {
             ids.add(parsePositiveIdFromField(arr.getString(i), field));
         }
         return ids;
+    }
+
+    private static List<String> parseOptionalStringList(JsonObject body, String field) {
+        if (body == null || !body.containsKey(field) || body.getValue(field) == null) {
+            return List.of();
+        }
+        JsonArray arr = body.getJsonArray(field);
+        var list = new ArrayList<String>(arr.size());
+        for (int i = 0; i < arr.size(); i++) {
+            String val = arr.getString(i);
+            if (val != null && !val.isBlank()) {
+                list.add(val.strip());
+            }
+        }
+        return list;
+    }
+
+    // ---- Slice S3 Handlers ----
+
+    private Future<JsonObject> listStoreSeckillActivities(RoutingContext ctx) {
+        return seckillService.listStoreActivities(storefrontScope(ctx))
+                .map(MallCoreJson::seckillActivityList);
+    }
+
+    private Future<JsonObject> getStoreSeckillActivity(RoutingContext ctx) {
+        long activityId = parsePositiveId(ctx.pathParam("activityId"));
+        return seckillService.getStoreActivity(storefrontScope(ctx), activityId)
+                .map(MallCoreJson::seckillActivityDetail);
+    }
+
+    private Future<JsonObject> placeSeckillOrder(RoutingContext ctx) {
+        MallPrincipal principal = requireMallPrincipal(ctx);
+        JsonObject body = body(ctx);
+        long activityId = parsePositiveIdFromField(body.getString("activityId"), "activityId");
+        long skuId = parsePositiveIdFromField(body.getString("skuId"), "skuId");
+        int quantity = body.getInteger("quantity");
+        Long addressId = parseOptionalId(body.getString("addressId"), "addressId");
+        var baseCmd = new PlaceOrderCommand(
+                body.getString("idempotencyKey"),
+                List.of(),
+                false,
+                body.getString("couponNo"),
+                parseOptionalStringList(body, "couponNos"),
+                body.getLong("pointsToUse", 0L),
+                activityId,
+                body.getString("payChannel"),
+                body.getString("tradeType"),
+                body.getString("openId"),
+                body.getString("returnUrl"),
+                addressId,
+                body.getString("receiverName"),
+                body.getString("receiverMobile"),
+                body.getString("receiverAddress"),
+                body.getString("receiverProvince"),
+                body.getString("receiverCity"),
+                body.getString("receiverDistrict"),
+                body.getString("buyerRemark"),
+                body.getInteger("ttlSeconds"),
+                body.getString("receiverRegionCode"));
+        return seckillService.placeSeckillOrder(memberScope(principal), principal.id(),
+                        activityId, skuId, quantity, baseCmd)
+                .map(MallJson::placeOrderResult);
+    }
+
+    private Future<JsonObject> adminListSeckillActivities(RoutingContext ctx) {
+        AuthPrincipal principal = requireAdminPrincipal(ctx);
+        Map<String, Object> params = parameters(ctx);
+        int page = ((Number) params.getOrDefault("page", 1)).intValue();
+        int pageSize = ((Number) params.getOrDefault("pageSize", 20)).intValue();
+        Long merchantId = parseOptionalNonNegativeId((String) params.get("merchantId"), "merchantId");
+        SeckillActivityStatus status = parseEnum((String) params.get("status"),
+                SeckillActivityStatus.class, "status", null);
+        return seckillService.listAdminActivities(adminScope(ctx, principal), merchantId, status, page, pageSize)
+                .map(MallCoreJson::seckillActivityPage);
+    }
+
+    private Future<JsonObject> adminCreateSeckillActivity(RoutingContext ctx) {
+        AuthPrincipal principal = requireAdminPrincipal(ctx);
+        JsonObject body = body(ctx);
+        Long merchantId = parseOptionalNonNegativeId(body.getString("merchantId"), "merchantId");
+        Instant startAt = parseInstant(body.getString("startAt"), "startAt");
+        Instant endAt = parseInstant(body.getString("endAt"), "endAt");
+        SeckillActivityStatus status = parseEnum(body.getString("status"),
+                SeckillActivityStatus.class, "status", SeckillActivityStatus.ACTIVE);
+        return seckillService.createActivity(adminScope(ctx, principal), merchantId,
+                        body.getString("title"), startAt, endAt, status)
+                .map(MallCoreJson::seckillActivityDetail);
+    }
+
+    private Future<JsonObject> adminUpdateSeckillActivity(RoutingContext ctx) {
+        AuthPrincipal principal = requireAdminPrincipal(ctx);
+        long activityId = parsePositiveId(ctx.pathParam("activityId"));
+        JsonObject body = body(ctx);
+        Instant startAt = parseOptionalInstant(body.getString("startAt"), "startAt");
+        Instant endAt = parseOptionalInstant(body.getString("endAt"), "endAt");
+        SeckillActivityStatus status = parseEnum(body.getString("status"),
+                SeckillActivityStatus.class, "status", null);
+        long version = body.getLong("version");
+        return seckillService.updateActivity(adminScope(ctx, principal), activityId,
+                        body.getString("title"), startAt, endAt, status, version)
+                .map(MallCoreJson::seckillActivityDetail);
+    }
+
+    private Future<JsonObject> adminUpsertSeckillItem(RoutingContext ctx) {
+        AuthPrincipal principal = requireAdminPrincipal(ctx);
+        long activityId = parsePositiveId(ctx.pathParam("activityId"));
+        JsonObject body = body(ctx);
+        long skuId = parsePositiveIdFromField(body.getString("skuId"), "skuId");
+        long seckillPriceCents = body.getLong("seckillPriceCents");
+        int totalStock = body.getInteger("totalStock");
+        int onceLimit = body.getInteger("onceLimit");
+        int userTotalLimit = body.getInteger("userTotalLimit");
+        int sortOrder = body.getInteger("sortOrder", 0);
+        SeckillItemStatus status = parseEnum(body.getString("status"),
+                SeckillItemStatus.class, "status", SeckillItemStatus.ACTIVE);
+        return seckillService.upsertItem(adminScope(ctx, principal), activityId, skuId,
+                        seckillPriceCents, totalStock, onceLimit, userTotalLimit, sortOrder, status)
+                .map(MallCoreJson::seckillItem);
+    }
+
+    private Future<JsonObject> bindDistributorReferrer(RoutingContext ctx) {
+        MallPrincipal principal = requireMallPrincipal(ctx);
+        JsonObject body = body(ctx);
+        String inviteCode = body.getString("inviteCode");
+        Long referrerMemberId = parseOptionalId(body.getString("referrerMemberId"), "referrerMemberId");
+        return distributionService.bindReferrer(memberScope(principal), principal.id(), inviteCode, referrerMemberId)
+                .map(MallCoreJson::distributorProfile);
+    }
+
+    private Future<JsonObject> getMyDistributionProfile(RoutingContext ctx) {
+        MallPrincipal principal = requireMallPrincipal(ctx);
+        return distributionService.getOrCreateProfile(memberScope(principal), principal.id())
+                .map(MallCoreJson::distributorProfile);
+    }
+
+    private Future<JsonObject> listMyDistributionOrders(RoutingContext ctx) {
+        MallPrincipal principal = requireMallPrincipal(ctx);
+        Map<String, Object> params = parameters(ctx);
+        String status = (String) params.get("status");
+        int page = ((Number) params.getOrDefault("page", 1)).intValue();
+        int pageSize = ((Number) params.getOrDefault("pageSize", 20)).intValue();
+        return distributionService.listMyOrders(memberScope(principal), principal.id(), status, page, pageSize)
+                .map(MallCoreJson::distributionOrderPage);
+    }
+
+    private Future<JsonObject> adminGetDistributionConfig(RoutingContext ctx) {
+        AuthPrincipal principal = requireAdminPrincipal(ctx);
+        return distributionService.getConfig(adminScope(ctx, principal))
+                .map(MallCoreJson::distributionConfig);
+    }
+
+    private Future<JsonObject> adminUpdateDistributionConfig(RoutingContext ctx) {
+        AuthPrincipal principal = requireAdminPrincipal(ctx);
+        JsonObject body = body(ctx);
+        boolean enabled = body.getBoolean("enabled");
+        int level1Bps = body.getInteger("level1Bps");
+        int level2Bps = body.getInteger("level2Bps");
+        int freezeDays = body.getInteger("freezeDays");
+        return distributionService.updateConfig(
+                        adminScope(ctx, principal), enabled, level1Bps, level2Bps, freezeDays)
+                .map(MallCoreJson::distributionConfig);
+    }
+
+    private Future<JsonObject> adminListDistributors(RoutingContext ctx) {
+        AuthPrincipal principal = requireAdminPrincipal(ctx);
+        Map<String, Object> params = parameters(ctx);
+        Long memberId = parseOptionalId((String) params.get("memberId"), "memberId");
+        String status = (String) params.get("status");
+        int page = ((Number) params.getOrDefault("page", 1)).intValue();
+        int pageSize = ((Number) params.getOrDefault("pageSize", 20)).intValue();
+        return distributionService.listAdminDistributors(
+                        adminScope(ctx, principal), memberId, status, page, pageSize)
+                .map(MallCoreJson::distributorPage);
+    }
+
+    private Future<JsonObject> adminListDistributionOrders(RoutingContext ctx) {
+        AuthPrincipal principal = requireAdminPrincipal(ctx);
+        Map<String, Object> params = parameters(ctx);
+        String orderNo = (String) params.get("orderNo");
+        Long beneficiaryMemberId = parseOptionalId(
+                (String) params.get("beneficiaryMemberId"), "beneficiaryMemberId");
+        String status = (String) params.get("status");
+        int page = ((Number) params.getOrDefault("page", 1)).intValue();
+        int pageSize = ((Number) params.getOrDefault("pageSize", 20)).intValue();
+        return distributionService.listAdminOrders(
+                        adminScope(ctx, principal), orderNo, beneficiaryMemberId, status, page, pageSize)
+                .map(MallCoreJson::distributionOrderPage);
+    }
+
+    private Future<JsonObject> listStoreOpsSlots(RoutingContext ctx) {
+        Map<String, Object> params = parameters(ctx);
+        OpsSlotType slotType = parseEnum((String) params.get("slotType"), OpsSlotType.class, "slotType", null);
+        return opsConfigService.listStoreSlots(storefrontScope(ctx), slotType)
+                .map(MallCoreJson::opsSlotList);
+    }
+
+    private Future<JsonObject> listStoreAgreements(RoutingContext ctx) {
+        return opsConfigService.listStoreAgreements(storefrontScope(ctx))
+                .map(MallCoreJson::platformAgreementList);
+    }
+
+    private Future<JsonObject> getStoreAgreement(RoutingContext ctx) {
+        String code = ctx.pathParam("agreementCode");
+        return opsConfigService.getStoreAgreement(storefrontScope(ctx), code)
+                .map(MallCoreJson::platformAgreement);
+    }
+
+    private Future<JsonObject> adminListOpsSlots(RoutingContext ctx) {
+        AuthPrincipal principal = requireAdminPrincipal(ctx);
+        Map<String, Object> params = parameters(ctx);
+        OpsSlotType slotType = parseEnum((String) params.get("slotType"), OpsSlotType.class, "slotType", null);
+        String status = (String) params.get("status");
+        int page = ((Number) params.getOrDefault("page", 1)).intValue();
+        int pageSize = ((Number) params.getOrDefault("pageSize", 20)).intValue();
+        return opsConfigService.listAdminSlots(adminScope(ctx, principal), slotType, status, page, pageSize)
+                .map(MallCoreJson::opsSlotPage);
+    }
+
+    private Future<JsonObject> adminCreateOpsSlot(RoutingContext ctx) {
+        AuthPrincipal principal = requireAdminPrincipal(ctx);
+        JsonObject body = body(ctx);
+        OpsSlotType slotType = requireEnum(body.getString("slotType"), OpsSlotType.class, "slotType");
+        Long spuId = parseOptionalId(body.getString("spuId"), "spuId");
+        int sortOrder = body.getInteger("sortOrder", 0);
+        Instant startAt = parseOptionalInstant(body.getString("startAt"), "startAt");
+        Instant endAt = parseOptionalInstant(body.getString("endAt"), "endAt");
+        return opsConfigService.createSlot(
+                        adminScope(ctx, principal), slotType, body.getString("title"),
+                        body.getString("subtitle"), body.getString("imageUrl"),
+                        body.getString("linkUrl"), spuId, sortOrder, body.getString("status"),
+                        startAt, endAt)
+                .map(MallCoreJson::opsSlot);
+    }
+
+    private Future<JsonObject> adminUpdateOpsSlot(RoutingContext ctx) {
+        AuthPrincipal principal = requireAdminPrincipal(ctx);
+        long id = parsePositiveId(ctx.pathParam("id"));
+        JsonObject body = body(ctx);
+        OpsSlotType slotType = requireEnum(body.getString("slotType"), OpsSlotType.class, "slotType");
+        Long spuId = parseOptionalId(body.getString("spuId"), "spuId");
+        int sortOrder = body.getInteger("sortOrder", 0);
+        Instant startAt = parseOptionalInstant(body.getString("startAt"), "startAt");
+        Instant endAt = parseOptionalInstant(body.getString("endAt"), "endAt");
+        long version = body.getLong("version", 0L);
+        return opsConfigService.updateSlot(
+                        adminScope(ctx, principal), id, slotType, body.getString("title"),
+                        body.getString("subtitle"), body.getString("imageUrl"),
+                        body.getString("linkUrl"), spuId, sortOrder, body.getString("status"),
+                        startAt, endAt, version)
+                .map(MallCoreJson::opsSlot);
+    }
+
+    private Future<JsonObject> adminDeleteOpsSlot(RoutingContext ctx) {
+        AuthPrincipal principal = requireAdminPrincipal(ctx);
+        long id = parsePositiveId(ctx.pathParam("id"));
+        return opsConfigService.deleteSlot(adminScope(ctx, principal), id)
+                .map(deleted -> new JsonObject().put("deleted", deleted));
+    }
+
+    private Future<JsonObject> adminListAgreements(RoutingContext ctx) {
+        AuthPrincipal principal = requireAdminPrincipal(ctx);
+        return opsConfigService.listAdminAgreements(adminScope(ctx, principal))
+                .map(MallCoreJson::platformAgreementList);
+    }
+
+    private Future<JsonObject> adminUpsertAgreement(RoutingContext ctx) {
+        AuthPrincipal principal = requireAdminPrincipal(ctx);
+        String code = ctx.pathParam("agreementCode");
+        JsonObject body = body(ctx);
+        return opsConfigService.upsertAgreement(
+                        adminScope(ctx, principal), code,
+                        body.getString("title"), body.getString("content"),
+                        body.getString("versionNo"), body.getString("status"))
+                .map(MallCoreJson::platformAgreement);
     }
 }

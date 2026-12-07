@@ -15,6 +15,7 @@ import io.ledgermall.core.model.PayOrderDetail;
 import io.ledgermall.core.model.PaymentCallbackResult;
 import io.ledgermall.core.model.PlaceOrderResult;
 import io.ledgermall.core.model.TimeoutCloseResult;
+import io.ledgermall.core.spi.DistributionHook;
 import io.ledgermall.core.spi.GovernancePolicy;
 import io.ledgermall.core.spi.MallLedgerPort;
 import io.ledgermall.core.spi.MallOutboxPort;
@@ -24,7 +25,9 @@ import io.ledgermall.core.spi.OrderLifecycleHook;
 import io.ledgermall.core.spi.OrderSplitStrategy;
 import io.ledgermall.core.spi.PaymentGateway;
 import io.ledgermall.core.spi.PaymentGatewayRegistry;
+import io.ledgermall.core.spi.PointsDeductionPort;
 import io.ledgermall.core.spi.PromoAllocationStrategy;
+import io.ledgermall.core.spi.SeckillLuaPort;
 import io.ledgermall.core.spi.SettlementStrategy;
 import io.vertx.core.Future;
 import io.vertx.sqlclient.Pool;
@@ -135,10 +138,34 @@ public interface OrderService {
                                OrderLifecycleHook lifecycleHook,
                                MerchantDebtHook merchantDebtHook,
                                long autoReviewSeconds) {
+        return create(pool, inventoryService, scopePolicy, governancePolicy,
+                orderSplitStrategy, promoAllocationStrategy, settlementStrategy,
+                paymentGatewayRegistry, ledgerPort, outboxPort, idGenerator, lifecycleHook,
+                merchantDebtHook, autoReviewSeconds, PointsDeductionPort.NOOP,
+                SeckillLuaPort.NOOP, DistributionHook.NOOP);
+    }
+
+    static OrderService create(Pool pool,
+                               InventoryService inventoryService,
+                               MerchantScopePolicy scopePolicy,
+                               GovernancePolicy governancePolicy,
+                               OrderSplitStrategy orderSplitStrategy,
+                               PromoAllocationStrategy promoAllocationStrategy,
+                               SettlementStrategy settlementStrategy,
+                               PaymentGatewayRegistry paymentGatewayRegistry,
+                               MallLedgerPort ledgerPort,
+                               MallOutboxPort outboxPort,
+                               BizIdGenerator idGenerator,
+                               OrderLifecycleHook lifecycleHook,
+                               MerchantDebtHook merchantDebtHook,
+                               long autoReviewSeconds,
+                               PointsDeductionPort pointsDeductionPort,
+                               SeckillLuaPort seckillLuaPort,
+                               DistributionHook distributionHook) {
         return new DefaultOrderService(
                 pool, inventoryService, scopePolicy, governancePolicy,
                 orderSplitStrategy, promoAllocationStrategy, settlementStrategy,
                 paymentGatewayRegistry, ledgerPort, outboxPort, idGenerator, lifecycleHook,
-                merchantDebtHook, autoReviewSeconds);
+                merchantDebtHook, autoReviewSeconds, pointsDeductionPort, seckillLuaPort, distributionHook);
     }
 }

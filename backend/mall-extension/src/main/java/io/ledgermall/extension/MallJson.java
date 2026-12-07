@@ -435,6 +435,9 @@ public final class MallJson {
                 .put("platformDiscountCents", preview.platformDiscountCents())
                 .put("merchantDiscountCents", preview.merchantDiscountCents())
                 .put("payAmountCents", preview.payAmountCents())
+                .put("couponNos", new JsonArray(preview.couponNos()))
+                .put("pointsUsed", preview.pointsUsed())
+                .put("pointsDiscountCents", preview.pointsDiscountCents())
                 .put("groups", groups);
         if (preview.couponNo() != null) {
             json.put("couponNo", preview.couponNo());
@@ -457,6 +460,10 @@ public final class MallJson {
                 .put("merchantDiscountCents", payOrder.merchantDiscountCents())
                 .put("payAmountCents", payOrder.payAmountCents())
                 .put("payChannel", payOrder.payChannel())
+                .put("orderType", payOrder.orderType())
+                .put("couponNos", new JsonArray(payOrder.couponNos()))
+                .put("pointsUsed", payOrder.pointsUsed())
+                .put("pointsDiscountCents", payOrder.pointsDiscountCents())
                 .put("status", payOrder.status().name())
                 .put("expiresAt", utc(payOrder.expiresAt()))
                 .put("version", payOrder.version())
@@ -485,6 +492,9 @@ public final class MallJson {
         }
         if (payOrder.couponNo() != null) {
             json.put("couponNo", payOrder.couponNo());
+        }
+        if (payOrder.seckillActivityId() != null) {
+            json.put("seckillActivityId", Long.toUnsignedString(payOrder.seckillActivityId()));
         }
         if (payOrder.paidAt() != null) {
             json.put("paidAt", utc(payOrder.paidAt()));

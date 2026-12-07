@@ -496,6 +496,15 @@ public final class LedgerGateMallLedgerPort implements MallLedgerPort {
             case "PLATFORM_PROMO_EXPENSE" -> new AccountDefinition(
                     code, "Platform Promo Expense #" + ownerId,
                     AccountType.EXPENSE, Direction.DEBIT, OverdraftPolicy.ALLOW, "PLATFORM", Long.toString(ownerId));
+            case "PLATFORM_DISTRIBUTION_EXPENSE" -> new AccountDefinition(
+                    code, "Platform Distribution Expense #" + ownerId,
+                    AccountType.EXPENSE, Direction.DEBIT, OverdraftPolicy.ALLOW, "PLATFORM", Long.toString(ownerId));
+            case "PLATFORM_DISTRIBUTION_POOL" -> new AccountDefinition(
+                    code, "Platform Distribution Pool #" + ownerId,
+                    AccountType.LIABILITY, Direction.CREDIT, OverdraftPolicy.FORBID, "PLATFORM", Long.toString(ownerId));
+            case "DISTRIBUTOR_COMMISSION_PAYABLE" -> new AccountDefinition(
+                    code, "Distributor Commission Payable #" + ownerId,
+                    AccountType.LIABILITY, Direction.CREDIT, OverdraftPolicy.FORBID, "MEMBER", Long.toString(ownerId));
             case "PLATFORM_REFUND_PAYABLE" -> new AccountDefinition(
                     code, "Platform Refund Payable #" + ownerId,
                     AccountType.LIABILITY, Direction.CREDIT, OverdraftPolicy.FORBID, "PLATFORM", Long.toString(ownerId));

@@ -24,6 +24,9 @@ export interface AdminNavItem {
     | 'commissions'
     | 'settlements'
     | 'withdrawals'
+    | 'seckill'
+    | 'distribution'
+    | 'opsConfig'
   requiredModule?: MallModuleRequirement
   requiredPermission?: string
   badgeText?: string
@@ -67,6 +70,15 @@ export const ADMIN_NAVIGATION: AdminNavGroup[] = [
         icon: 'reconcile',
         requiredModule: 'mall',
         requiredPermission: 'mall:ops:read',
+      },
+      {
+        id: 'ops-slots-agreements',
+        title: '首页运营位与协议',
+        path: '/ops/slots-agreements',
+        routeName: 'ops-slots-agreements',
+        icon: 'opsConfig',
+        requiredModule: 'mall',
+        requiredPermission: 'mall:ops-config:read',
       },
       {
         id: 'members',
@@ -128,6 +140,24 @@ export const ADMIN_NAVIGATION: AdminNavGroup[] = [
         icon: 'coupons',
         requiredModule: 'mall',
         requiredPermission: 'mall:coupon:read',
+      },
+      {
+        id: 'marketing-seckill',
+        title: '限时秒杀活动',
+        path: '/marketing/seckill',
+        routeName: 'marketing-seckill',
+        icon: 'seckill',
+        requiredModule: 'mall',
+        requiredPermission: 'mall:seckill:read',
+      },
+      {
+        id: 'marketing-distribution',
+        title: '二级分销管理',
+        path: '/marketing/distribution',
+        routeName: 'marketing-distribution',
+        icon: 'distribution',
+        requiredModule: 'mall',
+        requiredPermission: 'mall:distribution:read',
       },
       {
         id: 'fulfillment-shipping',

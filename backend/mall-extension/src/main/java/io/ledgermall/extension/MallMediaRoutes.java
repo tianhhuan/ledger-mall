@@ -51,7 +51,10 @@ final class MallMediaRoutes {
         authenticate(ctx, "mallBearerAuth", MallPrincipal.REALM, null)
                 .compose(principal -> {
                     MallChannel channel = resolveChannel(principal);
-                    MallScope scope = MallScope.customer(MallScope.DEFAULT_TENANT, channel, principal.id());
+                    String tenantId = MallScope.resolveTenantId(
+                            ctx.get("mallTenantId"), ctx.request().getHeader("X-Tenant-Id"),
+                            principal.tenantScope() != null ? principal.tenantScope().tenantId() : 0L);
+                    MallScope scope = MallScope.customer(tenantId, channel, principal.id());
                     return MediaStreamReader.readIntoMemory(ctx.request(), MAX_BYTES).compose(data -> mediaService.streamUpload(
                             scope,
                             MediaOwnerType.MEMBER,
@@ -69,7 +72,10 @@ final class MallMediaRoutes {
         ctx.request().pause();
         authenticate(ctx, "bearerAuth", "admin", "mall:media:write")
                 .compose(principal -> {
-                    MallScope scope = MallScope.adminPlatform(MallScope.DEFAULT_TENANT, principal.id());
+                    String tenantId = MallScope.resolveTenantId(
+                            ctx.get("mallTenantId"), ctx.request().getHeader("X-Tenant-Id"),
+                            principal.tenantScope() != null ? principal.tenantScope().tenantId() : 0L);
+                    MallScope scope = MallScope.adminPlatform(tenantId, principal.id());
                     return MediaStreamReader.readIntoMemory(ctx.request(), MAX_BYTES).compose(data -> mediaService.streamUpload(
                             scope,
                             MediaOwnerType.ADMIN,

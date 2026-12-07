@@ -317,4 +317,17 @@ final class MallDomainInvariantsTest {
         assertEquals(400L, s6Second.refundPlatformPromoCents());
         assertEquals(267L, s6Second.refundMerchantPromoCents());
     }
+
+    @Test
+    void tenantIdValidationAndResolutionEnforceFormatAndPrecedence() {
+        assertEquals("tenant-a_01", MallScope.validateTenantId("  tenant-a_01 "));
+        assertThrows(MallException.class, () -> MallScope.validateTenantId("  "));
+        assertThrows(MallException.class, () -> MallScope.validateTenantId("bad/tenant"));
+
+        assertEquals("t-explicit", MallScope.resolveTenantId("t-explicit", "t-header", 99L));
+        assertEquals("t-header", MallScope.resolveTenantId(null, "t-header", 99L));
+        assertEquals("42", MallScope.resolveTenantId(null, null, 42L));
+        assertEquals(MallScope.DEFAULT_TENANT, MallScope.resolveTenantId(null, null, 1L));
+        assertEquals(MallScope.DEFAULT_TENANT, MallScope.resolveTenantId(null, null, 0L));
+    }
 }

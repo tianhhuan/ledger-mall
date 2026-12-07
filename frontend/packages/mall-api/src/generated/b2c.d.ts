@@ -3725,6 +3725,333 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mall/seckill/activities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** C 端查询有效秒杀活动列表 */
+        get: operations["mallListStoreSeckillActivities"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/seckill/activities/{activityId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** C 端查询秒杀活动详情与秒杀 SKU 限购规则 */
+        get: operations["mallGetStoreSeckillActivity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/seckill/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** C 端秒杀原子抢购下单（Lua 限购校验、强制不叠加优惠券与积分） */
+        post: operations["mallPlaceSeckillOrder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/distribution/bind": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** C 端绑定分销上下级推荐关系（防自推/防成环） */
+        post: operations["mallBindDistributorReferrer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/distribution/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** C 端查询个人分销档案、邀请码与冻结/可用佣金统计 */
+        get: operations["mallGetMyDistributionProfile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/distribution/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** C 端分页查询个人分销佣金流水（冻结/已结算/已释放） */
+        get: operations["mallListMyDistributionOrders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/ops/slots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** C 端公开查询结构化轻运营位（Banner / 金刚区 / 精选推荐） */
+        get: operations["mallListStoreOpsSlots"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/agreements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** C 端公开查询已发布平台协议列表 */
+        get: operations["mallListStoreAgreements"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/agreements/{agreementCode}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** C 端公开查询指定平台协议文案 */
+        get: operations["mallGetStoreAgreement"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/seckill/activities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** B 端分页查询秒杀活动列表 */
+        get: operations["mallAdminListSeckillActivities"];
+        put?: never;
+        /** B 端创建秒杀活动 */
+        post: operations["mallAdminCreateSeckillActivity"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/seckill/activities/{activityId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** B 端更新秒杀活动状态或时间窗 */
+        put: operations["mallAdminUpdateSeckillActivity"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/seckill/activities/{activityId}/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** B 端配置秒杀 SKU 库存与单笔/累计限购规则 */
+        post: operations["mallAdminUpsertSeckillItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/distribution/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** B 端查询两级分销全局配置 */
+        get: operations["mallAdminGetDistributionConfig"];
+        /** B 端更新两级分销比例与 T+N 冻结天数配置 */
+        put: operations["mallAdminUpdateDistributionConfig"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/distribution/distributors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** B 端分页查询分销员档案与业绩 */
+        get: operations["mallAdminListDistributors"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/distribution/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** B 端分页查询分销佣金冻结与解冻订单明细 */
+        get: operations["mallAdminListDistributionOrders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/ops/slots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** B 端分页查询结构化轻运营位 */
+        get: operations["mallAdminListOpsSlots"];
+        put?: never;
+        /** B 端创建结构化轻运营位 */
+        post: operations["mallAdminCreateOpsSlot"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/ops/slots/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** B 端更新结构化轻运营位 */
+        put: operations["mallAdminUpdateOpsSlot"];
+        post?: never;
+        /** B 端删除结构化轻运营位 */
+        delete: operations["mallAdminDeleteOpsSlot"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/agreements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** B 端查询平台协议配置列表 */
+        get: operations["mallAdminListAgreements"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/agreements/{agreementCode}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** B 端保存或发布平台协议文案 */
+        put: operations["mallAdminUpsertAgreement"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mall/admin/b2c/tiers": {
         parameters: {
             query?: never;
@@ -6314,6 +6641,10 @@ export interface components {
             /** @default false */
             fromCart?: boolean;
             couponNo?: string | null;
+            couponNos?: string[] | null;
+            /** @default 0 */
+            pointsToUse?: number;
+            seckillActivityId?: string | null;
             addressId?: string | null;
             receiverRegionCode?: string | null;
         };
@@ -6355,6 +6686,9 @@ export interface components {
             merchantDiscountCents: number;
             payAmountCents: number;
             couponNo?: string | null;
+            couponNos?: string[];
+            pointsUsed?: number;
+            pointsDiscountCents?: number;
             groups: components["schemas"]["MallOrderPreviewGroupView"][];
         };
         MallPlaceOrderRequest: {
@@ -6363,6 +6697,10 @@ export interface components {
             /** @default false */
             fromCart?: boolean;
             couponNo?: string | null;
+            couponNos?: string[];
+            /** @default 0 */
+            pointsToUse?: number;
+            seckillActivityId?: string | null;
             payChannel?: string | null;
             tradeType?: string | null;
             openId?: string | null;
@@ -6402,6 +6740,12 @@ export interface components {
             ledgerHoldId?: string | null;
             ledgerTxId?: string | null;
             couponNo?: string | null;
+            couponNos?: string[];
+            /** @enum {string} */
+            orderType?: "NORMAL" | "SECKILL";
+            seckillActivityId?: string | null;
+            pointsUsed?: number;
+            pointsDiscountCents?: number;
             status: components["schemas"]["MallPayOrderStatus"];
             expiresAt: components["schemas"]["UtcTimestamp"];
             /** Format: date-time */
@@ -7185,9 +7529,241 @@ export interface components {
             items: components["schemas"]["MallProductSalesRankItem"][];
         };
         /** @enum {string} */
+        MallSeckillActivityStatus: "DRAFT" | "ACTIVE" | "PAUSED" | "ENDED";
+        /** @enum {string} */
+        MallSeckillItemStatus: "ACTIVE" | "PAUSED";
+        MallSeckillItemView: {
+            id: components["schemas"]["Id"];
+            tenantId: string;
+            activityId: components["schemas"]["Id"];
+            merchantId: components["schemas"]["Id"];
+            spuId: components["schemas"]["Id"];
+            skuId: components["schemas"]["Id"];
+            spuTitle?: string | null;
+            skuName?: string | null;
+            salePriceCents?: number | null;
+            seckillPriceCents: number;
+            totalStock: number;
+            remainingStock: number;
+            onceLimit: number;
+            userTotalLimit: number;
+            sortOrder: number;
+            status: components["schemas"]["MallSeckillItemStatus"];
+            version: number;
+        };
+        MallSeckillActivityView: {
+            id: components["schemas"]["Id"];
+            tenantId: string;
+            merchantId: string;
+            title: string;
+            startAt: components["schemas"]["UtcTimestamp"];
+            endAt: components["schemas"]["UtcTimestamp"];
+            status: components["schemas"]["MallSeckillActivityStatus"];
+            version: number;
+            createdAt: components["schemas"]["UtcTimestamp"];
+            updatedAt: components["schemas"]["UtcTimestamp"];
+        };
+        MallSeckillActivityDetail: {
+            activity: components["schemas"]["MallSeckillActivityView"];
+            items: components["schemas"]["MallSeckillItemView"][];
+        };
+        MallSeckillActivityListResponse: {
+            items: components["schemas"]["MallSeckillActivityDetail"][];
+        };
+        MallSeckillActivityPage: {
+            items: components["schemas"]["MallSeckillActivityView"][];
+            total: number;
+            page: number;
+            pageSize: number;
+        };
+        MallCreateSeckillActivityRequest: {
+            merchantId?: string | null;
+            title: string;
+            startAt: components["schemas"]["UtcTimestamp"];
+            endAt: components["schemas"]["UtcTimestamp"];
+            status?: components["schemas"]["MallSeckillActivityStatus"];
+        };
+        MallUpdateSeckillActivityRequest: {
+            title?: string | null;
+            startAt?: string | null;
+            endAt?: string | null;
+            status?: components["schemas"]["MallSeckillActivityStatus"];
+            version: number;
+        };
+        MallUpsertSeckillItemRequest: {
+            skuId: components["schemas"]["Id"];
+            seckillPriceCents: number;
+            totalStock: number;
+            onceLimit: number;
+            userTotalLimit: number;
+            /** @default 0 */
+            sortOrder?: number;
+            status?: components["schemas"]["MallSeckillItemStatus"];
+        };
+        MallPlaceSeckillOrderRequest: {
+            idempotencyKey: string;
+            activityId: components["schemas"]["Id"];
+            skuId: components["schemas"]["Id"];
+            quantity: number;
+            couponNo?: string | null;
+            couponNos?: string[] | null;
+            /** @default 0 */
+            pointsToUse?: number;
+            payChannel?: string | null;
+            tradeType?: string | null;
+            openId?: string | null;
+            returnUrl?: string | null;
+            addressId?: string | null;
+            receiverName?: string | null;
+            receiverMobile?: string | null;
+            receiverAddress?: string | null;
+            receiverProvince?: string | null;
+            receiverCity?: string | null;
+            receiverDistrict?: string | null;
+            buyerRemark?: string | null;
+            ttlSeconds?: number;
+            receiverRegionCode?: string | null;
+        };
+        /** @enum {string} */
+        MallDistributorStatus: "ACTIVE" | "FROZEN";
+        /** @enum {string} */
+        MallDistributionOrderStatus: "FROZEN" | "SETTLED" | "RELEASED";
+        MallBindReferrerRequest: {
+            inviteCode?: string | null;
+            referrerMemberId?: string | null;
+        };
+        MallDistributorView: {
+            id: components["schemas"]["Id"];
+            tenantId: string;
+            memberId: components["schemas"]["Id"];
+            parentMemberId?: string | null;
+            grandparentMemberId?: string | null;
+            inviteCode: string;
+            status: components["schemas"]["MallDistributorStatus"];
+            totalCommissionCents: number;
+            frozenCommissionCents: number;
+            availableCommissionCents: number;
+            ledgerAvailableCents?: number;
+            createdAt: components["schemas"]["UtcTimestamp"];
+            updatedAt: components["schemas"]["UtcTimestamp"];
+        };
+        MallDistributorPage: {
+            items: components["schemas"]["MallDistributorView"][];
+            total: number;
+            page: number;
+            pageSize: number;
+        };
+        MallDistributionOrderView: {
+            id: components["schemas"]["Id"];
+            tenantId: string;
+            orderId: components["schemas"]["Id"];
+            orderNo: string;
+            payOrderNo: string;
+            buyerMemberId: components["schemas"]["Id"];
+            beneficiaryMemberId: components["schemas"]["Id"];
+            level: number;
+            commissionBaseCents: number;
+            commissionBps: number;
+            commissionCents: number;
+            ledgerHoldId: string;
+            status: components["schemas"]["MallDistributionOrderStatus"];
+            freezeUntil: components["schemas"]["UtcTimestamp"];
+            settledAt?: string | null;
+            releasedAt?: string | null;
+            releaseReason?: string | null;
+            createdAt: components["schemas"]["UtcTimestamp"];
+        };
+        MallDistributionOrderPage: {
+            items: components["schemas"]["MallDistributionOrderView"][];
+            total: number;
+            page: number;
+            pageSize: number;
+        };
+        MallDistributionConfigView: {
+            tenantId: string;
+            enabled: boolean;
+            level1Bps: number;
+            level2Bps: number;
+            freezeDays: number;
+            updatedAt: components["schemas"]["UtcTimestamp"];
+        };
+        MallUpdateDistributionConfigRequest: {
+            enabled: boolean;
+            level1Bps: number;
+            level2Bps: number;
+            freezeDays: number;
+        };
+        /** @enum {string} */
+        MallOpsSlotType: "BANNER" | "KINGKONG" | "FEATURED";
+        MallOpsSlotView: {
+            id: components["schemas"]["Id"];
+            tenantId: string;
+            slotType: components["schemas"]["MallOpsSlotType"];
+            title: string;
+            subtitle?: string | null;
+            imageUrl?: string | null;
+            linkUrl?: string | null;
+            spuId?: string | null;
+            sortOrder: number;
+            status: components["schemas"]["MallCategoryStatus"];
+            startAt?: string | null;
+            endAt?: string | null;
+            version: number;
+            createdAt: components["schemas"]["UtcTimestamp"];
+            updatedAt: components["schemas"]["UtcTimestamp"];
+        };
+        MallOpsSlotListResponse: {
+            items: components["schemas"]["MallOpsSlotView"][];
+        };
+        MallOpsSlotPage: {
+            items: components["schemas"]["MallOpsSlotView"][];
+            total: number;
+            page: number;
+            pageSize: number;
+        };
+        MallUpsertOpsSlotRequest: {
+            slotType: components["schemas"]["MallOpsSlotType"];
+            title: string;
+            subtitle?: string | null;
+            imageUrl?: string | null;
+            linkUrl?: string | null;
+            spuId?: string | null;
+            /** @default 0 */
+            sortOrder?: number;
+            status?: components["schemas"]["MallCategoryStatus"];
+            startAt?: string | null;
+            endAt?: string | null;
+            version?: number;
+        };
+        /** @enum {string} */
+        MallAgreementStatus: "PUBLISHED" | "DRAFT";
+        MallPlatformAgreementView: {
+            id: components["schemas"]["Id"];
+            tenantId: string;
+            agreementCode: string;
+            title: string;
+            content: string;
+            versionNo: string;
+            status: components["schemas"]["MallAgreementStatus"];
+            publishedAt?: string | null;
+            updatedAt: components["schemas"]["UtcTimestamp"];
+        };
+        MallAgreementListResponse: {
+            items: components["schemas"]["MallPlatformAgreementView"][];
+        };
+        MallUpsertAgreementRequest: {
+            title: string;
+            content: string;
+            versionNo: string;
+            status: components["schemas"]["MallAgreementStatus"];
+        };
+        MallDeleteResult: {
+            deleted: boolean;
+        };
+        /** @enum {string} */
         MallB2cTierStatus: "ACTIVE" | "DISABLED";
         /** @enum {string} */
-        MallB2cPointsChangeType: "ORDER_EARN" | "AFTERSALE_CLAWBACK" | "COUPON_REDEEM" | "ADMIN_ADJUST";
+        MallB2cPointsChangeType: "ORDER_EARN" | "AFTERSALE_CLAWBACK" | "COUPON_REDEEM" | "ADMIN_ADJUST" | "ORDER_DEDUCT" | "ORDER_DEDUCT_REFUND";
         MallB2cTierView: {
             id: components["schemas"]["Id"];
             tierCode: string;
@@ -14929,6 +15505,566 @@ export interface operations {
                 };
                 content: {
                     "text/csv": string;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallListStoreSeckillActivities: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallSeckillActivityListResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallGetStoreSeckillActivity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                activityId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallSeckillActivityDetail"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallPlaceSeckillOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallPlaceSeckillOrderRequest"];
+            };
+        };
+        responses: {
+            /** @description 下单成功（或幂等重放）。 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallPlaceOrderResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallBindDistributorReferrer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallBindReferrerRequest"];
+            };
+        };
+        responses: {
+            /** @description 绑定成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallDistributorView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallGetMyDistributionProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallDistributorView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallListMyDistributionOrders: {
+        parameters: {
+            query?: {
+                status?: components["schemas"]["MallDistributionOrderStatus"];
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallDistributionOrderPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallListStoreOpsSlots: {
+        parameters: {
+            query?: {
+                slotType?: components["schemas"]["MallOpsSlotType"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallOpsSlotListResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallListStoreAgreements: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallAgreementListResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallGetStoreAgreement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agreementCode: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallPlatformAgreementView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminListSeckillActivities: {
+        parameters: {
+            query?: {
+                merchantId?: components["schemas"]["Id"];
+                status?: components["schemas"]["MallSeckillActivityStatus"];
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallSeckillActivityPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminCreateSeckillActivity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallCreateSeckillActivityRequest"];
+            };
+        };
+        responses: {
+            /** @description 创建成功。 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallSeckillActivityDetail"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminUpdateSeckillActivity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                activityId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallUpdateSeckillActivityRequest"];
+            };
+        };
+        responses: {
+            /** @description 更新成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallSeckillActivityDetail"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminUpsertSeckillItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                activityId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallUpsertSeckillItemRequest"];
+            };
+        };
+        responses: {
+            /** @description 配置成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallSeckillItemView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminGetDistributionConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallDistributionConfigView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminUpdateDistributionConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallUpdateDistributionConfigRequest"];
+            };
+        };
+        responses: {
+            /** @description 更新成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallDistributionConfigView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminListDistributors: {
+        parameters: {
+            query?: {
+                memberId?: components["schemas"]["Id"];
+                status?: components["schemas"]["MallDistributorStatus"];
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallDistributorPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminListDistributionOrders: {
+        parameters: {
+            query?: {
+                orderNo?: string;
+                beneficiaryMemberId?: components["schemas"]["Id"];
+                status?: components["schemas"]["MallDistributionOrderStatus"];
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallDistributionOrderPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminListOpsSlots: {
+        parameters: {
+            query?: {
+                slotType?: components["schemas"]["MallOpsSlotType"];
+                status?: components["schemas"]["MallCategoryStatus"];
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallOpsSlotPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminCreateOpsSlot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallUpsertOpsSlotRequest"];
+            };
+        };
+        responses: {
+            /** @description 创建成功。 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallOpsSlotView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminUpdateOpsSlot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallUpsertOpsSlotRequest"];
+            };
+        };
+        responses: {
+            /** @description 更新成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallOpsSlotView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminDeleteOpsSlot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 删除成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallDeleteResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminListAgreements: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallAgreementListResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminUpsertAgreement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agreementCode: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallUpsertAgreementRequest"];
+            };
+        };
+        responses: {
+            /** @description 保存成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallPlatformAgreementView"];
                 };
             };
             default: components["responses"]["Error"];

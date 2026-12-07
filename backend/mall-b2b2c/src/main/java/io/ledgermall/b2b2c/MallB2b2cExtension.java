@@ -28,6 +28,7 @@ import io.ledgermall.core.service.MediaStreamReader;
 import io.ledgermall.core.service.OrderService;
 import io.ledgermall.core.service.ProductReviewService;
 import io.ledgermall.core.service.ProductService;
+import io.ledgermall.core.service.SeckillService;
 import io.ledgermall.core.service.ShipmentService;
 import io.ledgermall.core.service.ShippingTemplateService;
 import io.ledgermall.core.spi.GovernancePolicy;
@@ -148,6 +149,7 @@ public final class MallB2b2cExtension implements AdminExtension {
         GuaranteeCatalogService guaranteeCatalogService = context.requireService(GuaranteeCatalogService.class);
         ProductReviewService productReviewService = context.requireService(ProductReviewService.class);
         MallAnalyticsService analyticsService = context.requireService(MallAnalyticsService.class);
+        SeckillService seckillService = context.requireService(SeckillService.class);
         mediaServiceRef.set(mediaService);
 
         String merchantJwtSecret = resolveSetting(context, MERCHANT_JWT_SECRET_KEY);
@@ -248,7 +250,8 @@ public final class MallB2b2cExtension implements AdminExtension {
                 depositService, shopCategoryService,
                 governancePolicy, productService, inventoryService, shippingTemplateService,
                 couponService, orderService, shipmentService, afterSaleService,
-                logisticsService, mediaService, guaranteeCatalogService, productReviewService, analyticsService);
+                logisticsService, mediaService, guaranteeCatalogService, productReviewService,
+                analyticsService, seckillService);
         LOG.info("MallB2b2cExtension initialized with {} contract handlers", httpHandlers.handlers().size());
     }
 
@@ -342,7 +345,8 @@ public final class MallB2b2cExtension implements AdminExtension {
         }
         String rawBody = ctx.body() == null ? "" : ctx.body().asString();
         Map<String, String> headers = extractHeaders(ctx);
-        MallScope scope = MallScope.system(MallScope.DEFAULT_TENANT);
+        String tenantId = MallScope.resolveTenantId(ctx.get("mallTenantId"), ctx.request().getHeader("X-Tenant-Id"), 0L);
+        MallScope scope = MallScope.system(tenantId);
         client.verifyAndParseCallback(headers, rawBody)
                 .compose(verified -> recordTransferCallback(
                         scope.tenantId(), verified.eventId(), verified.outBillNo(),

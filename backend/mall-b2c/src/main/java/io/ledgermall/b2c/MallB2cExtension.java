@@ -8,6 +8,7 @@ import io.ledgermall.core.spi.GovernancePolicy;
 import io.ledgermall.core.spi.MerchantScopePolicy;
 import io.ledgermall.core.spi.OrderLifecycleHook;
 import io.ledgermall.core.spi.OrderSplitStrategy;
+import io.ledgermall.core.spi.PointsDeductionPort;
 import io.ledgermall.core.spi.PromoAllocationStrategy;
 import io.ledgermall.core.spi.SettlementStrategy;
 import io.vertx.core.Future;
@@ -52,6 +53,7 @@ public final class MallB2cExtension implements AdminExtension {
         context.registerExclusiveService(SettlementStrategy.class, new B2cSettlementStrategy());
         context.registerExclusiveService(GovernancePolicy.class, new B2cGovernancePolicy());
         context.registerExclusiveService(OrderLifecycleHook.class, new B2cLoyaltyOrderHook());
+        context.registerExclusiveService(PointsDeductionPort.class, new B2cPointsDeductionPort());
     }
 
     @Override

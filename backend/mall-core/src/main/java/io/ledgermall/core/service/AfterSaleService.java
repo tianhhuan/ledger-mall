@@ -14,6 +14,7 @@ import io.ledgermall.core.model.AfterSale;
 import io.ledgermall.core.model.AfterSaleDetail;
 import io.ledgermall.core.model.MallScope;
 import io.ledgermall.core.model.PageResult;
+import io.ledgermall.core.spi.DistributionHook;
 import io.ledgermall.core.spi.GovernancePolicy;
 import io.ledgermall.core.spi.MallLedgerPort;
 import io.ledgermall.core.spi.MallOutboxPort;
@@ -22,6 +23,7 @@ import io.ledgermall.core.spi.MerchantScopePolicy;
 import io.ledgermall.core.spi.OrderLifecycleHook;
 import io.ledgermall.core.spi.PaymentGateway;
 import io.ledgermall.core.spi.PaymentGatewayRegistry;
+import io.ledgermall.core.spi.PointsDeductionPort;
 import io.ledgermall.core.spi.SettlementStrategy;
 import io.vertx.core.Future;
 import io.vertx.sqlclient.Pool;
@@ -113,9 +115,31 @@ public interface AfterSaleService {
                                    OrderLifecycleHook lifecycleHook,
                                    long autoConfirmSeconds,
                                    MerchantDebtHook merchantDebtHook) {
+        return create(pool, inventoryService, scopePolicy, governancePolicy, settlementStrategy,
+                paymentGatewayRegistry, ledgerPort, outboxPort, idGenerator,
+                merchantTimeoutOverrideSeconds, lifecycleHook, autoConfirmSeconds, merchantDebtHook,
+                PointsDeductionPort.NOOP, DistributionHook.NOOP);
+    }
+
+    static AfterSaleService create(Pool pool,
+                                   InventoryService inventoryService,
+                                   MerchantScopePolicy scopePolicy,
+                                   GovernancePolicy governancePolicy,
+                                   SettlementStrategy settlementStrategy,
+                                   PaymentGatewayRegistry paymentGatewayRegistry,
+                                   MallLedgerPort ledgerPort,
+                                   MallOutboxPort outboxPort,
+                                   BizIdGenerator idGenerator,
+                                   long merchantTimeoutOverrideSeconds,
+                                   OrderLifecycleHook lifecycleHook,
+                                   long autoConfirmSeconds,
+                                   MerchantDebtHook merchantDebtHook,
+                                   PointsDeductionPort pointsDeductionPort,
+                                   DistributionHook distributionHook) {
         return new DefaultAfterSaleService(
                 pool, inventoryService, scopePolicy, governancePolicy, settlementStrategy,
                 paymentGatewayRegistry, ledgerPort, outboxPort, idGenerator,
-                merchantTimeoutOverrideSeconds, lifecycleHook, autoConfirmSeconds, merchantDebtHook);
+                merchantTimeoutOverrideSeconds, lifecycleHook, autoConfirmSeconds, merchantDebtHook,
+                pointsDeductionPort, distributionHook);
     }
 }

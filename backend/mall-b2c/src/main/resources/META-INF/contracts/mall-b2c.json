@@ -234,7 +234,7 @@
       },
       "MallB2cPointsChangeType" : {
         "type" : "string",
-        "enum" : [ "ORDER_EARN", "AFTERSALE_CLAWBACK", "COUPON_REDEEM", "ADMIN_ADJUST" ]
+        "enum" : [ "ORDER_EARN", "AFTERSALE_CLAWBACK", "COUPON_REDEEM", "ADMIN_ADJUST", "ORDER_DEDUCT", "ORDER_DEDUCT_REFUND" ]
       },
       "MallB2cTierView" : {
         "type" : "object",

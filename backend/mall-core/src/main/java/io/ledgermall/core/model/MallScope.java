@@ -56,4 +56,29 @@ public record MallScope(String tenantId, Long merchantId, MallChannel channel, L
     public MallScope withMerchantId(long targetMerchantId) {
         return new MallScope(tenantId, Objects.requireNonNull(targetMerchantId), channel, operatorId);
     }
+
+    public static String validateTenantId(String raw) {
+        if (raw == null || raw.isBlank()) {
+            throw new MallException(MallErrorCode.INVALID_ARGUMENT, "tenantId", "tenantId must not be blank");
+        }
+        String trimmed = raw.strip();
+        if (!trimmed.matches("[A-Za-z0-9_-]{1,64}")) {
+            throw new MallException(MallErrorCode.INVALID_ARGUMENT, "tenantId",
+                    "tenantId must match [A-Za-z0-9_-]{1,64}");
+        }
+        return trimmed;
+    }
+
+    public static String resolveTenantId(String explicitTenant, String headerTenant, long scopeTenantId) {
+        if (explicitTenant != null && !explicitTenant.isBlank()) {
+            return validateTenantId(explicitTenant);
+        }
+        if (headerTenant != null && !headerTenant.isBlank()) {
+            return validateTenantId(headerTenant);
+        }
+        if (scopeTenantId > 1L) {
+            return Long.toUnsignedString(scopeTenantId);
+        }
+        return DEFAULT_TENANT;
+    }
 }

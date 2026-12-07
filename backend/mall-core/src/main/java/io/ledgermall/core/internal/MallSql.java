@@ -3,6 +3,7 @@ package io.ledgermall.core.internal;
 import io.ledgermall.core.error.MallErrorCode;
 import io.ledgermall.core.error.MallException;
 import io.vertx.core.Future;
+import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
 import io.vertx.mysqlclient.MySQLClient;
 import io.vertx.mysqlclient.MySQLException;
@@ -74,6 +75,44 @@ final class MallSql {
 
     static String encodeJson(Map<String, Object> map) {
         return map == null ? null : new JsonObject(map).encode();
+    }
+
+    static String encodeJsonArray(List<String> values) {
+        return values == null ? null : new JsonArray(values).encode();
+    }
+
+    static List<String> jsonStringList(Row row, String column) {
+        Object val = row.getValue(column);
+        if (val == null) {
+            return null;
+        }
+        JsonArray arr;
+        if (val instanceof JsonArray ja) {
+            arr = ja;
+        } else if (val instanceof String str) {
+            if (str.isBlank()) {
+                return List.of();
+            }
+            arr = new JsonArray(str);
+        } else if (val instanceof List<?> list) {
+            var out = new ArrayList<String>(list.size());
+            for (Object o : list) {
+                if (o != null) {
+                    out.add(String.valueOf(o));
+                }
+            }
+            return List.copyOf(out);
+        } else {
+            throw new IllegalStateException("Unexpected JSON array column value type: " + val.getClass());
+        }
+        var out = new ArrayList<String>(arr.size());
+        for (int i = 0; i < arr.size(); i++) {
+            String s = arr.getString(i);
+            if (s != null) {
+                out.add(s);
+            }
+        }
+        return List.copyOf(out);
     }
 
     static Instant instant(Row row, String column) {

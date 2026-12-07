@@ -30,6 +30,10 @@ import io.ledgermall.core.model.PayOrderDetail;
 import io.ledgermall.core.model.PayOrderStatus;
 import io.ledgermall.core.model.PaymentCallbackResult;
 import io.ledgermall.core.model.PlaceOrderResult;
+import io.ledgermall.core.model.SeckillActivity;
+import io.ledgermall.core.model.SeckillActivityStatus;
+import io.ledgermall.core.model.SeckillItem;
+import io.ledgermall.core.model.SeckillItemStatus;
 import io.ledgermall.core.model.ShippingTemplateDetail;
 import io.ledgermall.core.model.TimeoutCloseResult;
 import io.ledgermall.core.model.UserCoupon;
@@ -39,6 +43,7 @@ import io.ledgermall.core.service.OrderService;
 import io.ledgermall.core.service.ShippingFeeCalculator;
 import io.ledgermall.core.service.ShippingFeeCalculator.ShippingLine;
 import io.ledgermall.core.service.SqlMerchantGuard;
+import io.ledgermall.core.spi.DistributionHook;
 import io.ledgermall.core.spi.GovernancePolicy;
 import io.ledgermall.core.spi.GovernancePolicy.MerchantOperationType;
 import io.ledgermall.core.spi.MallLedgerPort;
@@ -61,11 +66,17 @@ import io.ledgermall.core.spi.PaymentGateway.PaymentInitiation;
 import io.ledgermall.core.spi.PaymentGateway.RawPaymentCallback;
 import io.ledgermall.core.spi.PaymentGateway.VerifiedPaymentCallback;
 import io.ledgermall.core.spi.PaymentGatewayRegistry;
+import io.ledgermall.core.spi.PointsDeductionPort;
 import io.ledgermall.core.spi.PromoAllocationStrategy;
-import io.ledgermall.core.spi.PromoAllocationStrategy.AllocatedLineDiscount;
-import io.ledgermall.core.spi.PromoAllocationStrategy.PromoAllocationInput;
-import io.ledgermall.core.spi.PromoAllocationStrategy.PromoAllocationResult;
+import io.ledgermall.core.spi.PromoAllocationStrategy.FundingParty;
 import io.ledgermall.core.spi.PromoAllocationStrategy.PromoTargetLine;
+import io.ledgermall.core.spi.PromoAllocationStrategy.StackedLayerAllocation;
+import io.ledgermall.core.spi.PromoAllocationStrategy.StackedLineSummary;
+import io.ledgermall.core.spi.PromoAllocationStrategy.StackedPromoInput;
+import io.ledgermall.core.spi.PromoAllocationStrategy.StackedPromoLayer;
+import io.ledgermall.core.spi.PromoAllocationStrategy.StackedPromoResult;
+import io.ledgermall.core.spi.ProportionalPromoAllocator;
+import io.ledgermall.core.spi.SeckillLuaPort;
 import io.ledgermall.core.spi.SettlementStrategy;
 import io.ledgermall.core.spi.SettlementStrategy.SettlementEventType;
 import io.ledgermall.core.spi.SettlementStrategy.SettlementLeg;
@@ -77,11 +88,13 @@ import io.vertx.core.json.JsonObject;
 import io.vertx.sqlclient.Pool;
 import io.vertx.sqlclient.SqlConnection;
 import java.math.BigInteger;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -127,11 +140,15 @@ public final class DefaultOrderService implements OrderService {
     private final OrderLifecycleHook lifecycleHook;
     private final MerchantDebtHook merchantDebtHook;
     private final long autoReviewSeconds;
+    private final PointsDeductionPort pointsDeductionPort;
+    private final SeckillLuaPort seckillLuaPort;
+    private final DistributionHook distributionHook;
     private final OrderRepository repository = new OrderRepository();
     private final CouponRepository couponRepository = new CouponRepository();
     private final ShippingTemplateRepository shippingTemplateRepository = new ShippingTemplateRepository();
     private final AfterSaleRepository afterSaleRepository = new AfterSaleRepository();
     private final MemberAddressRepository addressRepository = new MemberAddressRepository();
+    private final SeckillRepository seckillRepository = new SeckillRepository();
 
     public DefaultOrderService(Pool pool,
                                InventoryService inventoryService,
@@ -199,6 +216,29 @@ public final class DefaultOrderService implements OrderService {
                                OrderLifecycleHook lifecycleHook,
                                MerchantDebtHook merchantDebtHook,
                                long autoReviewSeconds) {
+        this(pool, inventoryService, scopePolicy, governancePolicy, orderSplitStrategy,
+                promoAllocationStrategy, settlementStrategy, paymentGatewayRegistry,
+                ledgerPort, outboxPort, idGenerator, lifecycleHook, merchantDebtHook,
+                autoReviewSeconds, PointsDeductionPort.NOOP, SeckillLuaPort.NOOP, DistributionHook.NOOP);
+    }
+
+    public DefaultOrderService(Pool pool,
+                               InventoryService inventoryService,
+                               MerchantScopePolicy scopePolicy,
+                               GovernancePolicy governancePolicy,
+                               OrderSplitStrategy orderSplitStrategy,
+                               PromoAllocationStrategy promoAllocationStrategy,
+                               SettlementStrategy settlementStrategy,
+                               PaymentGatewayRegistry paymentGatewayRegistry,
+                               MallLedgerPort ledgerPort,
+                               MallOutboxPort outboxPort,
+                               BizIdGenerator idGenerator,
+                               OrderLifecycleHook lifecycleHook,
+                               MerchantDebtHook merchantDebtHook,
+                               long autoReviewSeconds,
+                               PointsDeductionPort pointsDeductionPort,
+                               SeckillLuaPort seckillLuaPort,
+                               DistributionHook distributionHook) {
         this.pool = Objects.requireNonNull(pool, "pool");
         this.inventoryService = Objects.requireNonNull(inventoryService, "inventoryService");
         this.merchantGuard = new SqlMerchantGuard(Objects.requireNonNull(scopePolicy, "scopePolicy"));
@@ -213,6 +253,9 @@ public final class DefaultOrderService implements OrderService {
         this.lifecycleHook = lifecycleHook == null ? OrderLifecycleHook.NOOP : lifecycleHook;
         this.merchantDebtHook = merchantDebtHook == null ? MerchantDebtHook.NOOP : merchantDebtHook;
         this.autoReviewSeconds = autoReviewSeconds > 0L ? autoReviewSeconds : DEFAULT_AUTO_REVIEW_SECONDS;
+        this.pointsDeductionPort = pointsDeductionPort == null ? PointsDeductionPort.NOOP : pointsDeductionPort;
+        this.seckillLuaPort = seckillLuaPort == null ? SeckillLuaPort.NOOP : seckillLuaPort;
+        this.distributionHook = distributionHook == null ? DistributionHook.NOOP : distributionHook;
     }
 
     @Override
@@ -225,7 +268,8 @@ public final class DefaultOrderService implements OrderService {
             return resolveAddressSnapshot(scope.tenantId(), memberId, command.addressId(),
                     null, null, null, null, null, null, explicitRegionCode, false)
                     .compose(snap -> buildCheckoutPlan(scope, memberId, command.items(), command.fromCart(),
-                            command.couponNo(), snap.candidateRegionCodes()).map(CheckoutPlan::preview));
+                            command.couponNo(), command.couponNos(), command.pointsToUse(),
+                            command.seckillActivityId(), snap.candidateRegionCodes()).map(CheckoutPlan::preview));
         });
     }
 
@@ -276,7 +320,8 @@ public final class DefaultOrderService implements OrderService {
                                         command.receiverProvince(), command.receiverCity(), command.receiverDistrict(),
                                         explicitRegionCode, true)
                                 .compose(addressSnap -> buildCheckoutPlan(scope, memberId, command.items(),
-                                                command.fromCart(), command.couponNo(),
+                                                command.fromCart(), command.couponNo(), command.couponNos(),
+                                                command.pointsToUse(), command.seckillActivityId(),
                                                 addressSnap.candidateRegionCodes())
                                         .recover(cause -> repository.findPayOrderByIdempotencyKey(
                                                         pool, scope.tenantId(), memberId, idempotencyKey)
@@ -294,11 +339,16 @@ public final class DefaultOrderService implements OrderService {
                                                             new AccountSpec("BUYER_BALANCE", memberId,
                                                                     plan.preview().currency())))
                                                     : Future.succeededFuture(Map.of());
-                                            return accountsFuture.compose(resolvedAccounts -> executePlaceOrderTx(
-                                                    scope, memberId, idempotencyKey, payChannel, tradeType,
-                                                    openId, returnUrl, ttlSeconds,
-                                                    addressSnap, buyerRemark,
-                                                    command.fromCart(), plan, resolvedAccounts));
+                                            return accountsFuture.compose(resolvedAccounts -> reserveSeckillLuaIfNeeded(
+                                                    scope, memberId, plan).compose(reservedLua ->
+                                                    executePlaceOrderTx(
+                                                            scope, memberId, idempotencyKey, payChannel, tradeType,
+                                                            openId, returnUrl, ttlSeconds,
+                                                            addressSnap, buyerRemark,
+                                                            command.fromCart(), plan, resolvedAccounts)
+                                                            .recover(cause -> releaseSeckillLuaIfReserved(
+                                                                    scope, memberId, reservedLua)
+                                                                    .transform(ignored -> Future.failedFuture(cause)))));
                                         }))
                                 .recover(cause -> {
                                     if (cause instanceof EarlyIdemReplaySignal sig) {
@@ -588,10 +638,28 @@ public final class DefaultOrderService implements OrderService {
                                 .compose(plan -> {
                                     List<AccountSpec> specs = collectOrderCompletionAccountSpecs(
                                             plan, currency, order.merchantId());
-                                    return ledgerPort.ensureAccounts(scope, specs)
-                                            .map(accounts -> new PreparedSettlement(
-                                                    order.merchantId(), currency, plan, accounts,
-                                                    remainingPay, remainingPlatformPromo));
+                                    return Future.all(
+                                                    ledgerPort.ensureAccounts(scope, specs),
+                                                    distributionHook.prepareOrderCompletionAccounts(
+                                                            scope, order, payOrder, items))
+                                            .compose(accAll -> {
+                                                Map<String, String> baseAccounts = accAll.resultAt(0);
+                                                List<AccountSpec> distSpecs = accAll.resultAt(1);
+                                                if (distSpecs == null || distSpecs.isEmpty()) {
+                                                    return Future.succeededFuture(new PreparedSettlement(
+                                                            order.merchantId(), currency, payOrder, plan,
+                                                            baseAccounts, remainingPay, remainingPlatformPromo));
+                                                }
+                                                return ledgerPort.ensureAccounts(scope, distSpecs)
+                                                        .map(distAccounts -> {
+                                                            var merged = new LinkedHashMap<String, String>(baseAccounts);
+                                                            merged.putAll(distAccounts);
+                                                            return new PreparedSettlement(
+                                                                    order.merchantId(), currency, payOrder, plan,
+                                                                    Map.copyOf(merged), remainingPay,
+                                                                    remainingPlatformPromo);
+                                                        });
+                                            });
                                 });
                     });
         });
@@ -670,7 +738,13 @@ public final class DefaultOrderService implements OrderService {
     // ---- Checkout planning (Phase A pure read) ----
 
     private Future<CheckoutPlan> buildCheckoutPlan(MallScope scope, long memberId, List<OrderLineInput> rawItems,
-                                                   boolean fromCart, String rawCouponNo, List<String> regionCodes) {
+                                                   boolean fromCart, String rawCouponNo, List<String> rawCouponNos,
+                                                   long pointsToUse, Long seckillActivityId,
+                                                   List<String> regionCodes) {
+        if (pointsToUse < 0L) {
+            return Future.failedFuture(new MallException(
+                    MallErrorCode.INVALID_ARGUMENT, "pointsToUse", "pointsToUse must be >= 0"));
+        }
         return repository.findMemberStatus(pool, scope.tenantId(), memberId).compose(memberStatus -> {
             if (memberStatus == null) {
                 return Future.failedFuture(new MallException(
@@ -693,14 +767,21 @@ public final class DefaultOrderService implements OrderService {
                 List<Long> skuIds = sortedInputs.stream().map(OrderLineInput::skuId).toList();
                 return repository.findSkuSnapshots(pool, scope.tenantId(), skuIds)
                         .compose(snapshots -> evaluateAndPrice(
-                                scope, memberId, sortedInputs, snapshots, rawCouponNo, regionCodes));
+                                scope, memberId, sortedInputs, snapshots, rawCouponNo, rawCouponNos,
+                                pointsToUse, seckillActivityId, regionCodes));
             });
         });
     }
 
     private Future<CheckoutPlan> evaluateAndPrice(MallScope scope, long memberId, List<OrderLineInput> sortedInputs,
                                                   Map<Long, SkuSnapshot> snapshots, String rawCouponNo,
-                                                  List<String> regionCodes) {
+                                                  List<String> rawCouponNos, long pointsToUse,
+                                                  Long seckillActivityId, List<String> regionCodes) {
+        if (seckillActivityId != null) {
+            return evaluateSeckillAndPrice(scope, memberId, sortedInputs, snapshots,
+                    rawCouponNo, rawCouponNos, pointsToUse, seckillActivityId, regionCodes);
+        }
+
         var lineSpecs = new ArrayList<OrderLineSpec>(sortedInputs.size());
         var merchantIds = new TreeSet<Long>();
         var shippingTemplateIds = new TreeSet<Long>();
@@ -726,7 +807,120 @@ public final class DefaultOrderService implements OrderService {
             }
         }
 
-        // Governance check per involved merchant
+        Future<Void> govChain = evaluateMerchantsGovernance(scope, merchantIds);
+        Future<Map<Long, ShippingTemplateDetail>> templatesFuture = shippingTemplateIds.isEmpty()
+                ? Future.succeededFuture(Map.of())
+                : shippingTemplateRepository.findDetailsByIds(pool, scope.tenantId(), shippingTemplateIds);
+
+        List<String> normalizedCouponNos = mergeCouponNos(rawCouponNo, rawCouponNos);
+
+        return govChain.compose(ignored -> templatesFuture)
+                .compose(templatesById -> orderSplitStrategy.split(scope, lineSpecs).compose(splitPlan -> {
+                    Future<List<UserCoupon>> couponsFuture = normalizedCouponNos.isEmpty()
+                            ? Future.succeededFuture(List.of())
+                            : loadAndValidateCoupons(scope.tenantId(), memberId, normalizedCouponNos, splitPlan);
+                    return couponsFuture.compose(coupons ->
+                            planStackedPromos(scope, memberId, splitPlan, coupons, pointsToUse)
+                                    .map(stacked -> assembleCheckoutPlan(
+                                            splitPlan, snapshots, coupons, stacked.result(),
+                                            stacked.pointsUsed(), stacked.pointsDiscountCents(),
+                                            null, templatesById, regionCodes)));
+                }));
+    }
+
+    private Future<CheckoutPlan> evaluateSeckillAndPrice(MallScope scope, long memberId,
+                                                         List<OrderLineInput> sortedInputs,
+                                                         Map<Long, SkuSnapshot> snapshots,
+                                                         String rawCouponNo, List<String> rawCouponNos,
+                                                         long pointsToUse, long seckillActivityId,
+                                                         List<String> regionCodes) {
+        if (seckillActivityId <= 0L) {
+            return Future.failedFuture(new MallException(
+                    MallErrorCode.INVALID_ARGUMENT, "seckillActivityId", "seckillActivityId must be positive"));
+        }
+        if ((rawCouponNo != null && !rawCouponNo.isBlank())
+                || (rawCouponNos != null && rawCouponNos.stream().anyMatch(c -> c != null && !c.isBlank()))
+                || pointsToUse > 0L) {
+            return Future.failedFuture(new MallException(
+                    MallErrorCode.SECKILL_PROMO_NOT_ALLOWED, "couponNo",
+                    "Seckill orders cannot stack coupons or points"));
+        }
+        String tenantId = scope.tenantId();
+        return Future.all(
+                        seckillRepository.findActivityById(pool, tenantId, seckillActivityId),
+                        seckillRepository.findItemsByActivityId(pool, tenantId, seckillActivityId, true))
+                .compose(all -> {
+                    SeckillActivity activity = all.resultAt(0);
+                    List<SeckillItem> actItems = all.resultAt(1);
+                    if (activity == null) {
+                        return Future.failedFuture(new MallException(
+                                MallErrorCode.SECKILL_ACTIVITY_NOT_FOUND, "seckillActivityId",
+                                "Seckill activity not found: " + seckillActivityId));
+                    }
+                    Instant now = Instant.now();
+                    if (activity.status() != SeckillActivityStatus.ACTIVE
+                            || now.isBefore(activity.startAt())
+                            || !now.isBefore(activity.endAt())) {
+                        return Future.failedFuture(new MallException(
+                                MallErrorCode.SECKILL_NOT_ACTIVE, "seckillActivityId",
+                                "Seckill activity is not active: " + seckillActivityId));
+                    }
+                    var bySku = new LinkedHashMap<Long, SeckillItem>();
+                    for (SeckillItem item : actItems) {
+                        bySku.put(item.skuId(), item);
+                    }
+                    var lineSpecs = new ArrayList<OrderLineSpec>(sortedInputs.size());
+                    var merchantIds = new TreeSet<Long>();
+                    var shippingTemplateIds = new TreeSet<Long>();
+                    var reservedSeckillSpecs = new ArrayList<SeckillLinePlan>(sortedInputs.size());
+                    for (OrderLineInput input : sortedInputs) {
+                        SkuSnapshot snap = snapshots.get(input.skuId());
+                        if (snap == null) {
+                            return Future.failedFuture(new MallException(
+                                    MallErrorCode.SKU_NOT_FOUND, "skuId", "SKU not found: " + input.skuId()));
+                        }
+                        if (!"ACTIVE".equals(snap.skuStatus())
+                                || !"ON_SALE".equals(snap.saleStatus())
+                                || !"APPROVED".equals(snap.auditStatus())) {
+                            return Future.failedFuture(new MallException(
+                                    MallErrorCode.PRODUCT_NOT_AVAILABLE, "skuId",
+                                    "SKU is not available for purchase: " + input.skuId()));
+                        }
+                        SeckillItem sItem = bySku.get(input.skuId());
+                        if (sItem == null || sItem.status() != SeckillItemStatus.ACTIVE) {
+                            return Future.failedFuture(new MallException(
+                                    MallErrorCode.SECKILL_ITEM_NOT_FOUND, "skuId",
+                                    "SKU is not part of active seckill activity: " + input.skuId()));
+                        }
+                        if (input.quantity() > sItem.onceLimit()) {
+                            return Future.failedFuture(new MallException(
+                                    MallErrorCode.SECKILL_ONCE_LIMIT_EXCEEDED, "quantity",
+                                    "Quantity " + input.quantity() + " exceeds onceLimit " + sItem.onceLimit()));
+                        }
+                        long unitPrice = sItem.seckillPriceCents();
+                        long subtotal = Math.multiplyExact(unitPrice, (long) input.quantity());
+                        lineSpecs.add(new OrderLineSpec(snap.skuId(), snap.merchantId(), unitPrice,
+                                input.quantity(), subtotal));
+                        merchantIds.add(snap.merchantId());
+                        if (snap.itemType() == ItemType.PHYSICAL && snap.shippingTemplateId() != null) {
+                            shippingTemplateIds.add(snap.shippingTemplateId());
+                        }
+                        reservedSeckillSpecs.add(new SeckillLinePlan(activity, sItem, input.quantity()));
+                    }
+                    Future<Void> govChain = evaluateMerchantsGovernance(scope, merchantIds);
+                    Future<Map<Long, ShippingTemplateDetail>> templatesFuture = shippingTemplateIds.isEmpty()
+                            ? Future.succeededFuture(Map.of())
+                            : shippingTemplateRepository.findDetailsByIds(pool, tenantId, shippingTemplateIds);
+                    return govChain.compose(ignored -> templatesFuture)
+                            .compose(templatesById -> orderSplitStrategy.split(scope, lineSpecs)
+                                    .map(splitPlan -> assembleCheckoutPlan(
+                                            splitPlan, snapshots, List.of(), null, 0L, 0L,
+                                            new SeckillCheckoutPlan(activity, reservedSeckillSpecs),
+                                            templatesById, regionCodes)));
+                });
+    }
+
+    private Future<Void> evaluateMerchantsGovernance(MallScope scope, TreeSet<Long> merchantIds) {
         Future<Void> govChain = Future.succeededFuture();
         for (Long merchantId : merchantIds) {
             govChain = govChain.compose(ignored -> governancePolicy.evaluateMerchantOperation(
@@ -738,67 +932,163 @@ public final class DefaultOrderService implements OrderService {
                 return Future.succeededFuture();
             }));
         }
-
-        Future<Map<Long, ShippingTemplateDetail>> templatesFuture = shippingTemplateIds.isEmpty()
-                ? Future.succeededFuture(Map.of())
-                : shippingTemplateRepository.findDetailsByIds(pool, scope.tenantId(), shippingTemplateIds);
-
-        return govChain.compose(ignored -> templatesFuture)
-                .compose(templatesById -> orderSplitStrategy.split(scope, lineSpecs).compose(splitPlan -> {
-                    String couponNo = normalizeOptional(rawCouponNo, "couponNo", 64);
-                    if (couponNo == null) {
-                        return Future.succeededFuture(assembleCheckoutPlan(
-                                splitPlan, snapshots, null, null, templatesById, regionCodes));
-                    }
-                    return couponRepository.findUserCouponByNo(pool, scope.tenantId(), couponNo).compose(coupon -> {
-                        if (coupon == null || coupon.memberId() != memberId) {
-                            return Future.failedFuture(new MallException(
-                                    MallErrorCode.COUPON_NOT_FOUND, "couponNo", "Coupon not found: " + couponNo));
-                        }
-                        Instant now = Instant.now();
-                        if (coupon.status() != UserCouponStatus.AVAILABLE
-                                || now.isBefore(coupon.validFrom())
-                                || now.isAfter(coupon.validTo())) {
-                            return Future.failedFuture(new MallException(
-                                    MallErrorCode.COUPON_NOT_AVAILABLE, "couponNo",
-                                    "Coupon is not available: " + couponNo));
-                        }
-                        return allocateCouponDiscount(scope, splitPlan, coupon)
-                                .map(alloc -> assembleCheckoutPlan(
-                                        splitPlan, snapshots, coupon, alloc, templatesById, regionCodes));
-                    });
-                }));
+        return govChain;
     }
 
-    private Future<PromoAllocationResult> allocateCouponDiscount(MallScope scope, OrderSplitPlan splitPlan,
-                                                                 UserCoupon coupon) {
-        var targetLines = new ArrayList<PromoTargetLine>();
-        long eligibleSubtotal = 0L;
-        for (OrderSplitGroup group : splitPlan.groups()) {
-            boolean groupEligible = coupon.merchantId() == 0L || coupon.merchantId() == group.merchantId();
-            for (OrderLineSpec line : group.lines()) {
-                if (groupEligible) {
-                    eligibleSubtotal = Math.addExact(eligibleSubtotal, line.subtotalCents());
+    private static List<String> mergeCouponNos(String rawCouponNo, List<String> rawCouponNos) {
+        var set = new LinkedHashSet<String>();
+        String single = normalizeOptional(rawCouponNo, "couponNo", 64);
+        if (single != null) {
+            set.add(single);
+        }
+        if (rawCouponNos != null) {
+            for (String raw : rawCouponNos) {
+                String norm = normalizeOptional(raw, "couponNos", 64);
+                if (norm != null) {
+                    set.add(norm);
                 }
-                targetLines.add(new PromoTargetLine(line.skuId(), group.merchantId(), line.subtotalCents(),
-                        groupEligible));
             }
         }
-        if (eligibleSubtotal == 0L) {
-            return Future.failedFuture(new MallException(
-                    MallErrorCode.COUPON_MERCHANT_MISMATCH, "couponNo",
-                    "Coupon does not apply to any selected merchant"));
+        return List.copyOf(set);
+    }
+
+    private Future<List<UserCoupon>> loadAndValidateCoupons(String tenantId, long memberId,
+                                                            List<String> couponNos, OrderSplitPlan splitPlan) {
+        return couponRepository.findUserCouponsByNos(pool, tenantId, couponNos).map(found -> {
+            var byNo = new LinkedHashMap<String, UserCoupon>();
+            for (UserCoupon uc : found) {
+                byNo.put(uc.couponNo(), uc);
+            }
+            var involvedMerchants = new HashSet<Long>();
+            for (OrderSplitGroup g : splitPlan.groups()) {
+                involvedMerchants.add(g.merchantId());
+            }
+            Instant now = Instant.now();
+            UserCoupon platformCoupon = null;
+            var storeCouponsByMerchant = new LinkedHashMap<Long, UserCoupon>();
+            for (String no : couponNos) {
+                UserCoupon uc = byNo.get(no);
+                if (uc == null || uc.memberId() != memberId) {
+                    throw new MallException(MallErrorCode.COUPON_NOT_FOUND, "couponNo", "Coupon not found: " + no);
+                }
+                if (uc.status() != UserCouponStatus.AVAILABLE
+                        || now.isBefore(uc.validFrom())
+                        || now.isAfter(uc.validTo())) {
+                    throw new MallException(MallErrorCode.COUPON_NOT_AVAILABLE, "couponNo",
+                            "Coupon is not available: " + no);
+                }
+                if (uc.merchantId() == 0L) {
+                    if (platformCoupon != null) {
+                        throw new MallException(MallErrorCode.COUPON_STACK_CONFLICT, "couponNos",
+                                "At most 1 platform coupon can be applied per order");
+                    }
+                    platformCoupon = uc;
+                } else {
+                    if (!involvedMerchants.contains(uc.merchantId())) {
+                        throw new MallException(MallErrorCode.COUPON_MERCHANT_MISMATCH, "couponNo",
+                                "Coupon does not apply to any selected merchant: " + no);
+                    }
+                    if (storeCouponsByMerchant.containsKey(uc.merchantId())) {
+                        throw new MallException(MallErrorCode.COUPON_STACK_CONFLICT, "couponNos",
+                                "At most 1 store coupon per merchant can be applied: merchantId="
+                                        + uc.merchantId());
+                    }
+                    storeCouponsByMerchant.put(uc.merchantId(), uc);
+                }
+            }
+            // Strict stacking order: platform coupon first, then store coupons sorted by merchantId ASC
+            var ordered = new ArrayList<UserCoupon>(couponNos.size());
+            if (platformCoupon != null) {
+                ordered.add(platformCoupon);
+            }
+            storeCouponsByMerchant.keySet().stream().sorted()
+                    .forEach(mId -> ordered.add(storeCouponsByMerchant.get(mId)));
+            return List.copyOf(ordered);
+        });
+    }
+
+    private Future<StackedPromoBundle> planStackedPromos(MallScope scope, long memberId, OrderSplitPlan splitPlan,
+                                                         List<UserCoupon> orderedCoupons, long pointsToUse) {
+        if (orderedCoupons.isEmpty() && pointsToUse == 0L) {
+            return Future.succeededFuture(new StackedPromoBundle(null, 0L, 0L));
         }
-        if (eligibleSubtotal < coupon.thresholdCents()) {
-            return Future.failedFuture(new MallException(
-                    MallErrorCode.COUPON_THRESHOLD_NOT_MET, "couponNo",
-                    "Order amount " + eligibleSubtotal + " does not meet coupon threshold "
-                            + coupon.thresholdCents()));
+        var baseLines = new ArrayList<PromoTargetLine>();
+        for (OrderSplitGroup group : splitPlan.groups()) {
+            for (OrderLineSpec line : group.lines()) {
+                baseLines.add(new PromoTargetLine(line.skuId(), group.merchantId(), line.subtotalCents(), true));
+            }
         }
-        long rawDiscount = computeCouponDiscount(coupon, eligibleSubtotal);
-        long totalDiscount = Math.min(rawDiscount, eligibleSubtotal);
-        return promoAllocationStrategy.allocate(scope, new PromoAllocationInput(
-                totalDiscount, coupon.fundingParty(), coupon.platformShareBps(), targetLines));
+        int n = baseLines.size();
+        long[] remaining = new long[n];
+        for (int i = 0; i < n; i++) {
+            remaining[i] = baseLines.get(i).subtotalCents();
+        }
+
+        var layers = new ArrayList<StackedPromoLayer>();
+        // Layer 1 (platform coupon) then Layer 2 (store coupons sorted by merchantId ASC)
+        for (UserCoupon coupon : orderedCoupons) {
+            long eligibleRemaining = 0L;
+            var layerLines = new ArrayList<PromoTargetLine>(n);
+            for (int i = 0; i < n; i++) {
+                PromoTargetLine base = baseLines.get(i);
+                boolean eligible = coupon.merchantId() == 0L || coupon.merchantId() == base.merchantId();
+                if (eligible) {
+                    eligibleRemaining = Math.addExact(eligibleRemaining, remaining[i]);
+                }
+                layerLines.add(new PromoTargetLine(base.lineId(), base.merchantId(), remaining[i], eligible));
+            }
+            if (eligibleRemaining < coupon.thresholdCents()) {
+                return Future.failedFuture(new MallException(
+                        MallErrorCode.COUPON_THRESHOLD_NOT_MET, "couponNo",
+                        "Eligible amount " + eligibleRemaining + " does not meet coupon threshold "
+                                + coupon.thresholdCents() + " for " + coupon.couponNo()));
+            }
+            long rawDiscount = computeCouponDiscount(coupon, eligibleRemaining);
+            long layerDiscount = Math.min(rawDiscount, eligibleRemaining);
+            if (layerDiscount > 0L) {
+                long[] stepDiscounts = ProportionalPromoAllocator.allocateBySubtotal(layerDiscount, layerLines);
+                for (int i = 0; i < n; i++) {
+                    remaining[i] = Math.subtractExact(remaining[i], stepDiscounts[i]);
+                }
+            }
+            String promoType = coupon.merchantId() == 0L ? "PLATFORM_COUPON" : "MERCHANT_COUPON";
+            layers.add(new StackedPromoLayer(
+                    promoType,
+                    coupon.templateId(),
+                    coupon.couponNo(),
+                    coupon.merchantId(),
+                    layerDiscount,
+                    coupon.fundingParty(),
+                    coupon.platformShareBps()));
+        }
+
+        // Layer 3: Points deduction based on remaining payable goods subtotal
+        long totalRemaining = 0L;
+        for (int i = 0; i < n; i++) {
+            totalRemaining = Math.addExact(totalRemaining, remaining[i]);
+        }
+        Future<Long> pointsFuture = pointsToUse > 0L
+                ? pointsDeductionPort.previewDeduction(pool, scope, memberId, pointsToUse, totalRemaining)
+                : Future.succeededFuture(0L);
+
+        return pointsFuture.compose(actualPointsUsed -> {
+            long pointsDiscountCents = Math.max(0L, actualPointsUsed);
+            if (pointsDiscountCents > 0L) {
+                layers.add(new StackedPromoLayer(
+                        "POINTS_DEDUCT",
+                        0L,
+                        null,
+                        0L,
+                        pointsDiscountCents,
+                        FundingParty.PLATFORM,
+                        10_000));
+            }
+            if (layers.isEmpty()) {
+                return Future.succeededFuture(new StackedPromoBundle(null, 0L, 0L));
+            }
+            return promoAllocationStrategy.allocateStacked(scope, new StackedPromoInput(baseLines, layers))
+                    .map(res -> new StackedPromoBundle(res, pointsDiscountCents, pointsDiscountCents));
+        });
     }
 
     private static long computeCouponDiscount(UserCoupon coupon, long eligibleSubtotal) {
@@ -816,13 +1106,19 @@ public final class DefaultOrderService implements OrderService {
     }
 
     private static CheckoutPlan assembleCheckoutPlan(OrderSplitPlan splitPlan, Map<Long, SkuSnapshot> snapshots,
-                                                     UserCoupon coupon, PromoAllocationResult promoResult,
+                                                     List<UserCoupon> coupons, StackedPromoResult promoResult,
+                                                     long pointsUsed, long pointsDiscountCents,
+                                                     SeckillCheckoutPlan seckillPlan,
                                                      Map<Long, ShippingTemplateDetail> templatesById,
                                                      List<String> regionCodes) {
-        var allocBySku = new LinkedHashMap<Long, AllocatedLineDiscount>();
+        var summaryBySku = new LinkedHashMap<Long, StackedLineSummary>();
+        var layerAllocsBySku = new LinkedHashMap<Long, List<StackedLayerAllocation>>();
         if (promoResult != null) {
-            for (AllocatedLineDiscount alloc : promoResult.lineAllocations()) {
-                allocBySku.put(alloc.lineId(), alloc);
+            for (StackedLineSummary summary : promoResult.lineSummaries()) {
+                summaryBySku.put(summary.lineId(), summary);
+            }
+            for (StackedLayerAllocation alloc : promoResult.layerAllocations()) {
+                layerAllocsBySku.computeIfAbsent(alloc.lineId(), ignored -> new ArrayList<>()).add(alloc);
             }
         }
 
@@ -843,10 +1139,10 @@ public final class DefaultOrderService implements OrderService {
 
             for (OrderLineSpec line : group.lines()) {
                 SkuSnapshot snap = snapshots.get(line.skuId());
-                AllocatedLineDiscount alloc = allocBySku.get(line.skuId());
-                long lineDiscount = alloc != null ? alloc.discountCents() : 0L;
-                long linePlatform = alloc != null ? alloc.platformBearCents() : 0L;
-                long lineMerchant = alloc != null ? alloc.merchantBearCents() : 0L;
+                StackedLineSummary summary = summaryBySku.get(line.skuId());
+                long lineDiscount = summary != null ? summary.totalDiscountCents() : 0L;
+                long linePlatform = summary != null ? summary.platformBearCents() : 0L;
+                long lineMerchant = summary != null ? summary.merchantBearCents() : 0L;
                 long linePayable = line.subtotalCents() - lineDiscount;
 
                 groupGoods = Math.addExact(groupGoods, line.subtotalCents());
@@ -879,10 +1175,81 @@ public final class DefaultOrderService implements OrderService {
         }
 
         long payAmount = Math.addExact(totalGoods - totalDiscount, totalShipping);
+        List<String> couponNos = coupons.stream().map(UserCoupon::couponNo).toList();
+        String primaryCouponNo = couponNos.isEmpty() ? null : couponNos.getFirst();
         var preview = new OrderPreviewResult(
                 DEFAULT_CURRENCY, totalGoods, totalShipping, totalDiscount, totalPlatformDiscount,
-                totalMerchantDiscount, payAmount, coupon != null ? coupon.couponNo() : null, previewGroups);
-        return new CheckoutPlan(preview, coupon);
+                totalMerchantDiscount, payAmount, primaryCouponNo, couponNos,
+                pointsUsed, pointsDiscountCents, previewGroups);
+        return new CheckoutPlan(preview, coupons, layerAllocsBySku, seckillPlan);
+    }
+
+    private Future<List<SeckillLinePlan>> reserveSeckillLuaIfNeeded(MallScope scope, long memberId,
+                                                                    CheckoutPlan plan) {
+        SeckillCheckoutPlan seckill = plan.seckillPlan();
+        if (seckill == null || seckill.lines().isEmpty()) {
+            return Future.succeededFuture(List.of());
+        }
+        String tenantId = scope.tenantId();
+        long ttl = Math.max(3600L,
+                Duration.between(Instant.now(), seckill.activity().endAt()).getSeconds() + 86_400L);
+        var reserved = new ArrayList<SeckillLinePlan>(seckill.lines().size());
+        Future<Void> chain = Future.succeededFuture();
+        for (SeckillLinePlan line : seckill.lines()) {
+            SeckillItem sItem = line.item();
+            chain = chain.compose(ignored -> reserveOneSeckillLine(
+                            tenantId, seckill.activity().id(), sItem, memberId, line.quantity(), ttl)
+                    .map(v -> {
+                        reserved.add(line);
+                        return null;
+                    }));
+        }
+        return chain.<List<SeckillLinePlan>>map(reserved)
+                .recover(cause -> releaseSeckillLuaIfReserved(scope, memberId, reserved)
+                        .transform(ignored -> Future.failedFuture(cause)));
+    }
+
+    private Future<Void> reserveOneSeckillLine(String tenantId, long activityId, SeckillItem sItem,
+                                               long memberId, int quantity, long ttl) {
+        return seckillLuaPort.reserve(tenantId, activityId, sItem.skuId(), memberId,
+                        quantity, sItem.onceLimit(), sItem.userTotalLimit(), ttl)
+                .compose(code -> {
+                    if (code != -5L) {
+                        return Future.succeededFuture();
+                    }
+                    // Cache miss: warm stock from DB remaining_stock via SET NX and retry once
+                    return seckillRepository.findItemById(pool, tenantId, sItem.id())
+                            .compose(fresh -> {
+                                int dbStock = fresh != null ? fresh.remainingStock() : sItem.remainingStock();
+                                return seckillLuaPort.warmStockIfAbsent(
+                                        tenantId, activityId, sItem.skuId(), dbStock, ttl);
+                            })
+                            .compose(ignored -> seckillLuaPort.reserve(
+                                    tenantId, activityId, sItem.skuId(), memberId,
+                                    quantity, sItem.onceLimit(), sItem.userTotalLimit(), ttl))
+                            .compose(retryCode -> retryCode == -5L
+                                    ? Future.failedFuture(new MallException(
+                                            MallErrorCode.SECKILL_NOT_ACTIVE, "skuId",
+                                            "Failed to initialize seckill stock in Redis"))
+                                    : Future.succeededFuture());
+                });
+    }
+
+    private Future<Void> releaseSeckillLuaIfReserved(MallScope scope, long memberId,
+                                                     List<SeckillLinePlan> reserved) {
+        if (reserved == null || reserved.isEmpty()) {
+            return Future.succeededFuture();
+        }
+        String rollbackTag = "ROLLBACK:" + idGenerator.nextId("SKR");
+        Future<Void> chain = Future.succeededFuture();
+        for (SeckillLinePlan line : reserved) {
+            long ttl = Math.max(3600L,
+                    Duration.between(Instant.now(), line.activity().endAt()).getSeconds() + 86_400L);
+            chain = chain.compose(v -> seckillLuaPort.release(
+                    scope.tenantId(), rollbackTag, line.activity().id(),
+                    line.item().skuId(), memberId, line.quantity(), ttl));
+        }
+        return chain;
     }
 
     // ---- Place order Phase B + Phase C ----
@@ -894,17 +1261,22 @@ public final class DefaultOrderService implements OrderService {
                                                          boolean fromCart, CheckoutPlan checkoutPlan,
                                                          Map<String, String> resolvedAccounts) {
         OrderPreviewResult preview = checkoutPlan.preview();
-        UserCoupon coupon = checkoutPlan.coupon();
+        List<UserCoupon> coupons = checkoutPlan.coupons();
+        SeckillCheckoutPlan seckillPlan = checkoutPlan.seckillPlan();
+        String orderType = seckillPlan != null ? "SECKILL" : "NORMAL";
+        Long seckillActivityId = seckillPlan != null ? seckillPlan.activity().id() : null;
         String payOrderNo = idGenerator.nextId("PAY");
         Instant expiresAt = Instant.now().plusSeconds(ttlSeconds);
 
         return pool.withTransaction(conn ->
                 // Step 1: Insert L1 mall_pay_order (rollback immediately on 1062 uk_mall_pay_order_idem)
                 repository.insertPayOrder(conn, scope.tenantId(), payOrderNo, idempotencyKey, memberId,
+                                orderType, seckillActivityId,
                                 preview.currency(), preview.goodsAmountCents(), preview.shippingAmountCents(),
                                 preview.totalDiscountCents(), preview.platformDiscountCents(),
                                 preview.merchantDiscountCents(), preview.payAmountCents(),
-                                payChannel, tradeType, preview.couponNo(), expiresAt)
+                                payChannel, tradeType, preview.couponNo(), preview.couponNos(),
+                                preview.pointsUsed(), preview.pointsDiscountCents(), expiresAt)
                         .recover(cause -> {
                             if (duplicateConstraint(cause, "uk_mall_pay_order_idem")) {
                                 return Future.failedFuture(new DuplicateIdemKeySignal());
@@ -912,16 +1284,47 @@ public final class DefaultOrderService implements OrderService {
                             return Future.failedFuture(cause);
                         })
                         .compose(payOrder -> {
-                            // Step 2: Atomic conditional coupon lock
+                            // Step 2: Atomic conditional coupon lock (id ASC)
                             Future<Void> lockCouponFuture = Future.succeededFuture();
-                            if (coupon != null) {
-                                lockCouponFuture = repository.lockUserCoupon(
-                                                conn, scope.tenantId(), memberId, coupon.id(), payOrderNo)
+                            List<UserCoupon> sortedCoupons = coupons.stream()
+                                    .sorted(Comparator.comparingLong(UserCoupon::id))
+                                    .toList();
+                            for (UserCoupon uc : sortedCoupons) {
+                                lockCouponFuture = lockCouponFuture.compose(ignored -> repository.lockUserCoupon(
+                                                conn, scope.tenantId(), memberId, uc.id(), payOrderNo)
                                         .compose(rows -> rows > 0
                                                 ? Future.succeededFuture()
                                                 : Future.failedFuture(new MallException(
                                                         MallErrorCode.COUPON_NOT_AVAILABLE, "couponNo",
-                                                        "Coupon is no longer available: " + coupon.couponNo())));
+                                                        "Coupon is no longer available: " + uc.couponNo()))));
+                            }
+
+                            // Step 2b: Points deduction (Path A only)
+                            Future<Void> pointsFuture = lockCouponFuture.compose(ignored ->
+                                    preview.pointsUsed() <= 0L
+                                            ? Future.succeededFuture()
+                                            : pointsDeductionPort.deductInOrderTx(
+                                                    conn, scope, memberId, payOrderNo, preview.pointsUsed()));
+
+                            // Step 2c: Seckill DB remaining stock & order record
+                            Future<Void> seckillDbFuture = pointsFuture;
+                            if (seckillPlan != null) {
+                                for (SeckillLinePlan sLine : seckillPlan.lines()) {
+                                    SeckillItem sItem = sLine.item();
+                                    seckillDbFuture = seckillDbFuture.compose(ignored ->
+                                            seckillRepository.decrementRemainingStock(
+                                                            conn, scope.tenantId(), sItem.id(), sLine.quantity())
+                                                    .compose(rows -> rows > 0
+                                                            ? seckillRepository.insertSeckillOrder(
+                                                                    conn, scope.tenantId(), payOrderNo,
+                                                                    seckillPlan.activity().id(), sItem.id(),
+                                                                    memberId, sItem.skuId(), sLine.quantity(),
+                                                                    sItem.seckillPriceCents())
+                                                            : Future.failedFuture(new MallException(
+                                                                    MallErrorCode.SECKILL_OUT_OF_STOCK, "skuId",
+                                                                    "Seckill stock exhausted for sku "
+                                                                            + sItem.skuId()))));
+                                }
                             }
 
                             // Step 3: Reserve inventory (sku_id ASC inside InventoryService)
@@ -929,7 +1332,7 @@ public final class DefaultOrderService implements OrderService {
                                     .flatMap(g -> g.lines().stream())
                                     .map(l -> new ReserveInventoryLine(l.skuId(), l.quantity()))
                                     .toList();
-                            Future<Void> reserveFuture = lockCouponFuture.compose(ignored ->
+                            Future<Void> reserveFuture = seckillDbFuture.compose(ignored ->
                                     inventoryService.reserveWithConnection(conn, scope, new ReserveInventoryCommand(
                                                     payOrderNo, "MALL_PAY_ORDER", payOrderNo, expiresAt, reserveLines))
                                             .mapEmpty());
@@ -937,7 +1340,7 @@ public final class DefaultOrderService implements OrderService {
                             // Step 4: Insert L2 mall_order -> L3 mall_order_item -> mall_order_promo_allocation
                             Future<List<OrderDetail>> ordersFuture = reserveFuture.compose(ignored ->
                                     insertOrdersAndItems(conn, scope.tenantId(), memberId, payOrder, preview,
-                                            coupon, addressSnap, buyerRemark));
+                                            checkoutPlan.layerAllocationsBySku(), addressSnap, buyerRemark));
 
                             return ordersFuture.compose(orderDetails -> {
                                 // Step 5: Ledger hold if LEDGER_BALANCE and payAmount > 0
@@ -989,17 +1392,20 @@ public final class DefaultOrderService implements OrderService {
                 .recover(cause -> {
                     if (cause instanceof DuplicateIdemKeySignal) {
                         // Fresh read-only query AFTER transaction rollback (Constraint 3: 遇1062必回滚后重查)
-                        return replayPlaceOrderAfterRollback(scope, memberId, idempotencyKey);
+                        return releaseSeckillLuaIfReserved(scope, memberId,
+                                        seckillPlan == null ? List.of() : seckillPlan.lines())
+                                .compose(ignored -> replayPlaceOrderAfterRollback(scope, memberId, idempotencyKey));
                     }
                     return Future.failedFuture(cause);
                 })
                 .compose(result -> completePlaceOrderPhaseC(scope, result, openId, returnUrl));
     }
 
-    private Future<List<OrderDetail>> insertOrdersAndItems(SqlConnection conn, String tenantId, long memberId,
-                                                           PayOrder payOrder, OrderPreviewResult preview,
-                                                           UserCoupon coupon, AddressSnapshot addressSnap,
-                                                           String buyerRemark) {
+    private Future<List<OrderDetail>> insertOrdersAndItems(
+            SqlConnection conn, String tenantId, long memberId,
+            PayOrder payOrder, OrderPreviewResult preview,
+            Map<Long, List<StackedLayerAllocation>> layerAllocationsBySku,
+            AddressSnapshot addressSnap, String buyerRemark) {
         Future<List<OrderDetail>> chain = Future.succeededFuture(new ArrayList<>(preview.groups().size()));
         for (OrderPreviewGroup group : preview.groups()) {
             String orderNo = idGenerator.nextId("ORD");
@@ -1011,7 +1417,7 @@ public final class DefaultOrderService implements OrderService {
                             addressSnap.receiverName(), addressSnap.receiverMobile(), addressSnap.receiverAddress(),
                             addressSnap.addressId(), addressSnap.province(), addressSnap.city(),
                             addressSnap.district(), addressSnap.regionCode(), buyerRemark)
-                    .compose(order -> insertGroupItems(conn, tenantId, order, group, coupon)
+                    .compose(order -> insertGroupItems(conn, tenantId, order, group, layerAllocationsBySku)
                             .map(detail -> {
                                 details.add(detail);
                                 return details;
@@ -1084,7 +1490,8 @@ public final class DefaultOrderService implements OrderService {
             List<String> candidateRegionCodes) {}
 
     private Future<OrderDetail> insertGroupItems(SqlConnection conn, String tenantId, MallOrder order,
-                                                 OrderPreviewGroup group, UserCoupon coupon) {
+                                                 OrderPreviewGroup group,
+                                                 Map<Long, List<StackedLayerAllocation>> layerAllocationsBySku) {
         Future<OrderItemPair> chain = Future.succeededFuture(
                 new OrderItemPair(new ArrayList<>(group.lines().size()), new ArrayList<>()));
         for (OrderPreviewLine line : group.lines()) {
@@ -1097,19 +1504,26 @@ public final class DefaultOrderService implements OrderService {
                             line.payableAmountCents())
                     .compose(item -> {
                         pair.items().add(item);
-                        if (coupon == null || line.totalDiscountCents() <= 0L) {
-                            return Future.succeededFuture(pair);
+                        List<StackedLayerAllocation> layerAllocs = layerAllocationsBySku == null
+                                ? List.of()
+                                : layerAllocationsBySku.getOrDefault(line.skuId(), List.of());
+                        Future<OrderItemPair> allocChain = Future.succeededFuture(pair);
+                        for (StackedLayerAllocation layer : layerAllocs) {
+                            if (layer.discountCents() <= 0L) {
+                                continue;
+                            }
+                            allocChain = allocChain.compose(p -> repository.insertPromoAllocation(
+                                            conn, tenantId, order.payOrderNo(), order.orderNo(), item.id(),
+                                            order.merchantId(), layer.promoType(), layer.promoId(),
+                                            layer.couponNo(), layer.fundingParty(), layer.platformShareBps(),
+                                            layer.discountCents(), layer.platformBearCents(),
+                                            layer.merchantBearCents())
+                                    .map(alloc -> {
+                                        p.allocations().add(alloc);
+                                        return p;
+                                    }));
                         }
-                        return repository.insertPromoAllocation(
-                                        conn, tenantId, order.payOrderNo(), order.orderNo(), item.id(),
-                                        order.merchantId(), "COUPON", coupon.templateId(), coupon.couponNo(),
-                                        coupon.fundingParty(), coupon.platformShareBps(),
-                                        line.totalDiscountCents(), line.platformDiscountCents(),
-                                        line.merchantDiscountCents())
-                                .map(alloc -> {
-                                    pair.allocations().add(alloc);
-                                    return pair;
-                                });
+                        return allocChain;
                     }));
         }
         return chain.map(pair -> new OrderDetail(order, pair.items(), pair.allocations()));
@@ -1201,9 +1615,12 @@ public final class DefaultOrderService implements OrderService {
                     return repository.lockOrdersByPayOrderNo(conn, scope.tenantId(), payOrderNo)
                             .compose(ignoredOrders -> repository.markPayOrderPaid(conn, scope.tenantId(), payOrder.id(), null))
                             .compose(ignored -> repository.markOrdersPaid(conn, scope.tenantId(), payOrderNo))
-                            .compose(ignored -> payOrder.couponNo() == null
+                            .compose(ignored -> payOrder.couponNos().isEmpty()
                                     ? Future.succeededFuture()
                                     : repository.markCouponUsed(conn, scope.tenantId(), payOrderNo))
+                            .compose(ignored -> "SECKILL".equals(payOrder.orderType())
+                                    ? seckillRepository.confirmSeckillOrders(conn, scope.tenantId(), payOrderNo)
+                                    : Future.succeededFuture())
                             .compose(ignored -> inventoryService.confirmWithConnection(
                                     conn, scope, new ConfirmInventoryCommand(payOrderNo, payOrderNo)))
                             .compose(ignored -> publishPaidOutbox(conn, scope.tenantId(), payOrder));
@@ -1331,10 +1748,13 @@ public final class DefaultOrderService implements OrderService {
                                     // Global lock order 3: InventoryService.confirmWithConnection
                                     .compose(ignored -> inventoryService.confirmWithConnection(
                                             conn, scope, new ConfirmInventoryCommand(payOrderNo, payOrderNo)))
-                                    // Global lock order 4: mall_user_coupon LOCKED -> USED
-                                    .compose(ignored -> payOrder.couponNo() == null
+                                    // Global lock order 4: mall_user_coupon LOCKED -> USED & seckill confirm
+                                    .compose(ignored -> payOrder.couponNos().isEmpty()
                                             ? Future.succeededFuture()
                                             : repository.markCouponUsed(conn, scope.tenantId(), payOrderNo))
+                                    .compose(ignored -> "SECKILL".equals(payOrder.orderType())
+                                            ? seckillRepository.confirmSeckillOrders(conn, scope.tenantId(), payOrderNo)
+                                            : Future.succeededFuture())
                                     // Global lock order 5: MallLedgerPort.postSettlementWithConnection
                                     .compose(ignored -> postCaptureSettlements(
                                             conn, scope, payOrder, orders, plansByOrderNo, resolvedAccounts))
@@ -1393,11 +1813,13 @@ public final class DefaultOrderService implements OrderService {
                                 MallErrorCode.PAY_ORDER_NOT_FOUND, "payOrderNo", "PayOrder not found: " + payOrderNo));
                     }
                     if (payOrder.status() == PayOrderStatus.CLOSED) {
-                        return Future.succeededFuture(new TimeoutCloseResult(payOrderNo, false, PayOrderStatus.CLOSED));
+                        return Future.succeededFuture(new CloseTxOutcome(
+                                new TimeoutCloseResult(payOrderNo, false, PayOrderStatus.CLOSED), List.of()));
                     }
                     if (payOrder.status() == PayOrderStatus.PAID) {
                         if (timeoutMode) {
-                            return Future.succeededFuture(new TimeoutCloseResult(payOrderNo, false, PayOrderStatus.PAID));
+                            return Future.succeededFuture(new CloseTxOutcome(
+                                    new TimeoutCloseResult(payOrderNo, false, PayOrderStatus.PAID), List.of()));
                         }
                         return Future.failedFuture(new MallException(
                                 MallErrorCode.ORDER_STATE_CONFLICT, "status",
@@ -1413,28 +1835,52 @@ public final class DefaultOrderService implements OrderService {
                             // Global lock order 3: InventoryService.releaseWithConnection
                             .compose(ignored -> inventoryService.releaseWithConnection(
                                     conn, scope, new ReleaseInventoryCommand(payOrderNo, payOrderNo, closeReason)))
+                            // Global lock order 3b: Seckill DB release (RESERVED -> RELEASED)
+                            .compose(ignored -> "SECKILL".equals(payOrder.orderType())
+                                    ? seckillRepository.releaseSeckillOrders(conn, scope.tenantId(), payOrderNo)
+                                    : Future.succeededFuture(List.<SeckillRepository.SeckillOrderRec>of()))
                             // Global lock order 4: mall_user_coupon LOCKED -> AVAILABLE/EXPIRED
-                            .compose(ignored -> payOrder.couponNo() == null
-                                    ? Future.succeededFuture()
-                                    : repository.releaseLockedCoupon(conn, scope.tenantId(), payOrderNo))
-                            // Global lock order 5: MallLedgerPort.releaseHoldWithConnection
-                            .compose(ignored -> payOrder.ledgerHoldId() == null
-                                    ? Future.succeededFuture()
-                                    : ledgerPort.releaseHoldWithConnection(
-                                            conn, scope, payOrder.ledgerHoldId(),
-                                            "RELEASE_HOLD:" + payOrderNo, closeReason))
-                            // Global lock order 6: MallOutboxPort
-                            .compose(ignored -> {
-                                String payloadJson = new JsonObject()
-                                        .put("tenantId", scope.tenantId())
-                                        .put("payOrderNo", payOrderNo)
-                                        .put("closeReason", closeReason)
-                                        .encode();
-                                return outboxPort.publish(conn, TOPIC_ORDER_CLOSED,
-                                        "ORDER_CLOSED:" + payOrderNo, payloadJson, Instant.now());
-                            })
-                            .map(ignored -> new TimeoutCloseResult(payOrderNo, true, PayOrderStatus.CLOSED));
-                }));
+                            .compose(releasedSeckill -> (payOrder.couponNos().isEmpty()
+                                            ? Future.<Void>succeededFuture()
+                                            : repository.releaseLockedCoupon(conn, scope.tenantId(), payOrderNo))
+                                    // Global lock order 4b: Refund deducted points on unpaid cancel
+                                    .compose(ignored -> payOrder.pointsUsed() <= 0L
+                                            ? Future.succeededFuture()
+                                            : pointsDeductionPort.refundInOrderTx(
+                                                    conn, scope, payOrder.memberId(), payOrderNo,
+                                                    payOrder.pointsUsed(), closeReason))
+                                    // Global lock order 5: MallLedgerPort.releaseHoldWithConnection
+                                    .compose(ignored -> payOrder.ledgerHoldId() == null
+                                            ? Future.succeededFuture()
+                                            : ledgerPort.releaseHoldWithConnection(
+                                                    conn, scope, payOrder.ledgerHoldId(),
+                                                    "RELEASE_HOLD:" + payOrderNo, closeReason))
+                                    // Global lock order 6: MallOutboxPort
+                                    .compose(ignored -> {
+                                        String payloadJson = new JsonObject()
+                                                .put("tenantId", scope.tenantId())
+                                                .put("payOrderNo", payOrderNo)
+                                                .put("closeReason", closeReason)
+                                                .encode();
+                                        return outboxPort.publish(conn, TOPIC_ORDER_CLOSED,
+                                                "ORDER_CLOSED:" + payOrderNo, payloadJson, Instant.now());
+                                    })
+                                    .map(ignored -> new CloseTxOutcome(
+                                            new TimeoutCloseResult(payOrderNo, true, PayOrderStatus.CLOSED),
+                                            releasedSeckill)));
+                }))
+                .compose(outcome -> {
+                    if (outcome.releasedSeckill().isEmpty()) {
+                        return Future.succeededFuture(outcome.result());
+                    }
+                    Future<Void> luaChain = Future.succeededFuture();
+                    for (SeckillRepository.SeckillOrderRec rec : outcome.releasedSeckill()) {
+                        luaChain = luaChain.compose(v -> seckillLuaPort.release(
+                                scope.tenantId(), payOrderNo, rec.activityId(), rec.skuId(),
+                                rec.memberId(), rec.quantity(), 604_800L));
+                    }
+                    return luaChain.map(outcome.result());
+                });
     }
 
     // ---- Complete order (Phase B) ----
@@ -1545,6 +1991,8 @@ public final class DefaultOrderService implements OrderService {
                                                 prep.currency(), prep.resolvedAccounts()));
                             })
                             .compose(ignored -> lifecycleHook.onOrderCompleted(conn, completionEvent))
+                            .compose(ignored -> distributionHook.onOrderCompleted(
+                                    conn, scope, order, prep.payOrder(), items, prep.resolvedAccounts()))
                             .compose(ignored -> repository.findOrderById(conn, scope.tenantId(), order.id()))
                             .compose(updated -> loadOrderDetail(conn, scope.tenantId(), updated));
                 });
@@ -1697,11 +2145,21 @@ public final class DefaultOrderService implements OrderService {
         return trimmed;
     }
 
-    private record CheckoutPlan(OrderPreviewResult preview, UserCoupon coupon) {}
+    private record SeckillLinePlan(SeckillActivity activity, SeckillItem item, int quantity) {}
+
+    private record SeckillCheckoutPlan(SeckillActivity activity, List<SeckillLinePlan> lines) {}
+
+    private record StackedPromoBundle(StackedPromoResult result, long pointsUsed, long pointsDiscountCents) {}
+
+    private record CheckoutPlan(OrderPreviewResult preview, List<UserCoupon> coupons,
+                                Map<Long, List<StackedLayerAllocation>> layerAllocationsBySku,
+                                SeckillCheckoutPlan seckillPlan) {}
+
+    private record CloseTxOutcome(TimeoutCloseResult result, List<SeckillRepository.SeckillOrderRec> releasedSeckill) {}
 
     private record OrderItemPair(List<OrderItem> items, List<OrderPromoAllocation> allocations) {}
 
-    private record PreparedSettlement(long merchantId, String currency, SettlementPlan plan,
+    private record PreparedSettlement(long merchantId, String currency, PayOrder payOrder, SettlementPlan plan,
                                       Map<String, String> resolvedAccounts,
                                       long expectedRemainingPay, long expectedRemainingPlatformPromo) {}
 

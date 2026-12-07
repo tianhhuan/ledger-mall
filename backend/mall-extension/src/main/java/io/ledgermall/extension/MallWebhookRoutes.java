@@ -58,10 +58,16 @@ final class MallWebhookRoutes {
                 .handler(this::handleAlipayWebhook);
     }
 
+    private static MallScope resolveWebhookScope(RoutingContext ctx) {
+        String tenantId = MallScope.resolveTenantId(
+                ctx.get("mallTenantId"), ctx.request().getHeader("X-Tenant-Id"), 0L);
+        return MallScope.system(tenantId);
+    }
+
     private void handleWechatPayWebhook(RoutingContext ctx) {
         String rawBody = ctx.body() == null ? "" : ctx.body().asString();
         Map<String, String> headers = extractHeaders(ctx);
-        MallScope scope = MallScope.system(MallScope.DEFAULT_TENANT);
+        MallScope scope = resolveWebhookScope(ctx);
         var gwOpt = gatewayRegistry.find(WechatPayV3Gateway.CHANNEL_CODE);
         if (gwOpt.isEmpty() || !gwOpt.get().isConfigured()) {
             replyWechat(ctx, 503, "FAIL", "WECHAT_PAY is not configured");
@@ -97,7 +103,7 @@ final class MallWebhookRoutes {
     private void handleWechatRefundWebhook(RoutingContext ctx) {
         String rawBody = ctx.body() == null ? "" : ctx.body().asString();
         Map<String, String> headers = extractHeaders(ctx);
-        MallScope scope = MallScope.system(MallScope.DEFAULT_TENANT);
+        MallScope scope = resolveWebhookScope(ctx);
         var gwOpt = gatewayRegistry.find(WechatPayV3Gateway.CHANNEL_CODE);
         if (gwOpt.isEmpty() || !gwOpt.get().isConfigured()) {
             replyWechat(ctx, 503, "FAIL", "WECHAT_PAY is not configured");
@@ -135,7 +141,7 @@ final class MallWebhookRoutes {
     private void handleAlipayWebhook(RoutingContext ctx) {
         String rawBody = ctx.body() == null ? "" : ctx.body().asString();
         Map<String, String> headers = extractHeaders(ctx);
-        MallScope scope = MallScope.system(MallScope.DEFAULT_TENANT);
+        MallScope scope = resolveWebhookScope(ctx);
         var gwOpt = gatewayRegistry.find(AlipayRsa2Gateway.CHANNEL_CODE);
         if (gwOpt.isEmpty() || !gwOpt.get().isConfigured() || !alipayConfig.isConfigured()) {
             replyAlipay(ctx, 503, "failure");

@@ -1,13 +1,21 @@
 package io.ledgermall.core.service;
 
+import io.ledgermall.core.model.DistributionModels.DistributionConfig;
+import io.ledgermall.core.model.DistributionModels.DistributionOrder;
+import io.ledgermall.core.model.DistributionModels.DistributorProfile;
 import io.ledgermall.core.model.FinancialOverview;
 import io.ledgermall.core.model.GuaranteeService;
 import io.ledgermall.core.model.LogisticsTrackNode;
 import io.ledgermall.core.model.LogisticsTrackingResult;
 import io.ledgermall.core.model.MediaAsset;
+import io.ledgermall.core.model.OpsConfigModels.OpsSlot;
+import io.ledgermall.core.model.OpsConfigModels.PlatformAgreement;
 import io.ledgermall.core.model.PageResult;
 import io.ledgermall.core.model.ProductReview;
 import io.ledgermall.core.model.ProductSalesRankItem;
+import io.ledgermall.core.model.SeckillActivity;
+import io.ledgermall.core.model.SeckillActivityDetail;
+import io.ledgermall.core.model.SeckillItem;
 import io.ledgermall.core.model.StoreReviewPage;
 import io.ledgermall.core.spi.ObjectStoragePort.PresignedUpload;
 import io.vertx.core.json.JsonArray;
@@ -220,5 +228,238 @@ public final class MallCoreJson {
 
     public static String utc(Instant instant) {
         return UTC_MILLIS.format(instant.truncatedTo(ChronoUnit.MILLIS));
+    }
+
+    public static JsonObject seckillItem(SeckillItem item) {
+        var json = new JsonObject()
+                .put("id", Long.toUnsignedString(item.id()))
+                .put("tenantId", item.tenantId())
+                .put("activityId", Long.toUnsignedString(item.activityId()))
+                .put("merchantId", Long.toUnsignedString(item.merchantId()))
+                .put("spuId", Long.toUnsignedString(item.spuId()))
+                .put("skuId", Long.toUnsignedString(item.skuId()))
+                .put("seckillPriceCents", item.seckillPriceCents())
+                .put("totalStock", item.totalStock())
+                .put("remainingStock", item.remainingStock())
+                .put("onceLimit", item.onceLimit())
+                .put("userTotalLimit", item.userTotalLimit())
+                .put("sortOrder", item.sortOrder())
+                .put("status", item.status().name())
+                .put("version", item.version());
+        if (item.spuTitle() != null) {
+            json.put("spuTitle", item.spuTitle());
+        }
+        if (item.skuName() != null) {
+            json.put("skuName", item.skuName());
+        }
+        if (item.salePriceCents() != null) {
+            json.put("salePriceCents", item.salePriceCents());
+        }
+        return json;
+    }
+
+    public static JsonObject seckillActivity(SeckillActivity act) {
+        return new JsonObject()
+                .put("id", Long.toUnsignedString(act.id()))
+                .put("tenantId", act.tenantId())
+                .put("merchantId", Long.toUnsignedString(act.merchantId()))
+                .put("title", act.title())
+                .put("startAt", utc(act.startAt()))
+                .put("endAt", utc(act.endAt()))
+                .put("status", act.status().name())
+                .put("version", act.version())
+                .put("createdAt", utc(act.createdAt()))
+                .put("updatedAt", utc(act.updatedAt()));
+    }
+
+    public static JsonObject seckillActivityDetail(SeckillActivityDetail detail) {
+        var items = new JsonArray();
+        for (SeckillItem item : detail.items()) {
+            items.add(seckillItem(item));
+        }
+        return new JsonObject()
+                .put("activity", seckillActivity(detail.activity()))
+                .put("items", items);
+    }
+
+    public static JsonObject seckillActivityList(List<SeckillActivityDetail> details) {
+        var items = new JsonArray();
+        for (SeckillActivityDetail d : details) {
+            items.add(seckillActivityDetail(d));
+        }
+        return new JsonObject().put("items", items);
+    }
+
+    public static JsonObject seckillActivityPage(PageResult<SeckillActivity> page) {
+        var items = new JsonArray();
+        for (SeckillActivity act : page.items()) {
+            items.add(seckillActivity(act));
+        }
+        return new JsonObject()
+                .put("items", items)
+                .put("total", page.total())
+                .put("page", page.page())
+                .put("pageSize", page.pageSize());
+    }
+
+    public static JsonObject distributorProfile(DistributorProfile p) {
+        var json = new JsonObject()
+                .put("id", Long.toUnsignedString(p.id()))
+                .put("tenantId", p.tenantId())
+                .put("memberId", Long.toUnsignedString(p.memberId()))
+                .put("inviteCode", p.inviteCode())
+                .put("status", p.status())
+                .put("totalCommissionCents", p.totalCommissionCents())
+                .put("frozenCommissionCents", p.frozenCommissionCents())
+                .put("availableCommissionCents", p.availableCommissionCents())
+                .put("ledgerAvailableCents", p.ledgerAvailableCents())
+                .put("createdAt", utc(p.createdAt()))
+                .put("updatedAt", utc(p.updatedAt()));
+        if (p.parentMemberId() != null) {
+            json.put("parentMemberId", Long.toUnsignedString(p.parentMemberId()));
+        }
+        if (p.grandparentMemberId() != null) {
+            json.put("grandparentMemberId", Long.toUnsignedString(p.grandparentMemberId()));
+        }
+        return json;
+    }
+
+    public static JsonObject distributorPage(PageResult<DistributorProfile> page) {
+        var items = new JsonArray();
+        for (DistributorProfile p : page.items()) {
+            items.add(distributorProfile(p));
+        }
+        return new JsonObject()
+                .put("items", items)
+                .put("total", page.total())
+                .put("page", page.page())
+                .put("pageSize", page.pageSize());
+    }
+
+    public static JsonObject distributionOrder(DistributionOrder o) {
+        var json = new JsonObject()
+                .put("id", Long.toUnsignedString(o.id()))
+                .put("tenantId", o.tenantId())
+                .put("orderId", Long.toUnsignedString(o.orderId()))
+                .put("orderNo", o.orderNo())
+                .put("payOrderNo", o.payOrderNo())
+                .put("buyerMemberId", Long.toUnsignedString(o.buyerMemberId()))
+                .put("beneficiaryMemberId", Long.toUnsignedString(o.beneficiaryMemberId()))
+                .put("level", o.level())
+                .put("commissionBaseCents", o.commissionBaseCents())
+                .put("commissionBps", o.commissionBps())
+                .put("commissionCents", o.commissionCents())
+                .put("ledgerHoldId", o.ledgerHoldId())
+                .put("status", o.status())
+                .put("freezeUntil", utc(o.freezeUntil()))
+                .put("createdAt", utc(o.createdAt()));
+        if (o.settledAt() != null) {
+            json.put("settledAt", utc(o.settledAt()));
+        }
+        if (o.releasedAt() != null) {
+            json.put("releasedAt", utc(o.releasedAt()));
+        }
+        if (o.releaseReason() != null) {
+            json.put("releaseReason", o.releaseReason());
+        }
+        return json;
+    }
+
+    public static JsonObject distributionOrderPage(PageResult<DistributionOrder> page) {
+        var items = new JsonArray();
+        for (DistributionOrder o : page.items()) {
+            items.add(distributionOrder(o));
+        }
+        return new JsonObject()
+                .put("items", items)
+                .put("total", page.total())
+                .put("page", page.page())
+                .put("pageSize", page.pageSize());
+    }
+
+    public static JsonObject distributionConfig(DistributionConfig cfg) {
+        return new JsonObject()
+                .put("tenantId", cfg.tenantId())
+                .put("enabled", cfg.enabled())
+                .put("level1Bps", cfg.level1Bps())
+                .put("level2Bps", cfg.level2Bps())
+                .put("freezeDays", cfg.freezeDays())
+                .put("updatedAt", utc(cfg.updatedAt()));
+    }
+
+    public static JsonObject opsSlot(OpsSlot slot) {
+        var json = new JsonObject()
+                .put("id", Long.toUnsignedString(slot.id()))
+                .put("tenantId", slot.tenantId())
+                .put("slotType", slot.slotType().name())
+                .put("title", slot.title())
+                .put("sortOrder", slot.sortOrder())
+                .put("status", slot.status())
+                .put("version", slot.version())
+                .put("createdAt", utc(slot.createdAt()))
+                .put("updatedAt", utc(slot.updatedAt()));
+        if (slot.subtitle() != null) {
+            json.put("subtitle", slot.subtitle());
+        }
+        if (slot.imageUrl() != null) {
+            json.put("imageUrl", slot.imageUrl());
+        }
+        if (slot.linkUrl() != null) {
+            json.put("linkUrl", slot.linkUrl());
+        }
+        if (slot.spuId() != null) {
+            json.put("spuId", Long.toUnsignedString(slot.spuId()));
+        }
+        if (slot.startAt() != null) {
+            json.put("startAt", utc(slot.startAt()));
+        }
+        if (slot.endAt() != null) {
+            json.put("endAt", utc(slot.endAt()));
+        }
+        return json;
+    }
+
+    public static JsonObject opsSlotList(List<OpsSlot> slots) {
+        var items = new JsonArray();
+        for (OpsSlot slot : slots) {
+            items.add(opsSlot(slot));
+        }
+        return new JsonObject().put("items", items);
+    }
+
+    public static JsonObject opsSlotPage(PageResult<OpsSlot> page) {
+        var items = new JsonArray();
+        for (OpsSlot slot : page.items()) {
+            items.add(opsSlot(slot));
+        }
+        return new JsonObject()
+                .put("items", items)
+                .put("total", page.total())
+                .put("page", page.page())
+                .put("pageSize", page.pageSize());
+    }
+
+    public static JsonObject platformAgreement(PlatformAgreement a) {
+        var json = new JsonObject()
+                .put("id", Long.toUnsignedString(a.id()))
+                .put("tenantId", a.tenantId())
+                .put("agreementCode", a.agreementCode())
+                .put("title", a.title())
+                .put("content", a.content())
+                .put("versionNo", a.versionNo())
+                .put("status", a.status())
+                .put("updatedAt", utc(a.updatedAt()));
+        if (a.publishedAt() != null) {
+            json.put("publishedAt", utc(a.publishedAt()));
+        }
+        return json;
+    }
+
+    public static JsonObject platformAgreementList(List<PlatformAgreement> agreements) {
+        var items = new JsonArray();
+        for (PlatformAgreement a : agreements) {
+            items.add(platformAgreement(a));
+        }
+        return new JsonObject().put("items", items);
     }
 }

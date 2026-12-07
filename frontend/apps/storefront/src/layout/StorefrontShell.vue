@@ -38,10 +38,12 @@ const pathBadgeText = computed(() => {
 const desktopLinks = computed(() => {
   const base = [
     { to: '/', label: '商城首页', name: 'home' },
+    { to: '/seckill', label: '限时秒杀', name: 'seckill' },
     { to: '/coupons', label: '领券中心', name: 'coupons' },
     { to: '/favorites', label: '我的收藏', name: 'favorites' },
     { to: '/addresses', label: '收货地址', name: 'addresses' },
     { to: '/orders', label: '我的订单', name: 'orders' },
+    { to: '/distribution', label: '分销中心', name: 'distribution' },
   ]
   if (auth.b2cLoyaltyEnabled) {
     base.push({ to: '/loyalty', label: '会员积分', name: 'loyalty' })

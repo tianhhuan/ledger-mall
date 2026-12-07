@@ -8,9 +8,20 @@ import java.util.Objects;
  */
 public record OrderPreviewResult(String currency, long goodsAmountCents, long shippingAmountCents,
                                  long totalDiscountCents, long platformDiscountCents, long merchantDiscountCents,
-                                 long payAmountCents, String couponNo, List<OrderPreviewGroup> groups) {
+                                 long payAmountCents, String couponNo, List<String> couponNos,
+                                 long pointsUsed, long pointsDiscountCents,
+                                 List<OrderPreviewGroup> groups) {
     public OrderPreviewResult {
         Objects.requireNonNull(currency, "currency");
+        couponNos = couponNos == null ? List.of() : List.copyOf(couponNos);
         groups = List.copyOf(Objects.requireNonNull(groups, "groups"));
+    }
+
+    public OrderPreviewResult(String currency, long goodsAmountCents, long shippingAmountCents,
+                              long totalDiscountCents, long platformDiscountCents, long merchantDiscountCents,
+                              long payAmountCents, String couponNo, List<OrderPreviewGroup> groups) {
+        this(currency, goodsAmountCents, shippingAmountCents, totalDiscountCents, platformDiscountCents,
+                merchantDiscountCents, payAmountCents, couponNo,
+                couponNo == null ? List.of() : List.of(couponNo), 0L, 0L, groups);
     }
 }

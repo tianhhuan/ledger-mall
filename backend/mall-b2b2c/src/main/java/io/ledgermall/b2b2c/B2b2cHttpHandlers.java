@@ -36,6 +36,8 @@ import io.ledgermall.core.model.MediaOwnerType;
 import io.ledgermall.core.model.OrderStatus;
 import io.ledgermall.core.model.ReviewStatus;
 import io.ledgermall.core.model.SaleStatus;
+import io.ledgermall.core.model.SeckillActivityStatus;
+import io.ledgermall.core.model.SeckillItemStatus;
 import io.ledgermall.core.model.ShippingChargeType;
 import io.ledgermall.core.model.ShippingTemplateStatus;
 import io.ledgermall.core.model.SpuSortOrder;
@@ -50,6 +52,7 @@ import io.ledgermall.core.service.MediaService;
 import io.ledgermall.core.service.OrderService;
 import io.ledgermall.core.service.ProductReviewService;
 import io.ledgermall.core.service.ProductService;
+import io.ledgermall.core.service.SeckillService;
 import io.ledgermall.core.service.ShipmentService;
 import io.ledgermall.core.service.ShippingTemplateService;
 import io.ledgermall.core.spi.GovernancePolicy;
@@ -102,6 +105,7 @@ final class B2b2cHttpHandlers {
     private final GuaranteeCatalogService guaranteeCatalogService;
     private final ProductReviewService productReviewService;
     private final MallAnalyticsService analyticsService;
+    private final SeckillService seckillService;
 
     B2b2cHttpHandlers(MerchantOnboardingService onboardingService,
                       MerchantPortalAuthService portalAuthService,
@@ -125,7 +129,8 @@ final class B2b2cHttpHandlers {
                       MediaService mediaService,
                       GuaranteeCatalogService guaranteeCatalogService,
                       ProductReviewService productReviewService,
-                      MallAnalyticsService analyticsService) {
+                      MallAnalyticsService analyticsService,
+                      SeckillService seckillService) {
         this.onboardingService = Objects.requireNonNull(onboardingService, "onboardingService");
         this.portalAuthService = Objects.requireNonNull(portalAuthService, "portalAuthService");
         this.settlementService = Objects.requireNonNull(settlementService, "settlementService");
@@ -149,6 +154,7 @@ final class B2b2cHttpHandlers {
         this.guaranteeCatalogService = Objects.requireNonNull(guaranteeCatalogService, "guaranteeCatalogService");
         this.productReviewService = Objects.requireNonNull(productReviewService, "productReviewService");
         this.analyticsService = Objects.requireNonNull(analyticsService, "analyticsService");
+        this.seckillService = Objects.requireNonNull(seckillService, "seckillService");
     }
 
     Map<String, Function<RoutingContext, Future<?>>> handlers() {
@@ -242,7 +248,11 @@ final class B2b2cHttpHandlers {
                 Map.entry("mallMerchantExportSettlementsCsv", this::merchantExportSettlementsCsv),
                 Map.entry("mallMerchantExportOrdersCsv", this::merchantExportOrdersCsv),
                 Map.entry("mallMerchantGetFinancialOverview", this::merchantGetFinancialOverview),
-                Map.entry("mallMerchantListProductSales", this::merchantListProductSales));
+                Map.entry("mallMerchantListProductSales", this::merchantListProductSales),
+                // Slice S3 merchant seckill management (3)
+                Map.entry("mallMerchantListSeckillActivities", this::merchantListSeckillActivities),
+                Map.entry("mallMerchantCreateSeckillActivity", this::merchantCreateSeckillActivity),
+                Map.entry("mallMerchantUpsertSeckillItem", this::merchantUpsertSeckillItem));
         return operations.entrySet().stream().collect(Collectors.toUnmodifiableMap(
                 Map.Entry::getKey,
                 entry -> ctx -> Future.succeededFuture(ctx)
@@ -255,7 +265,7 @@ final class B2b2cHttpHandlers {
     private Future<JsonObject> submitOnboardingApplication(RoutingContext ctx) {
         JsonObject body = body(ctx);
         Integer requestedBps = body.getValue("requestedCommissionBps") instanceof Number n ? n.intValue() : null;
-        return onboardingService.submitApplication(MallScope.system(MallScope.DEFAULT_TENANT),
+        return onboardingService.submitApplication(MallScope.system(resolveTenant(ctx, null)),
                         new SubmitApplicationCommand(
                                 body.getString("idempotencyKey"),
                                 body.getString("merchantCode"),
@@ -333,7 +343,7 @@ final class B2b2cHttpHandlers {
 
     private Future<JsonObject> merchantLogin(RoutingContext ctx) {
         JsonObject body = body(ctx);
-        return portalAuthService.login(MallScope.DEFAULT_TENANT,
+        return portalAuthService.login(resolveTenant(ctx, null),
                         body.getString("username"), body.getString("password"))
                 .map(B2b2cJson::loginResult);
     }
@@ -1098,8 +1108,20 @@ final class B2b2cHttpHandlers {
                 MallChannel.MERCHANT_PORTAL, principal.operatorId());
     }
 
+    private static MallScope adminScope(RoutingContext ctx, AuthPrincipal principal) {
+        return MallScope.adminPlatform(resolveTenant(ctx, principal), principal.id());
+    }
+
+    private static String resolveTenant(RoutingContext ctx, AuthPrincipal principal) {
+        String explicit = ctx == null ? null : ctx.get("mallTenantId");
+        String header = ctx == null ? null : ctx.request().getHeader("X-Tenant-Id");
+        long scopeTenantId = (principal != null && principal.tenantScope() != null)
+                ? principal.tenantScope().tenantId() : 0L;
+        return MallScope.resolveTenantId(explicit, header, scopeTenantId);
+    }
+
     private static MallScope adminScope(AuthPrincipal principal) {
-        return MallScope.adminPlatform(MallScope.DEFAULT_TENANT, principal.id());
+        return adminScope(null, principal);
     }
 
     private static JsonObject body(RoutingContext ctx) {
@@ -1225,7 +1247,9 @@ final class B2b2cHttpHandlers {
                         COUPON_TEMPLATE_NOT_FOUND, COUPON_NOT_FOUND, PAY_ORDER_NOT_FOUND,
                         ORDER_NOT_FOUND, PAYMENT_CHANNEL_NOT_FOUND,
                         SHIPPING_TEMPLATE_NOT_FOUND, SHIPMENT_NOT_FOUND, AFTER_SALE_NOT_FOUND,
-                        ADDRESS_NOT_FOUND, MEDIA_NOT_FOUND, GUARANTEE_NOT_FOUND, REVIEW_NOT_FOUND ->
+                        ADDRESS_NOT_FOUND, MEDIA_NOT_FOUND, GUARANTEE_NOT_FOUND, REVIEW_NOT_FOUND,
+                        SECKILL_ACTIVITY_NOT_FOUND, SECKILL_ITEM_NOT_FOUND,
+                        OPS_SLOT_NOT_FOUND, AGREEMENT_NOT_FOUND ->
                         new ApiException(404, "MALL_" + mall.code().name(), mall.getMessage());
                 case PAYMENT_REFUND_FAILED, MEDIA_STORAGE_ERROR, LOGISTICS_QUERY_FAILED ->
                         new ApiException(502, "MALL_" + mall.code().name(), mall.getMessage());
@@ -1332,7 +1356,7 @@ final class B2b2cHttpHandlers {
 
     private Future<JsonObject> b2b2cListShopCategories(RoutingContext ctx) {
         long merchantId = parsePositiveId(ctx.pathParam("merchantId"));
-        return shopCategoryService.listTree(MallScope.system(MallScope.DEFAULT_TENANT), merchantId, true)
+        return shopCategoryService.listTree(MallScope.system(resolveTenant(ctx, null)), merchantId, true)
                 .map(B2b2cJson::shopCategoryTree);
     }
 
@@ -1345,7 +1369,7 @@ final class B2b2cHttpHandlers {
         int page = ((Number) params.getOrDefault("page", 1)).intValue();
         int pageSize = ((Number) params.getOrDefault("pageSize", 20)).intValue();
         return shopCategoryService.listPublicShopSpus(
-                        MallScope.system(MallScope.DEFAULT_TENANT),
+                        MallScope.system(resolveTenant(ctx, null)),
                         merchantId, merchantCategoryId, keyword, sortOrder, page, pageSize)
                 .map(B2b2cJson::spuPage);
     }
@@ -1430,6 +1454,51 @@ final class B2b2cHttpHandlers {
         return analyticsService.listProductSalesRank(
                         merchantScope(principal), from, to, principal.merchantId(), limit)
                 .map(MallCoreJson::productSalesRankResponse);
+    }
+
+    // ---- Slice S3 Merchant Seckill Handlers ----
+
+    private Future<JsonObject> merchantListSeckillActivities(RoutingContext ctx) {
+        MerchantPrincipal principal = requireMerchantPrincipal(ctx, ALL_ROLES);
+        Map<String, Object> params = parameters(ctx);
+        SeckillActivityStatus status = parseEnum((String) params.get("status"),
+                SeckillActivityStatus.class, "status", null);
+        int page = ((Number) params.getOrDefault("page", 1)).intValue();
+        int pageSize = ((Number) params.getOrDefault("pageSize", 20)).intValue();
+        return seckillService.listAdminActivities(
+                        merchantScope(principal), principal.merchantId(), status, page, pageSize)
+                .map(MallCoreJson::seckillActivityPage);
+    }
+
+    private Future<JsonObject> merchantCreateSeckillActivity(RoutingContext ctx) {
+        MerchantPrincipal principal = requireMerchantPrincipal(ctx, OPS_ROLES);
+        JsonObject body = body(ctx);
+        Instant startAt = parseInstant(body.getString("startAt"), "startAt");
+        Instant endAt = parseInstant(body.getString("endAt"), "endAt");
+        SeckillActivityStatus status = parseEnum(body.getString("status"),
+                SeckillActivityStatus.class, "status", SeckillActivityStatus.ACTIVE);
+        return seckillService.createActivity(
+                        merchantScope(principal), principal.merchantId(),
+                        body.getString("title"), startAt, endAt, status)
+                .map(MallCoreJson::seckillActivityDetail);
+    }
+
+    private Future<JsonObject> merchantUpsertSeckillItem(RoutingContext ctx) {
+        MerchantPrincipal principal = requireMerchantPrincipal(ctx, OPS_ROLES);
+        long activityId = parsePositiveId(ctx.pathParam("activityId"));
+        JsonObject body = body(ctx);
+        long skuId = parsePositiveIdFromField(body.getString("skuId"), "skuId");
+        long seckillPriceCents = body.getLong("seckillPriceCents");
+        int totalStock = body.getInteger("totalStock");
+        int onceLimit = body.getInteger("onceLimit");
+        int userTotalLimit = body.getInteger("userTotalLimit");
+        int sortOrder = body.getInteger("sortOrder", 0);
+        SeckillItemStatus status = parseEnum(body.getString("status"),
+                SeckillItemStatus.class, "status", SeckillItemStatus.ACTIVE);
+        return seckillService.upsertItem(
+                        merchantScope(principal), activityId, skuId,
+                        seckillPriceCents, totalStock, onceLimit, userTotalLimit, sortOrder, status)
+                .map(MallCoreJson::seckillItem);
     }
 
     private static Instant parseOptionalInstant(String raw, String field) {

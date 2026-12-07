@@ -50,6 +50,9 @@ const availableChannels = shallowRef<PaymentChannelView[]>([])
 const savedAddressBook = shallowRef<MemberAddressView[]>([])
 const selectedAddressId = ref<string>('')
 const selectedCouponNo = ref<string>('')
+const selectedPlatformCouponNo = ref<string>('')
+const selectedStoreCoupons = reactive<Record<string, string>>({})
+const pointsToUseInput = ref('0')
 const payChannel = ref<string>('MOCK_GATEWAY')
 const tradeType = ref<PaymentTradeType>('NATIVE')
 const openId = ref('')
@@ -143,14 +146,38 @@ const fullReceiverAddress = computed(() =>
 )
 
 const isCrossMerchant = computed(() => (preview.value?.groups.length ?? 0) > 1)
+const platformCoupons = computed(() => availableCoupons.value.filter((c) => c.merchantId === '0'))
+const activeCouponNos = computed(() => {
+  const list: string[] = []
+  if (selectedPlatformCouponNo.value) {
+    list.push(selectedPlatformCouponNo.value)
+  }
+  for (const val of Object.values(selectedStoreCoupons)) {
+    if (val && !list.includes(val)) {
+      list.push(val)
+    }
+  }
+  if (selectedCouponNo.value && !list.includes(selectedCouponNo.value)) {
+    list.push(selectedCouponNo.value)
+  }
+  return list
+})
+const effectivePointsToUse = computed(() => {
+  if (!auth.b2cLoyaltyEnabled) return 0
+  const raw = Math.floor(Number(pointsToUseInput.value || 0))
+  return Number.isFinite(raw) && raw > 0 ? raw : 0
+})
 
 async function runPreview() {
   previewLoading.value = true
   errorMessage.value = ''
   try {
+    const couponNos = activeCouponNos.value
     preview.value = await api.previewOrder({
       fromCart: true,
-      couponNo: selectedCouponNo.value || null,
+      couponNo: couponNos.length === 1 ? couponNos[0] : null,
+      couponNos: couponNos.length > 0 ? couponNos : undefined,
+      ...(effectivePointsToUse.value > 0 ? { pointsToUse: effectivePointsToUse.value } : {}),
       receiverRegionCode: addressForm.receiverRegionCode.trim() || null,
     })
   } catch (error) {
@@ -197,6 +224,31 @@ function handleChannelChange(nextCode: string | number) {
 }
 
 function handleCouponChange() {
+  const picked = availableCoupons.value.find((c) => c.couponNo === selectedCouponNo.value)
+  if (picked) {
+    if (picked.merchantId === '0') {
+      selectedPlatformCouponNo.value = picked.couponNo
+    } else {
+      selectedStoreCoupons[picked.merchantId] = picked.couponNo
+    }
+  } else {
+    selectedPlatformCouponNo.value = ''
+    for (const key of Object.keys(selectedStoreCoupons)) {
+      delete selectedStoreCoupons[key]
+    }
+  }
+  orderIdempotencyKey.value = createIdempotencyKey('ord')
+  void runPreview()
+}
+
+function handleStackedCouponChange() {
+  const nos = activeCouponNos.value
+  selectedCouponNo.value = nos[0] ?? ''
+  orderIdempotencyKey.value = createIdempotencyKey('ord')
+  void runPreview()
+}
+
+function handlePointsChange() {
   orderIdempotencyKey.value = createIdempotencyKey('ord')
   void runPreview()
 }
@@ -224,10 +276,13 @@ async function handlePlaceOrder() {
       typeof window !== 'undefined' && window.location?.origin
         ? `${window.location.origin}/pay`
         : null
+    const couponNos = activeCouponNos.value
     const placed = await api.placeOrder({
       idempotencyKey: orderIdempotencyKey.value,
       fromCart: true,
-      couponNo: selectedCouponNo.value || null,
+      couponNo: couponNos.length === 1 ? couponNos[0] : null,
+      ...(couponNos.length > 0 ? { couponNos } : {}),
+      ...(effectivePointsToUse.value > 0 ? { pointsToUse: effectivePointsToUse.value } : {}),
       payChannel: payChannel.value,
       ...(needsTradeType.value ? { tradeType: tradeType.value } : {}),
       ...(needsOpenId.value && openId.value.trim() ? { openId: openId.value.trim() } : {}),
@@ -486,6 +541,74 @@ onMounted(() => {
               </Select>
             </div>
 
+            <!-- Multi-Coupon Stacking Controls -->
+            <div v-if="platformCoupons.length > 0" class="space-y-1.5">
+              <label for="checkout-platform-coupon-select" class="block text-xs font-medium text-foreground">
+                叠加平台通用券 ({{ platformCoupons.length }})
+              </label>
+              <Select
+                id="checkout-platform-coupon-select"
+                v-model="selectedPlatformCouponNo"
+                data-testid="checkout-platform-coupon-select"
+                @change="handleStackedCouponChange"
+              >
+                <option value="">不叠加平台券</option>
+                <option v-for="c in platformCoupons" :key="c.couponNo" :value="c.couponNo">
+                  {{ c.templateName }} ({{ c.couponNo }})
+                </option>
+              </Select>
+            </div>
+
+            <template v-for="grp in preview.groups" :key="`sc-${grp.merchantId}`">
+              <div
+                v-if="availableCoupons.some((c) => c.merchantId === grp.merchantId)"
+                class="space-y-1.5"
+              >
+                <label class="block text-xs font-medium text-foreground">
+                  {{ formatMerchantLabel(grp.merchantId, auth.deploymentPath) }} 店铺券
+                </label>
+                <Select
+                  v-model="selectedStoreCoupons[grp.merchantId]"
+                  :data-testid="`checkout-store-coupon-select-${grp.merchantId}`"
+                  @change="handleStackedCouponChange"
+                >
+                  <option value="">不使用店铺券</option>
+                  <option
+                    v-for="c in availableCoupons.filter((c) => c.merchantId === grp.merchantId)"
+                    :key="c.couponNo"
+                    :value="c.couponNo"
+                  >
+                    {{ c.templateName }} ({{ c.couponNo }})
+                  </option>
+                </Select>
+              </div>
+            </template>
+
+            <div v-if="auth.b2cLoyaltyEnabled" class="space-y-1.5">
+              <label for="checkout-points-input" class="block text-xs font-medium text-foreground">
+                积分抵扣（1 积分 = ¥0.01，后置于券抵扣计算）
+              </label>
+              <div class="flex items-center gap-2">
+                <Input
+                  id="checkout-points-input"
+                  v-model="pointsToUseInput"
+                  type="number"
+                  min="0"
+                  placeholder="0"
+                  data-testid="checkout-points-input"
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  data-testid="checkout-apply-points-btn"
+                  @click="handlePointsChange"
+                >
+                  应用
+                </Button>
+              </div>
+            </div>
+
             <div class="space-y-1.5">
               <label for="checkout-pay-channel" class="block text-xs font-medium text-foreground">
                 支付通道
@@ -565,6 +688,10 @@ onMounted(() => {
               <div class="flex justify-between">
                 <span class="text-muted-foreground">商户分摊优惠</span>
                 <MoneyText :cents="preview.merchantDiscountCents" tone="positive" />
+              </div>
+              <div v-if="(preview.pointsDiscountCents ?? 0) > 0" class="flex justify-between" data-testid="checkout-points-discount">
+                <span class="text-muted-foreground">积分抵扣 ({{ preview.pointsUsed }} 分)</span>
+                <MoneyText :cents="preview.pointsDiscountCents ?? 0" tone="positive" />
               </div>
               <div class="flex items-baseline justify-between border-t border-border pt-2 text-sm font-semibold">
                 <span>合共应付</span>

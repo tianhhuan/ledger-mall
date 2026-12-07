@@ -43,17 +43,43 @@ public final class B2cLoyaltyService {
     }
 
     public Future<List<MemberTier>> listTiers() {
+        return listTiers(MallScope.DEFAULT_TENANT);
+    }
+
+    public Future<List<MemberTier>> listTiers(String tenantId) {
+        String effectiveTenant = (tenantId == null || tenantId.isBlank()) ? MallScope.DEFAULT_TENANT : tenantId;
         return query(pool, """
                 SELECT id, tier_code, tier_name, min_growth_value, points_rate_bps,
                        sort_order, status, created_at, updated_at
                 FROM mall_b2c_member_tier
+                WHERE tenant_id = ?
                 ORDER BY sort_order ASC, id ASC
-                """)
-                .map(rs -> rows(rs, B2cLoyaltyService::mapTier));
+                """, effectiveTenant)
+                .compose(rs -> {
+                    List<MemberTier> list = rows(rs, B2cLoyaltyService::mapTier);
+                    if (!list.isEmpty() || MallScope.DEFAULT_TENANT.equals(effectiveTenant)) {
+                        return Future.succeededFuture(list);
+                    }
+                    return query(pool, """
+                            SELECT id, tier_code, tier_name, min_growth_value, points_rate_bps,
+                                   sort_order, status, created_at, updated_at
+                            FROM mall_b2c_member_tier
+                            WHERE tenant_id = ?
+                            ORDER BY sort_order ASC, id ASC
+                            """, MallScope.DEFAULT_TENANT)
+                            .map(fb -> rows(fb, B2cLoyaltyService::mapTier));
+                });
     }
 
     public Future<MemberTier> updateTier(String rawTierCode, String tierName, Long minGrowthValue,
                                          Integer pointsRateBps, Integer sortOrder, String status) {
+        return updateTier(MallScope.DEFAULT_TENANT, rawTierCode, tierName, minGrowthValue,
+                pointsRateBps, sortOrder, status);
+    }
+
+    public Future<MemberTier> updateTier(String tenantId, String rawTierCode, String tierName, Long minGrowthValue,
+                                         Integer pointsRateBps, Integer sortOrder, String status) {
+        String effectiveTenant = (tenantId == null || tenantId.isBlank()) ? MallScope.DEFAULT_TENANT : tenantId;
         return checked(() -> {
             String tierCode = requireNonBlank(rawTierCode, "tierCode", 32);
             String cleanName = normalizeOptional(tierName, "tierName", 64);
@@ -73,9 +99,9 @@ public final class B2cLoyaltyService {
                             SELECT id, tier_code, tier_name, min_growth_value, points_rate_bps,
                                    sort_order, status, created_at, updated_at
                             FROM mall_b2c_member_tier
-                            WHERE tier_code = ?
+                            WHERE tenant_id = ? AND tier_code = ?
                             FOR UPDATE
-                            """, tierCode)
+                            """, effectiveTenant, tierCode)
                     .compose(row -> {
                         if (row == null) {
                             return Future.failedFuture(new ApiException(
@@ -94,14 +120,15 @@ public final class B2cLoyaltyService {
                                             sort_order = ?,
                                             status = ?,
                                             updated_at = UTC_TIMESTAMP(3)
-                                        WHERE tier_code = ?
-                                        """, nextName, nextGrowth, nextRate, nextSort, nextStatus, tierCode)
+                                        WHERE tenant_id = ? AND tier_code = ?
+                                        """, nextName, nextGrowth, nextRate, nextSort, nextStatus,
+                                        effectiveTenant, tierCode)
                                 .compose(ignored -> first(conn, """
                                         SELECT id, tier_code, tier_name, min_growth_value, points_rate_bps,
                                                sort_order, status, created_at, updated_at
                                         FROM mall_b2c_member_tier
-                                        WHERE tier_code = ?
-                                        """, tierCode))
+                                        WHERE tenant_id = ? AND tier_code = ?
+                                        """, effectiveTenant, tierCode))
                                 .map(B2cLoyaltyService::mapTier);
                     }));
         });
@@ -112,8 +139,8 @@ public final class B2cLoyaltyService {
             require(scope != null, "scope", "scope is required");
             require(memberId > 0L, "memberId", "memberId must be positive");
             return requireMemberExists(pool, scope.tenantId(), memberId)
-                    .compose(ignored -> loadAccountOrDefault(pool, memberId))
-                    .compose(account -> listTiers().map(tiers -> buildProfileView(account, tiers)));
+                    .compose(ignored -> loadAccountOrDefault(pool, scope.tenantId(), memberId))
+                    .compose(account -> listTiers(scope.tenantId()).map(tiers -> buildProfileView(account, tiers)));
         });
     }
 
@@ -125,7 +152,11 @@ public final class B2cLoyaltyService {
             require(page >= 1, "page", "page must be >= 1");
             require(pageSize >= 1 && pageSize <= 100, "pageSize", "pageSize must be between 1 and 100");
             int offset = (page - 1) * pageSize;
-            return first(pool, "SELECT COUNT(*) AS cnt FROM mall_b2c_points_ledger WHERE member_id = ?", memberId)
+            String tenantId = scope.tenantId();
+            return first(pool, """
+                            SELECT COUNT(*) AS cnt FROM mall_b2c_points_ledger
+                            WHERE tenant_id = ? AND member_id = ?
+                            """, tenantId, memberId)
                     .compose(countRow -> {
                         long total = countRow == null ? 0L : countRow.getLong("cnt");
                         if (total == 0L) {
@@ -135,10 +166,10 @@ public final class B2cLoyaltyService {
                                         SELECT id, member_id, change_type, delta_points, balance_after,
                                                growth_delta, ref_type, ref_id, idempotency_key, remark, created_at
                                         FROM mall_b2c_points_ledger
-                                        WHERE member_id = ?
+                                        WHERE tenant_id = ? AND member_id = ?
                                         ORDER BY created_at DESC, id DESC
                                         LIMIT ? OFFSET ?
-                                        """, memberId, pageSize, offset)
+                                        """, tenantId, memberId, pageSize, offset)
                                 .map(rs -> new PageResult<>(
                                         rows(rs, B2cLoyaltyService::mapLedger), total, page, pageSize));
                     });
@@ -153,14 +184,15 @@ public final class B2cLoyaltyService {
             String clientKey = requireNonBlank(rawIdempotencyKey, "idempotencyKey", 128);
             require(templateId > 0L, "templateId", "templateId must be positive");
             require(pointsCost > 0L, "pointsCost", "pointsCost must be positive");
+            String tenantId = scope.tenantId();
             String idemKey = scopedIdempotencyKey("COUPON_REDEEM", memberId, clientKey);
 
-            return findLedgerByIdemKey(pool, idemKey).compose(existing -> {
+            return findLedgerByIdemKey(pool, tenantId, idemKey).compose(existing -> {
                 if (existing != null) {
                     return replayRedeemAfterRead(scope, memberId, existing);
                 }
-                return pool.withTransaction(conn -> B2cLoyaltyOrderHook.lockOrCreateAccount(conn, memberId)
-                                .compose(accRow -> findLedgerByIdemKey(conn, idemKey).compose(dupInTx -> {
+                return pool.withTransaction(conn -> B2cLoyaltyOrderHook.lockOrCreateAccount(conn, tenantId, memberId)
+                                .compose(accRow -> findLedgerByIdemKey(conn, tenantId, idemKey).compose(dupInTx -> {
                                     if (dupInTx != null) {
                                         return Future.failedFuture(new DuplicatePointsIdemSignal());
                                     }
@@ -168,7 +200,7 @@ public final class B2cLoyaltyService {
                                                     SELECT id, merchant_id, status
                                                     FROM mall_coupon_template
                                                     WHERE tenant_id = ? AND id = ?
-                                                    """, scope.tenantId(), templateId)
+                                                    """, tenantId, templateId)
                                             .compose(tplRow -> {
                                                 if (tplRow == null) {
                                                     return Future.failedFuture(new MallException(
@@ -202,17 +234,18 @@ public final class B2cLoyaltyService {
                                                                     lifetime_points_spent = ?,
                                                                     version = version + 1,
                                                                     updated_at = UTC_TIMESTAMP(3)
-                                                                WHERE member_id = ?
-                                                                """, newBalance, newSpent, memberId)
+                                                                WHERE tenant_id = ? AND member_id = ?
+                                                                """, newBalance, newSpent, tenantId, memberId)
                                                                 .compose(ignored -> query(conn, """
                                                                         INSERT INTO mall_b2c_points_ledger
-                                                                            (member_id, change_type, delta_points,
-                                                                             balance_after, growth_delta, ref_type,
-                                                                             ref_id, idempotency_key, remark, created_at)
-                                                                        VALUES (?, 'COUPON_REDEEM', ?, ?, 0, 'COUPON',
-                                                                                ?, ?, ?, UTC_TIMESTAMP(3))
-                                                                        """, memberId, -pointsCost, newBalance,
-                                                                        coupon.couponNo(), idemKey,
+                                                                            (tenant_id, member_id, change_type,
+                                                                             delta_points, balance_after, growth_delta,
+                                                                             ref_type, ref_id, idempotency_key,
+                                                                             remark, created_at)
+                                                                        VALUES (?, ?, 'COUPON_REDEEM', ?, ?, 0,
+                                                                                'COUPON', ?, ?, ?, UTC_TIMESTAMP(3))
+                                                                        """, tenantId, memberId, -pointsCost,
+                                                                        newBalance, coupon.couponNo(), idemKey,
                                                                         "Redeem coupon template " + templateId))
                                                                 .recover(cause -> {
                                                                     if (duplicateConstraint(cause,
@@ -223,7 +256,8 @@ public final class B2cLoyaltyService {
                                                                     return Future.failedFuture(cause);
                                                                 })
                                                                 .compose(res -> Future.all(
-                                                                                loadAccountOrDefault(conn, memberId),
+                                                                                loadAccountOrDefault(
+                                                                                        conn, tenantId, memberId),
                                                                                 findLedgerById(conn, insertedId(res)))
                                                                         .map(all -> new RedeemCouponResult(
                                                                                 all.resultAt(0),
@@ -234,7 +268,7 @@ public final class B2cLoyaltyService {
                                 })))
                         .recover(cause -> {
                             if (cause instanceof DuplicatePointsIdemSignal) {
-                                return findLedgerByIdemKey(pool, idemKey).compose(replayed -> {
+                                return findLedgerByIdemKey(pool, tenantId, idemKey).compose(replayed -> {
                                     if (replayed == null) {
                                         return Future.failedFuture(new ApiException(
                                                 409, "MALL_CONFLICT",
@@ -257,88 +291,94 @@ public final class B2cLoyaltyService {
             String clientKey = requireNonBlank(rawIdempotencyKey, "idempotencyKey", 128);
             require(deltaPoints != 0L, "deltaPoints", "deltaPoints must be non-zero");
             String remark = normalizeOptional(rawRemark, "remark", 255);
+            String tenantId = scope.tenantId();
             String idemKey = scopedIdempotencyKey("ADMIN_ADJUST", memberId, clientKey);
 
-            return requireMemberExists(pool, scope.tenantId(), memberId)
-                    .compose(ignored -> findLedgerByIdemKey(pool, idemKey))
+            return requireMemberExists(pool, tenantId, memberId)
+                    .compose(ignored -> findLedgerByIdemKey(pool, tenantId, idemKey))
                     .compose(existing -> {
                         if (existing != null) {
-                            return loadAccountOrDefault(pool, memberId)
+                            return loadAccountOrDefault(pool, tenantId, memberId)
                                     .map(acc -> new AdjustPointsResult(acc, existing, true));
                         }
-                        return pool.withTransaction(conn -> B2cLoyaltyOrderHook.lockOrCreateAccount(conn, memberId)
-                                        .compose(accRow -> findLedgerByIdemKey(conn, idemKey).compose(dupInTx -> {
-                                            if (dupInTx != null) {
-                                                return Future.failedFuture(new DuplicatePointsIdemSignal());
-                                            }
-                                            long balance = accRow.getLong("points_balance");
-                                            long newBalance = Math.addExact(balance, deltaPoints);
-                                            if (newBalance < 0L) {
-                                                return Future.failedFuture(
-                                                        insufficientPoints(balance, -deltaPoints));
-                                            }
-                                            long currentGrowth = accRow.getLong("growth_value");
-                                            long newGrowth = Math.max(0L, Math.addExact(currentGrowth, growthDelta));
-                                            long actualGrowthDelta = newGrowth - currentGrowth;
-                                            long lifetimeEarned = deltaPoints > 0L
-                                                    ? Math.addExact(accRow.getLong("lifetime_points_earned"),
-                                                            deltaPoints)
-                                                    : accRow.getLong("lifetime_points_earned");
-                                            long lifetimeSpent = deltaPoints < 0L
-                                                    ? Math.addExact(accRow.getLong("lifetime_points_spent"),
-                                                            -deltaPoints)
-                                                    : accRow.getLong("lifetime_points_spent");
-                                            String currentTierCode = accRow.getString("tier_code");
-                                            String refId = scope.operatorId() != null
-                                                    ? Long.toString(scope.operatorId()) : "ADMIN";
+                        return pool.withTransaction(conn -> B2cLoyaltyOrderHook.lockOrCreateAccount(
+                                                conn, tenantId, memberId)
+                                        .compose(accRow -> findLedgerByIdemKey(conn, tenantId, idemKey)
+                                                .compose(dupInTx -> {
+                                                    if (dupInTx != null) {
+                                                        return Future.failedFuture(new DuplicatePointsIdemSignal());
+                                                    }
+                                                    long balance = accRow.getLong("points_balance");
+                                                    long newBalance = Math.addExact(balance, deltaPoints);
+                                                    if (newBalance < 0L) {
+                                                        return Future.failedFuture(
+                                                                insufficientPoints(balance, -deltaPoints));
+                                                    }
+                                                    long currentGrowth = accRow.getLong("growth_value");
+                                                    long newGrowth = Math.max(0L,
+                                                            Math.addExact(currentGrowth, growthDelta));
+                                                    long actualGrowthDelta = newGrowth - currentGrowth;
+                                                    long lifetimeEarned = deltaPoints > 0L
+                                                            ? Math.addExact(accRow.getLong("lifetime_points_earned"),
+                                                                    deltaPoints)
+                                                            : accRow.getLong("lifetime_points_earned");
+                                                    long lifetimeSpent = deltaPoints < 0L
+                                                            ? Math.addExact(accRow.getLong("lifetime_points_spent"),
+                                                                    -deltaPoints)
+                                                            : accRow.getLong("lifetime_points_spent");
+                                                    String currentTierCode = accRow.getString("tier_code");
+                                                    String refId = scope.operatorId() != null
+                                                            ? Long.toString(scope.operatorId()) : "ADMIN";
 
-                                            return B2cLoyaltyOrderHook.resolveHighestTierCode(
-                                                            conn, newGrowth, currentTierCode)
-                                                    .compose(nextTierCode -> query(conn, """
-                                                            UPDATE mall_b2c_member_account
-                                                            SET tier_code = ?,
-                                                                growth_value = ?,
-                                                                points_balance = ?,
-                                                                lifetime_points_earned = ?,
-                                                                lifetime_points_spent = ?,
-                                                                version = version + 1,
-                                                                updated_at = UTC_TIMESTAMP(3)
-                                                            WHERE member_id = ?
-                                                            """, nextTierCode, newGrowth, newBalance,
-                                                            lifetimeEarned, lifetimeSpent, memberId))
-                                                    .compose(v -> query(conn, """
-                                                            INSERT INTO mall_b2c_points_ledger
-                                                                (member_id, change_type, delta_points, balance_after,
-                                                                 growth_delta, ref_type, ref_id, idempotency_key,
-                                                                 remark, created_at)
-                                                            VALUES (?, 'ADMIN_ADJUST', ?, ?, ?, 'ADMIN', ?, ?, ?,
-                                                                    UTC_TIMESTAMP(3))
-                                                            """, memberId, deltaPoints, newBalance,
-                                                            actualGrowthDelta, refId, idemKey, remark))
-                                                    .recover(cause -> {
-                                                        if (duplicateConstraint(cause, "uk_b2c_points_idem")) {
-                                                            return Future.failedFuture(
-                                                                    new DuplicatePointsIdemSignal());
-                                                        }
-                                                        return Future.failedFuture(cause);
-                                                    })
-                                                    .compose(res -> Future.all(
-                                                                    loadAccountOrDefault(conn, memberId),
-                                                                    findLedgerById(conn, insertedId(res)))
-                                                            .map(all -> new AdjustPointsResult(
-                                                                    all.resultAt(0),
-                                                                    all.resultAt(1),
-                                                                    false)));
-                                        })))
+                                                    return B2cLoyaltyOrderHook.resolveHighestTierCode(
+                                                                    conn, tenantId, newGrowth, currentTierCode)
+                                                            .compose(nextTierCode -> query(conn, """
+                                                                    UPDATE mall_b2c_member_account
+                                                                    SET tier_code = ?,
+                                                                        growth_value = ?,
+                                                                        points_balance = ?,
+                                                                        lifetime_points_earned = ?,
+                                                                        lifetime_points_spent = ?,
+                                                                        version = version + 1,
+                                                                        updated_at = UTC_TIMESTAMP(3)
+                                                                    WHERE tenant_id = ? AND member_id = ?
+                                                                    """, nextTierCode, newGrowth, newBalance,
+                                                                    lifetimeEarned, lifetimeSpent, tenantId, memberId))
+                                                            .compose(v -> query(conn, """
+                                                                    INSERT INTO mall_b2c_points_ledger
+                                                                        (tenant_id, member_id, change_type,
+                                                                         delta_points, balance_after, growth_delta,
+                                                                         ref_type, ref_id, idempotency_key,
+                                                                         remark, created_at)
+                                                                    VALUES (?, ?, 'ADMIN_ADJUST', ?, ?, ?,
+                                                                            'ADMIN', ?, ?, ?, UTC_TIMESTAMP(3))
+                                                                    """, tenantId, memberId, deltaPoints, newBalance,
+                                                                    actualGrowthDelta, refId, idemKey, remark))
+                                                            .recover(cause -> {
+                                                                if (duplicateConstraint(cause, "uk_b2c_points_idem")) {
+                                                                    return Future.failedFuture(
+                                                                            new DuplicatePointsIdemSignal());
+                                                                }
+                                                                return Future.failedFuture(cause);
+                                                            })
+                                                            .compose(res -> Future.all(
+                                                                            loadAccountOrDefault(
+                                                                                    conn, tenantId, memberId),
+                                                                            findLedgerById(conn, insertedId(res)))
+                                                                    .map(all -> new AdjustPointsResult(
+                                                                            all.resultAt(0),
+                                                                            all.resultAt(1),
+                                                                            false)));
+                                                })))
                                 .recover(cause -> {
                                     if (cause instanceof DuplicatePointsIdemSignal) {
-                                        return findLedgerByIdemKey(pool, idemKey).compose(replayed -> {
+                                        return findLedgerByIdemKey(pool, tenantId, idemKey).compose(replayed -> {
                                             if (replayed == null) {
                                                 return Future.failedFuture(new ApiException(
                                                         409, "MALL_CONFLICT",
                                                         "Idempotent replay conflict for key: " + clientKey));
                                             }
-                                            return loadAccountOrDefault(pool, memberId)
+                                            return loadAccountOrDefault(pool, tenantId, memberId)
                                                     .map(acc -> new AdjustPointsResult(acc, replayed, true));
                                         });
                                     }
@@ -350,7 +390,7 @@ public final class B2cLoyaltyService {
 
     private Future<RedeemCouponResult> replayRedeemAfterRead(MallScope scope, long memberId, PointsLedgerEntry entry) {
         return Future.all(
-                        loadAccountOrDefault(pool, memberId),
+                        loadAccountOrDefault(pool, scope.tenantId(), memberId),
                         couponService.listMemberCoupons(scope, memberId, null))
                 .map(all -> {
                     MemberLoyaltyAccount account = all.resultAt(0);
@@ -371,13 +411,13 @@ public final class B2cLoyaltyService {
                         : Future.succeededFuture());
     }
 
-    private static Future<MemberLoyaltyAccount> loadAccountOrDefault(SqlClient client, long memberId) {
+    private static Future<MemberLoyaltyAccount> loadAccountOrDefault(SqlClient client, String tenantId, long memberId) {
         return first(client, """
                         SELECT member_id, tier_code, growth_value, points_balance,
                                lifetime_points_earned, lifetime_points_spent, version, created_at, updated_at
                         FROM mall_b2c_member_account
-                        WHERE member_id = ?
-                        """, memberId)
+                        WHERE tenant_id = ? AND member_id = ?
+                        """, tenantId, memberId)
                 .map(row -> {
                     if (row == null) {
                         Instant now = Instant.now();
@@ -398,13 +438,13 @@ public final class B2cLoyaltyService {
                 .map(row -> row == null ? null : mapLedger(row));
     }
 
-    private static Future<PointsLedgerEntry> findLedgerByIdemKey(SqlClient client, String idemKey) {
+    private static Future<PointsLedgerEntry> findLedgerByIdemKey(SqlClient client, String tenantId, String idemKey) {
         return first(client, """
                         SELECT id, member_id, change_type, delta_points, balance_after,
                                growth_delta, ref_type, ref_id, idempotency_key, remark, created_at
                         FROM mall_b2c_points_ledger
-                        WHERE idempotency_key = ?
-                        """, idemKey)
+                        WHERE tenant_id = ? AND idempotency_key = ?
+                        """, tenantId, idemKey)
                 .map(row -> row == null ? null : mapLedger(row));
     }
 

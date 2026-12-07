@@ -218,4 +218,36 @@ final class B2b2cSpiStrategiesTest {
         assertTrue(debit > 0);
         assertEquals(debit, credit);
     }
+
+    @Test
+    void stackedPromoAllocationSequentiallyAppliesPlatformStoreAndPointsByMerchant() {
+        var promo = new B2b2cPromoAllocationStrategy();
+        var lines = List.of(
+                new PromoTargetLine(1L, 10L, 6_000L, true),
+                new PromoTargetLine(2L, 20L, 4_000L, true));
+        // Layer 1: platform coupon 1000 -> line1 gets 600 (rem 5400), line2 gets 400 (rem 3600)
+        // Layer 2: merchant 10 coupon 500 -> ONLY line1 gets 500 (rem 4900)
+        // Layer 3: merchant 20 coupon 300 -> ONLY line2 gets 300 (rem 3300)
+        // Layer 4: points 410 -> distributed across remaining 4900 + 3300 = 8200 -> line1 245, line2 165
+        var layers = List.of(
+                new io.ledgermall.core.spi.PromoAllocationStrategy.StackedPromoLayer(
+                        "PLATFORM_COUPON", 101L, "P-1", 0L, 1_000L, FundingParty.SHARED, 6_000),
+                new io.ledgermall.core.spi.PromoAllocationStrategy.StackedPromoLayer(
+                        "MERCHANT_COUPON", 102L, "M-10", 10L, 500L, FundingParty.MERCHANT, 0),
+                new io.ledgermall.core.spi.PromoAllocationStrategy.StackedPromoLayer(
+                        "MERCHANT_COUPON", 103L, "M-20", 20L, 300L, FundingParty.MERCHANT, 0),
+                new io.ledgermall.core.spi.PromoAllocationStrategy.StackedPromoLayer(
+                        "POINTS", 0L, null, 0L, 410L, FundingParty.PLATFORM, 10_000));
+        var result = promo.allocateStacked(customerScope,
+                new io.ledgermall.core.spi.PromoAllocationStrategy.StackedPromoInput(lines, layers)).result();
+
+        assertEquals(2_210L, result.totalDiscountCents());
+        assertEquals(2_210L, result.platformBearCents() + result.merchantBearCents());
+        var line1 = result.lineSummaries().get(0);
+        var line2 = result.lineSummaries().get(1);
+        assertEquals(6_000L - (600L + 500L + 245L), line1.payableAmountCents());
+        assertEquals(4_000L - (400L + 300L + 165L), line2.payableAmountCents());
+        assertEquals(600L * 6_000 / 10_000 + 245L, line1.platformBearCents());
+        assertEquals(500L + (600L - 360L), line1.merchantBearCents());
+    }
 }

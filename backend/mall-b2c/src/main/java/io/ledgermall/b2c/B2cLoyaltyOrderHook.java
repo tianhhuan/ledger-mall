@@ -1,5 +1,6 @@
 package io.ledgermall.b2c;
 
+import io.ledgermall.core.model.MallScope;
 import io.ledgermall.core.spi.OrderLifecycleHook;
 import io.vertx.core.Future;
 import io.vertx.sqlclient.Row;
@@ -24,14 +25,18 @@ public final class B2cLoyaltyOrderHook implements OrderLifecycleHook {
         if (event.paidAmountCents() <= 0L) {
             return Future.succeededFuture();
         }
+        String tenantId = event.tenantId();
         String idemKey = "ORDER_EARN:" + event.orderId();
-        return first(conn, "SELECT id FROM mall_b2c_points_ledger WHERE idempotency_key = ?", idemKey)
+        return first(conn, """
+                        SELECT id FROM mall_b2c_points_ledger
+                        WHERE tenant_id = ? AND idempotency_key = ?
+                        """, tenantId, idemKey)
                 .compose(existing -> {
                     if (existing != null) {
                         return Future.succeededFuture();
                     }
-                    return lockOrCreateAccount(conn, event.memberId()).compose(account ->
-                            resolveTierPointsRate(conn, account.getString("tier_code")).compose(rateBps -> {
+                    return lockOrCreateAccount(conn, tenantId, event.memberId()).compose(account ->
+                            resolveTierPointsRate(conn, tenantId, account.getString("tier_code")).compose(rateBps -> {
                                 long basePoints = event.paidAmountCents() / 100L;
                                 long earnedPoints = BigInteger.valueOf(basePoints)
                                         .multiply(BigInteger.valueOf(rateBps))
@@ -43,8 +48,8 @@ public final class B2cLoyaltyOrderHook implements OrderLifecycleHook {
                                 long newLifetimeEarned = Math.addExact(
                                         account.getLong("lifetime_points_earned"), earnedPoints);
                                 String currentTierCode = account.getString("tier_code");
-                                return resolveHighestTierCode(conn, newGrowth, currentTierCode).compose(nextTierCode ->
-                                        query(conn, """
+                                return resolveHighestTierCode(conn, tenantId, newGrowth, currentTierCode)
+                                        .compose(nextTierCode -> query(conn, """
                                                 UPDATE mall_b2c_member_account
                                                 SET tier_code = ?,
                                                     growth_value = ?,
@@ -52,18 +57,19 @@ public final class B2cLoyaltyOrderHook implements OrderLifecycleHook {
                                                     lifetime_points_earned = ?,
                                                     version = version + 1,
                                                     updated_at = UTC_TIMESTAMP(3)
-                                                WHERE member_id = ?
+                                                WHERE tenant_id = ? AND member_id = ?
                                                 """, nextTierCode, newGrowth, newPoints, newLifetimeEarned,
-                                                event.memberId())
+                                                tenantId, event.memberId())
                                                 .compose(ignored -> query(conn, """
                                                         INSERT INTO mall_b2c_points_ledger
-                                                            (member_id, change_type, delta_points, balance_after,
-                                                             growth_delta, ref_type, ref_id, idempotency_key,
-                                                             remark, created_at)
-                                                        VALUES (?, 'ORDER_EARN', ?, ?, ?, 'ORDER', ?, ?, ?, UTC_TIMESTAMP(3))
+                                                            (tenant_id, member_id, change_type, delta_points,
+                                                             balance_after, growth_delta, ref_type, ref_id,
+                                                             idempotency_key, remark, created_at)
+                                                        VALUES (?, ?, 'ORDER_EARN', ?, ?, ?, 'ORDER', ?, ?, ?,
+                                                                UTC_TIMESTAMP(3))
                                                         """,
-                                                        event.memberId(), earnedPoints, newPoints, growthDelta,
-                                                        Long.toString(event.orderId()), idemKey,
+                                                        tenantId, event.memberId(), earnedPoints, newPoints,
+                                                        growthDelta, Long.toString(event.orderId()), idemKey,
                                                         "Order completed " + event.orderNo()))
                                                 .mapEmpty());
                             }));
@@ -77,8 +83,12 @@ public final class B2cLoyaltyOrderHook implements OrderLifecycleHook {
         if (!event.orderSettled() || event.refundAmountCents() <= 0L) {
             return Future.succeededFuture();
         }
+        String tenantId = event.tenantId();
         String idemKey = "AFTERSALE_CLAWBACK:" + event.afterSaleId();
-        return first(conn, "SELECT id FROM mall_b2c_points_ledger WHERE idempotency_key = ?", idemKey)
+        return first(conn, """
+                        SELECT id FROM mall_b2c_points_ledger
+                        WHERE tenant_id = ? AND idempotency_key = ?
+                        """, tenantId, idemKey)
                 .compose(existing -> {
                     if (existing != null) {
                         return Future.succeededFuture();
@@ -87,8 +97,8 @@ public final class B2cLoyaltyOrderHook implements OrderLifecycleHook {
                     return first(conn, """
                                     SELECT delta_points, growth_delta
                                     FROM mall_b2c_points_ledger
-                                    WHERE idempotency_key = ?
-                                    """, earnKey)
+                                    WHERE tenant_id = ? AND idempotency_key = ?
+                                    """, tenantId, earnKey)
                             .compose(earnRow -> {
                                 if (earnRow == null) {
                                     return Future.succeededFuture();
@@ -109,7 +119,7 @@ public final class B2cLoyaltyOrderHook implements OrderLifecycleHook {
                                                 .divide(BigInteger.valueOf(orderPaid))
                                                 .longValueExact());
 
-                                return lockOrCreateAccount(conn, event.memberId()).compose(account -> {
+                                return lockOrCreateAccount(conn, tenantId, event.memberId()).compose(account -> {
                                     long currentPoints = account.getLong("points_balance");
                                     long currentGrowth = account.getLong("growth_value");
                                     long actualClawback = Math.min(expectedClawback, currentPoints);
@@ -121,7 +131,7 @@ public final class B2cLoyaltyOrderHook implements OrderLifecycleHook {
                                             "AfterSale %s clawback expected=%d,actual=%d,growthExpected=%d,growthActual=%d",
                                             event.afterSaleNo(), expectedClawback, actualClawback,
                                             expectedGrowthClawback, actualGrowthClawback);
-                                    return resolveHighestTierCode(conn, newGrowth, currentTierCode)
+                                    return resolveHighestTierCode(conn, tenantId, newGrowth, currentTierCode)
                                             .compose(nextTierCode -> query(conn, """
                                                     UPDATE mall_b2c_member_account
                                                     SET tier_code = ?,
@@ -129,16 +139,18 @@ public final class B2cLoyaltyOrderHook implements OrderLifecycleHook {
                                                         points_balance = ?,
                                                         version = version + 1,
                                                         updated_at = UTC_TIMESTAMP(3)
-                                                    WHERE member_id = ?
-                                                    """, nextTierCode, newGrowth, newPoints, event.memberId()))
+                                                    WHERE tenant_id = ? AND member_id = ?
+                                                    """, nextTierCode, newGrowth, newPoints,
+                                                    tenantId, event.memberId()))
                                             .compose(ignored -> query(conn, """
                                                     INSERT INTO mall_b2c_points_ledger
-                                                        (member_id, change_type, delta_points, balance_after,
-                                                         growth_delta, ref_type, ref_id, idempotency_key,
-                                                         remark, created_at)
-                                                    VALUES (?, 'AFTERSALE_CLAWBACK', ?, ?, ?, 'AFTER_SALE', ?, ?, ?, UTC_TIMESTAMP(3))
+                                                        (tenant_id, member_id, change_type, delta_points,
+                                                         balance_after, growth_delta, ref_type, ref_id,
+                                                         idempotency_key, remark, created_at)
+                                                    VALUES (?, ?, 'AFTERSALE_CLAWBACK', ?, ?, ?, 'AFTER_SALE',
+                                                            ?, ?, ?, UTC_TIMESTAMP(3))
                                                     """,
-                                                    event.memberId(), -actualClawback, newPoints,
+                                                    tenantId, event.memberId(), -actualClawback, newPoints,
                                                     -actualGrowthClawback, Long.toString(event.afterSaleId()),
                                                     idemKey, remark))
                                             .mapEmpty();
@@ -147,41 +159,66 @@ public final class B2cLoyaltyOrderHook implements OrderLifecycleHook {
                 });
     }
 
-    static Future<Row> lockOrCreateAccount(SqlConnection conn, long memberId) {
+    static Future<Row> lockOrCreateAccount(SqlConnection conn, String tenantId, long memberId) {
         String selectSql = """
-                SELECT member_id, tier_code, growth_value, points_balance,
+                SELECT tenant_id, member_id, tier_code, growth_value, points_balance,
                        lifetime_points_earned, lifetime_points_spent, version,
                        created_at, updated_at
                 FROM mall_b2c_member_account
-                WHERE member_id = ?
+                WHERE tenant_id = ? AND member_id = ?
                 FOR UPDATE
                 """;
-        return first(conn, selectSql, memberId).compose(existing -> {
+        return first(conn, selectSql, tenantId, memberId).compose(existing -> {
             if (existing != null) {
                 return Future.succeededFuture(existing);
             }
-            return query(conn, "INSERT IGNORE INTO mall_b2c_member_account (member_id) VALUES (?)", memberId)
-                    .compose(ignored -> first(conn, selectSql, memberId));
+            return query(conn,
+                            "INSERT IGNORE INTO mall_b2c_member_account (tenant_id, member_id) VALUES (?, ?)",
+                            tenantId, memberId)
+                    .compose(ignored -> first(conn, selectSql, tenantId, memberId));
         });
     }
 
-    static Future<Integer> resolveTierPointsRate(SqlConnection conn, String tierCode) {
+    static Future<Integer> resolveTierPointsRate(SqlConnection conn, String tenantId, String tierCode) {
         return first(conn, """
                         SELECT points_rate_bps
                         FROM mall_b2c_member_tier
-                        WHERE tier_code = ?
-                        """, tierCode)
-                .map(row -> row == null ? DEFAULT_POINTS_RATE_BPS : row.getInteger("points_rate_bps"));
+                        WHERE tenant_id = ? AND tier_code = ?
+                        """, tenantId, tierCode)
+                .compose(row -> {
+                    if (row != null || MallScope.DEFAULT_TENANT.equals(tenantId)) {
+                        return Future.succeededFuture(row == null ? DEFAULT_POINTS_RATE_BPS : row.getInteger("points_rate_bps"));
+                    }
+                    return first(conn, """
+                                    SELECT points_rate_bps
+                                    FROM mall_b2c_member_tier
+                                    WHERE tenant_id = ? AND tier_code = ?
+                                    """, MallScope.DEFAULT_TENANT, tierCode)
+                            .map(fb -> fb == null ? DEFAULT_POINTS_RATE_BPS : fb.getInteger("points_rate_bps"));
+                });
     }
 
-    static Future<String> resolveHighestTierCode(SqlConnection conn, long growthValue, String fallbackTierCode) {
+    static Future<String> resolveHighestTierCode(SqlConnection conn, String tenantId, long growthValue,
+                                                 String fallbackTierCode) {
         return first(conn, """
                         SELECT tier_code
                         FROM mall_b2c_member_tier
-                        WHERE status = 'ACTIVE' AND min_growth_value <= ?
+                        WHERE tenant_id = ? AND status = 'ACTIVE' AND min_growth_value <= ?
                         ORDER BY min_growth_value DESC, sort_order DESC
                         LIMIT 1
-                        """, growthValue)
-                .map(row -> row == null ? fallbackTierCode : row.getString("tier_code"));
+                        """, tenantId, growthValue)
+                .compose(row -> {
+                    if (row != null || MallScope.DEFAULT_TENANT.equals(tenantId)) {
+                        return Future.succeededFuture(row == null ? fallbackTierCode : row.getString("tier_code"));
+                    }
+                    return first(conn, """
+                                    SELECT tier_code
+                                    FROM mall_b2c_member_tier
+                                    WHERE tenant_id = ? AND status = 'ACTIVE' AND min_growth_value <= ?
+                                    ORDER BY min_growth_value DESC, sort_order DESC
+                                    LIMIT 1
+                                    """, MallScope.DEFAULT_TENANT, growthValue)
+                            .map(fb -> fb == null ? fallbackTierCode : fb.getString("tier_code"));
+                });
     }
 }

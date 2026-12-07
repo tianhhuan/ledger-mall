@@ -113,6 +113,37 @@ export type FinancialOverviewView = AdminSchemas['MallFinancialOverviewView']
 export type ProductSalesRankItem = AdminSchemas['MallProductSalesRankItem']
 export type ProductSalesRankResponse = AdminSchemas['MallProductSalesRankResponse']
 
+// Slice S3: Seckill, Distribution, Ops Slots & Platform Agreements
+export type SeckillActivityStatus = AdminSchemas['MallSeckillActivityStatus']
+export type SeckillItemStatus = AdminSchemas['MallSeckillItemStatus']
+export type SeckillItemView = AdminSchemas['MallSeckillItemView']
+export type SeckillActivityView = AdminSchemas['MallSeckillActivityView']
+export type SeckillActivityDetailView = AdminSchemas['MallSeckillActivityDetail']
+export type SeckillActivityPage = AdminSchemas['MallSeckillActivityPage']
+export type CreateSeckillActivityRequest = AdminSchemas['MallCreateSeckillActivityRequest']
+export type UpdateSeckillActivityRequest = AdminSchemas['MallUpdateSeckillActivityRequest']
+export type UpsertSeckillItemRequest = AdminSchemas['MallUpsertSeckillItemRequest']
+
+export type DistributorStatus = AdminSchemas['MallDistributorStatus']
+export type DistributionOrderStatus = AdminSchemas['MallDistributionOrderStatus']
+export type DistributionConfigView = AdminSchemas['MallDistributionConfigView']
+export type UpdateDistributionConfigRequest = AdminSchemas['MallUpdateDistributionConfigRequest']
+export type DistributorView = AdminSchemas['MallDistributorView']
+export type DistributorPage = AdminSchemas['MallDistributorPage']
+export type DistributionOrderView = AdminSchemas['MallDistributionOrderView']
+export type DistributionOrderPage = AdminSchemas['MallDistributionOrderPage']
+
+export type OpsSlotType = AdminSchemas['MallOpsSlotType']
+export type OpsSlotStatus = AdminSchemas['MallCategoryStatus']
+export type OpsSlotView = AdminSchemas['MallOpsSlotView']
+export type OpsSlotPage = AdminSchemas['MallOpsSlotPage']
+export type UpsertOpsSlotRequest = AdminSchemas['MallUpsertOpsSlotRequest']
+
+export type AgreementStatus = AdminSchemas['MallAgreementStatus']
+export type PlatformAgreementView = AdminSchemas['MallPlatformAgreementView']
+export type PlatformAgreementListResponse = AdminSchemas['MallAgreementListResponse']
+export type UpsertAgreementRequest = AdminSchemas['MallUpsertAgreementRequest']
+
 export interface CreateAdminApiOptions {
   baseUrl?: string
   storage?: StorageLike
@@ -684,6 +715,131 @@ export function createAdminApi(options: CreateAdminApiOptions = {}) {
         fetch: fetchImpl,
         defaultFilename: 'mall-orders.csv',
       })
+    },
+
+    // Slice S3: Seckill
+    async listSeckillActivities(query?: {
+      merchantId?: string
+      status?: SeckillActivityStatus
+      page?: number
+      pageSize?: number
+    }): Promise<SeckillActivityPage> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/admin/seckill/activities', {
+          params: { query },
+        }),
+      )
+    },
+    async createSeckillActivity(
+      body: CreateSeckillActivityRequest,
+    ): Promise<SeckillActivityDetailView> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/admin/seckill/activities', { body }),
+      )
+    },
+    async updateSeckillActivity(
+      activityId: string,
+      body: UpdateSeckillActivityRequest,
+    ): Promise<SeckillActivityDetailView> {
+      return unwrapData(
+        await client.PUT('/api/v1/mall/admin/seckill/activities/{activityId}', {
+          params: { path: { activityId } },
+          body,
+        }),
+      )
+    },
+    async upsertSeckillItem(
+      activityId: string,
+      body: UpsertSeckillItemRequest,
+    ): Promise<SeckillItemView> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/admin/seckill/activities/{activityId}/items', {
+          params: { path: { activityId } },
+          body,
+        }),
+      )
+    },
+
+    // Slice S3: Two-Level Distribution
+    async getDistributionConfig(): Promise<DistributionConfigView> {
+      return unwrapData(await client.GET('/api/v1/mall/admin/distribution/config'))
+    },
+    async updateDistributionConfig(
+      body: UpdateDistributionConfigRequest,
+    ): Promise<DistributionConfigView> {
+      return unwrapData(
+        await client.PUT('/api/v1/mall/admin/distribution/config', { body }),
+      )
+    },
+    async listDistributors(query?: {
+      page?: number
+      pageSize?: number
+    }): Promise<DistributorPage> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/admin/distribution/distributors', {
+          params: { query },
+        }),
+      )
+    },
+    async listDistributionOrders(query?: {
+      beneficiaryMemberId?: string
+      status?: DistributionOrderStatus
+      page?: number
+      pageSize?: number
+    }): Promise<DistributionOrderPage> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/admin/distribution/orders', {
+          params: { query },
+        }),
+      )
+    },
+
+    // Slice S3: Light Ops Slots & Platform Agreements
+    async listOpsSlots(query?: {
+      slotType?: OpsSlotType
+      status?: OpsSlotStatus
+      page?: number
+      pageSize?: number
+    }): Promise<OpsSlotPage> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/admin/ops/slots', {
+          params: { query },
+        }),
+      )
+    },
+    async createOpsSlot(body: UpsertOpsSlotRequest): Promise<OpsSlotView> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/admin/ops/slots', { body }),
+      )
+    },
+    async updateOpsSlot(id: string, body: UpsertOpsSlotRequest): Promise<OpsSlotView> {
+      return unwrapData(
+        await client.PUT('/api/v1/mall/admin/ops/slots/{id}', {
+          params: { path: { id } },
+          body,
+        }),
+      )
+    },
+    async deleteOpsSlot(id: string): Promise<{ deleted: boolean }> {
+      return unwrapData(
+        await client.DELETE('/api/v1/mall/admin/ops/slots/{id}', {
+          params: { path: { id } },
+        }),
+      )
+    },
+    async listAgreements(): Promise<PlatformAgreementListResponse> {
+      return unwrapData(await client.GET('/api/v1/mall/admin/agreements'))
+    },
+    async upsertAgreement(
+      agreementCode: string,
+      body: UpsertAgreementRequest,
+    ): Promise<PlatformAgreementView> {
+      return unwrapData(
+        await client.PUT('/api/v1/mall/admin/agreements/{agreementCode}', {
+          params: { path: { agreementCode } },
+          body,
+        }),
+      )
     },
   }
 }

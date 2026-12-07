@@ -29,11 +29,11 @@ import static io.ledgermall.core.internal.MallSql.*;
 
 final class OrderRepository {
     private static final String PAY_ORDER_COLUMNS = """
-            id, tenant_id, pay_order_no, idempotency_key, member_id, currency,
+            id, tenant_id, pay_order_no, idempotency_key, member_id, order_type, seckill_activity_id, currency,
             goods_amount_cents, shipping_amount_cents, total_discount_cents,
             platform_discount_cents, merchant_discount_cents, pay_amount_cents,
             pay_channel, trade_type, gateway_trade_no, gateway_order_no, pay_url, payment_params_json,
-            ledger_hold_id, ledger_tx_id, coupon_no,
+            ledger_hold_id, ledger_tx_id, coupon_no, coupon_nos_json, points_used, points_discount_cents,
             status, expires_at, paid_at, closed_at, close_reason, last_queried_at,
             version, created_at, updated_at
             """;
@@ -131,18 +131,36 @@ final class OrderRepository {
                                     long platformDiscountCents, long merchantDiscountCents,
                                     long payAmountCents, String payChannel, String tradeType,
                                     String couponNo, Instant expiresAt) {
+        return insertPayOrder(conn, tenantId, payOrderNo, idempotencyKey, memberId, "NORMAL", null,
+                currency, goodsAmountCents, shippingAmountCents, totalDiscountCents,
+                platformDiscountCents, merchantDiscountCents, payAmountCents,
+                payChannel, tradeType, couponNo, couponNo == null ? List.of() : List.of(couponNo),
+                0L, 0L, expiresAt);
+    }
+
+    Future<PayOrder> insertPayOrder(SqlConnection conn, String tenantId, String payOrderNo, String idempotencyKey,
+                                    long memberId, String orderType, Long seckillActivityId,
+                                    String currency, long goodsAmountCents,
+                                    long shippingAmountCents, long totalDiscountCents,
+                                    long platformDiscountCents, long merchantDiscountCents,
+                                    long payAmountCents, String payChannel, String tradeType,
+                                    String couponNo, List<String> couponNos,
+                                    long pointsUsed, long pointsDiscountCents, Instant expiresAt) {
         var now = now();
+        String couponNosJson = (couponNos == null || couponNos.isEmpty()) ? null : encodeJsonArray(couponNos);
         return query(conn, """
                 INSERT INTO mall_pay_order
-                    (tenant_id, pay_order_no, idempotency_key, member_id, currency,
+                    (tenant_id, pay_order_no, idempotency_key, member_id, order_type, seckill_activity_id, currency,
                      goods_amount_cents, shipping_amount_cents, total_discount_cents,
                      platform_discount_cents, merchant_discount_cents, pay_amount_cents,
-                     pay_channel, trade_type, coupon_no, status, expires_at, version, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'UNPAID', ?, 1, ?, ?)
-                """, tenantId, payOrderNo, idempotencyKey, memberId, currency,
+                     pay_channel, trade_type, coupon_no, coupon_nos_json, points_used, points_discount_cents,
+                     status, expires_at, version, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'UNPAID', ?, 1, ?, ?)
+                """, tenantId, payOrderNo, idempotencyKey, memberId, orderType, seckillActivityId, currency,
                 goodsAmountCents, shippingAmountCents, totalDiscountCents,
                 platformDiscountCents, merchantDiscountCents, payAmountCents,
-                payChannel, tradeType, couponNo, utc(expiresAt), now, now)
+                payChannel, tradeType, couponNo, couponNosJson, pointsUsed, pointsDiscountCents,
+                utc(expiresAt), now, now)
                 .compose(res -> findPayOrderById(conn, tenantId, insertedId(res)));
     }
 
@@ -239,14 +257,52 @@ final class OrderRepository {
 
     Future<Void> releaseLockedCoupon(SqlConnection conn, String tenantId, String payOrderNo) {
         return query(conn, """
-                UPDATE mall_user_coupon
-                SET status = CASE WHEN valid_to >= UTC_TIMESTAMP(3) THEN 'AVAILABLE' ELSE 'EXPIRED' END,
-                    locked_pay_order_no = NULL,
-                    locked_at = NULL,
-                    version = version + 1,
-                    updated_at = UTC_TIMESTAMP(3)
+                SELECT id FROM mall_user_coupon
                 WHERE tenant_id = ? AND locked_pay_order_no = ? AND status = 'LOCKED'
-                """, tenantId, payOrderNo).mapEmpty();
+                ORDER BY id ASC
+                FOR UPDATE
+                """, tenantId, payOrderNo)
+                .compose(ignored -> query(conn, """
+                        UPDATE mall_user_coupon
+                        SET status = CASE WHEN valid_to > UTC_TIMESTAMP(3) THEN 'AVAILABLE' ELSE 'EXPIRED' END,
+                            locked_pay_order_no = NULL,
+                            locked_at = NULL,
+                            version = version + 1,
+                            updated_at = UTC_TIMESTAMP(3)
+                        WHERE tenant_id = ? AND locked_pay_order_no = ? AND status = 'LOCKED'
+                        """, tenantId, payOrderNo))
+                .mapEmpty();
+    }
+
+    Future<Long> sumUnrefundedQtyByPayOrderNo(SqlClient client, String tenantId, String payOrderNo) {
+        return first(client, """
+                SELECT COALESCE(SUM(quantity - refunded_qty), 0) AS unrefunded_qty
+                FROM mall_order_item
+                WHERE tenant_id = ? AND pay_order_no = ?
+                """, tenantId, payOrderNo)
+                .map(row -> row == null || row.getValue("unrefunded_qty") == null
+                        ? 0L : ((Number) row.getValue("unrefunded_qty")).longValue());
+    }
+
+    Future<Void> refundUsedCouponsForPayOrder(SqlConnection conn, String tenantId, String payOrderNo) {
+        return query(conn, """
+                SELECT id FROM mall_user_coupon
+                WHERE tenant_id = ? AND used_pay_order_no = ? AND status = 'USED'
+                ORDER BY id ASC
+                FOR UPDATE
+                """, tenantId, payOrderNo)
+                .compose(ignored -> query(conn, """
+                        UPDATE mall_user_coupon
+                        SET status = CASE WHEN valid_to > UTC_TIMESTAMP(3) THEN 'AVAILABLE' ELSE 'EXPIRED' END,
+                            locked_pay_order_no = NULL,
+                            locked_at = NULL,
+                            used_pay_order_no = NULL,
+                            used_at = NULL,
+                            version = version + 1,
+                            updated_at = UTC_TIMESTAMP(3)
+                        WHERE tenant_id = ? AND used_pay_order_no = ? AND status = 'USED'
+                        """, tenantId, payOrderNo))
+                .mapEmpty();
     }
 
     Future<Void> updatePayOrderLedgerHold(SqlConnection conn, String tenantId, long payOrderId, String ledgerHoldId) {
@@ -633,12 +689,19 @@ final class OrderRepository {
     }
 
     private static PayOrder mapPayOrder(Row row) {
+        String couponNo = row.getString("coupon_no");
+        List<String> couponNos = jsonStringList(row, "coupon_nos_json");
+        if (couponNos == null) {
+            couponNos = couponNo == null ? List.of() : List.of(couponNo);
+        }
         return new PayOrder(
                 row.getLong("id"),
                 row.getString("tenant_id"),
                 row.getString("pay_order_no"),
                 row.getString("idempotency_key"),
                 row.getLong("member_id"),
+                row.getString("order_type"),
+                row.getLong("seckill_activity_id"),
                 row.getString("currency"),
                 row.getLong("goods_amount_cents"),
                 row.getLong("shipping_amount_cents"),
@@ -654,7 +717,10 @@ final class OrderRepository {
                 row.getValue("payment_params_json") == null ? null : jsonMap(row, "payment_params_json"),
                 row.getString("ledger_hold_id"),
                 row.getLong("ledger_tx_id"),
-                row.getString("coupon_no"),
+                couponNo,
+                couponNos,
+                row.getLong("points_used"),
+                row.getLong("points_discount_cents"),
                 PayOrderStatus.valueOf(row.getString("status")),
                 instant(row, "expires_at"),
                 instant(row, "paid_at"),

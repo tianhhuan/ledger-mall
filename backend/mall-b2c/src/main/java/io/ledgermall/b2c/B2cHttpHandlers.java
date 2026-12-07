@@ -40,14 +40,15 @@ final class B2cHttpHandlers {
 
     private Future<JsonObject> adminListTiers(RoutingContext ctx) {
         requireAdminPrincipal(ctx);
-        return loyaltyService.listTiers().map(B2cJson::tierList);
+        return loyaltyService.listTiers(resolveTenant(ctx, ctx.get("principal"))).map(B2cJson::tierList);
     }
 
     private Future<JsonObject> adminUpdateTier(RoutingContext ctx) {
-        requireAdminPrincipal(ctx);
+        AuthPrincipal admin = requireAdminPrincipal(ctx);
         String tierCode = ctx.pathParam("tierCode");
         JsonObject body = ctx.get("jsonBody");
         return loyaltyService.updateTier(
+                        resolveTenant(ctx, admin),
                         tierCode,
                         body.getString("tierName"),
                         body.getLong("minGrowthValue"),
@@ -60,7 +61,7 @@ final class B2cHttpHandlers {
     private Future<JsonObject> adminGetMemberLoyalty(RoutingContext ctx) {
         AuthPrincipal admin = requireAdminPrincipal(ctx);
         long memberId = parsePositiveId(ctx.pathParam("memberId"), "memberId");
-        MallScope scope = MallScope.adminPlatform(MallScope.DEFAULT_TENANT, admin.id());
+        MallScope scope = MallScope.adminPlatform(resolveTenant(ctx, admin), admin.id());
         return loyaltyService.getMemberLoyalty(scope, memberId).map(B2cJson::loyaltyProfile);
     }
 
@@ -68,7 +69,7 @@ final class B2cHttpHandlers {
         AuthPrincipal admin = requireAdminPrincipal(ctx);
         long memberId = parsePositiveId(ctx.pathParam("memberId"), "memberId");
         JsonObject body = ctx.get("jsonBody");
-        MallScope scope = MallScope.adminPlatform(MallScope.DEFAULT_TENANT, admin.id());
+        MallScope scope = MallScope.adminPlatform(resolveTenant(ctx, admin), admin.id());
         return loyaltyService.adjustPoints(
                         scope,
                         memberId,
@@ -81,13 +82,13 @@ final class B2cHttpHandlers {
 
     private Future<JsonObject> getMyLoyalty(RoutingContext ctx) {
         AuthPrincipal member = requireMemberPrincipal(ctx);
-        MallScope scope = memberScope(member);
+        MallScope scope = memberScope(ctx, member);
         return loyaltyService.getMemberLoyalty(scope, member.id()).map(B2cJson::loyaltyProfile);
     }
 
     private Future<JsonObject> listMyPointsLedger(RoutingContext ctx) {
         AuthPrincipal member = requireMemberPrincipal(ctx);
-        MallScope scope = memberScope(member);
+        MallScope scope = memberScope(ctx, member);
         Map<String, Object> params = ctx.get("parameters");
         int page = ((Number) params.getOrDefault("page", 1)).intValue();
         int pageSize = ((Number) params.getOrDefault("pageSize", 20)).intValue();
@@ -97,7 +98,7 @@ final class B2cHttpHandlers {
 
     private Future<JsonObject> redeemCoupon(RoutingContext ctx) {
         AuthPrincipal member = requireMemberPrincipal(ctx);
-        MallScope scope = memberScope(member);
+        MallScope scope = memberScope(ctx, member);
         JsonObject body = ctx.get("jsonBody");
         long templateId = parsePositiveId(body.getString("templateId"), "templateId");
         long pointsCost = body.getLong("pointsCost");
@@ -126,7 +127,7 @@ final class B2cHttpHandlers {
         return principal;
     }
 
-    private static MallScope memberScope(AuthPrincipal member) {
+    private static MallScope memberScope(RoutingContext ctx, AuthPrincipal member) {
         String channelStr = member.tenantScope() != null ? member.tenantScope().channel() : null;
         MallChannel channel = MallChannel.H5;
         if (channelStr != null && !channelStr.isBlank()) {
@@ -136,7 +137,15 @@ final class B2cHttpHandlers {
                 channel = MallChannel.H5;
             }
         }
-        return MallScope.customer(MallScope.DEFAULT_TENANT, channel, member.id());
+        return MallScope.customer(resolveTenant(ctx, member), channel, member.id());
+    }
+
+    private static String resolveTenant(RoutingContext ctx, AuthPrincipal principal) {
+        String explicit = ctx == null ? null : ctx.get("mallTenantId");
+        String header = ctx == null ? null : ctx.request().getHeader("X-Tenant-Id");
+        long scopeTenantId = (principal != null && principal.tenantScope() != null)
+                ? principal.tenantScope().tenantId() : 0L;
+        return MallScope.resolveTenantId(explicit, header, scopeTenantId);
     }
 
     private static long parsePositiveId(String raw, String field) {

@@ -15,6 +15,7 @@ import io.vertx.sqlclient.SqlClient;
 import io.vertx.sqlclient.SqlConnection;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 import static io.ledgermall.core.internal.MallSql.*;
@@ -111,6 +112,25 @@ final class CouponRepository {
                 WHERE uc.tenant_id = ? AND uc.coupon_no = ?
                 """.formatted(USER_COUPON_COLUMNS), tenantId, couponNo)
                 .map(row -> row == null ? null : mapUserCoupon(row));
+    }
+
+    Future<List<UserCoupon>> findUserCouponsByNos(SqlClient client, String tenantId, List<String> couponNos) {
+        if (couponNos == null || couponNos.isEmpty()) {
+            return Future.succeededFuture(List.of());
+        }
+        String marks = String.join(",", Collections.nCopies(couponNos.size(), "?"));
+        var params = new ArrayList<Object>(couponNos.size() + 1);
+        params.add(tenantId);
+        params.addAll(couponNos);
+        return client.preparedQuery("""
+                SELECT %s
+                FROM mall_user_coupon uc
+                JOIN mall_coupon_template tpl ON tpl.id = uc.template_id AND tpl.tenant_id = uc.tenant_id
+                WHERE uc.tenant_id = ? AND uc.coupon_no IN (%s)
+                ORDER BY uc.id ASC
+                """.formatted(USER_COUPON_COLUMNS, marks))
+                .execute(io.vertx.sqlclient.Tuple.from(params))
+                .map(rs -> rows(rs, CouponRepository::mapUserCoupon));
     }
 
     Future<List<UserCoupon>> listMemberCoupons(SqlClient client, String tenantId, long memberId,
