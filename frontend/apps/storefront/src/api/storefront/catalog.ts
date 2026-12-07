@@ -7,7 +7,18 @@ export type SpuPage = MallSchemas['MallSpuPage']
 export type StoreSkuView = MallSchemas['MallStoreSkuView']
 export type StoreSpuDetailView = MallSchemas['MallStoreSpuDetailView']
 
-export type SpuSortOrder = 'NEWEST' | 'PRICE_ASC' | 'PRICE_DESC' | 'SALES_DESC'
+export type SpuSortOrder =
+  | 'COMPREHENSIVE'
+  | 'NEWEST'
+  | 'PRICE_ASC'
+  | 'PRICE_DESC'
+  | 'SALES_DESC'
+  | 'RATING_DESC'
+export type SearchFacetItemView = MallSchemas['MallSearchFacetItemView']
+export type SearchFacetsView = MallSchemas['MallSearchFacetsView']
+export type StoreSearchResponse = MallSchemas['MallStoreSearchResponse']
+export type SearchSuggestItemView = MallSchemas['MallSearchSuggestItemView']
+export type SearchSuggestResponse = MallSchemas['MallSearchSuggestResponse']
 export type StoreShopView = MallSchemas['MallStoreShopView']
 export type RegionNodeView = MallSchemas['MallRegionNodeView']
 export type RegionTreeResponse = MallSchemas['MallRegionTreeResponse']
@@ -41,10 +52,37 @@ export function createStorefrontCatalogApi({ client, tokenStore, fetchImpl, buil
       categoryId?: string
       merchantId?: string
       keyword?: string
+      minPriceCents?: number
+      maxPriceCents?: number
+      guaranteeId?: string
       sort?: SpuSortOrder
     }): Promise<SpuPage> {
       return unwrapData(
         await client.GET('/api/v1/mall/spus', {
+          params: { query },
+        }),
+      )
+    },
+    async searchSpus(query?: {
+      page?: number
+      pageSize?: number
+      categoryId?: string
+      merchantId?: string
+      keyword?: string
+      minPriceCents?: number
+      maxPriceCents?: number
+      guaranteeId?: string
+      sort?: SpuSortOrder
+    }): Promise<StoreSearchResponse> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/spus/search', {
+          params: { query },
+        }),
+      )
+    },
+    async suggestSpus(query?: { keyword?: string; limit?: number }): Promise<SearchSuggestResponse> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/spus/suggest', {
           params: { query },
         }),
       )
@@ -191,7 +229,7 @@ export function createStorefrontCatalogApi({ client, tokenStore, fetchImpl, buil
       query?: {
         merchantCategoryId?: string
         keyword?: string
-        sort?: SpuSortOrder
+        sort?: 'NEWEST' | 'PRICE_ASC' | 'PRICE_DESC' | 'SALES_DESC'
         page?: number
         pageSize?: number
       },

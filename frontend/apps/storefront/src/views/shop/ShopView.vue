@@ -43,7 +43,7 @@ const page = ref(1)
 const pageSize = 12
 const keywordInput = ref('')
 const activeKeyword = ref('')
-const sortOrder = ref<SpuSortOrder>('NEWEST')
+const sortOrder = ref<'NEWEST' | 'PRICE_ASC' | 'PRICE_DESC' | 'SALES_DESC'>('NEWEST')
 
 const shopCategories = shallowRef<B2b2cShopCategoryTreeNode[]>([])
 const selectedShopCatL1Id = ref('')

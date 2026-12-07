@@ -2366,6 +2366,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mall/spus/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Storefront 分面商品检索（支持 Meilisearch 与 MySQL 自动降级） */
+        get: operations["mallSearchStoreSpus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/spus/suggest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Storefront 搜索输入联想补全 */
+        get: operations["mallSuggestStoreSpus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mall/shops/{merchantId}": {
         parameters: {
             query?: never;
@@ -4471,6 +4505,41 @@ export interface paths {
         };
         /** 查询限流策略配置与拦截审计统计 */
         get: operations["mallAdminGetRiskPolicies"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/search/rebuild": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 分页查询商品搜索索引全量重建任务与当前检索引擎 */
+        get: operations["mallAdminListSearchRebuildJobs"];
+        put?: never;
+        /** 幂等触发商品搜索索引全量重建 */
+        post: operations["mallAdminTriggerSearchRebuild"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/search/rebuild/{jobNo}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询单次商品搜索索引重建任务进度 */
+        get: operations["mallAdminGetSearchRebuildJob"];
         put?: never;
         post?: never;
         delete?: never;
@@ -9348,7 +9417,7 @@ export interface components {
             freezeDays: number;
         };
         /** @enum {string} */
-        MallOpsSlotType: "BANNER" | "KINGKONG" | "FEATURED";
+        MallOpsSlotType: "BANNER" | "KINGKONG" | "FEATURED" | "HOT_SEARCH";
         MallOpsSlotView: {
             id: components["schemas"]["Id"];
             tenantId: string;
@@ -9697,6 +9766,79 @@ export interface components {
             enabled: boolean;
             rateLimits: components["schemas"]["MallRateLimitPolicyView"][];
             stats: components["schemas"]["MallRiskAuditStatsView"];
+        };
+        MallSearchFacetItemView: {
+            id: components["schemas"]["Id"];
+            name: string;
+            /** Format: int64 */
+            count: number;
+        };
+        MallSearchFacetsView: {
+            categories: components["schemas"]["MallSearchFacetItemView"][];
+            merchants: components["schemas"]["MallSearchFacetItemView"][];
+            guarantees: components["schemas"]["MallSearchFacetItemView"][];
+        };
+        MallStoreSearchResponse: {
+            items: components["schemas"]["MallSpuView"][];
+            /** Format: int64 */
+            total: number;
+            page: number;
+            pageSize: number;
+            /** @enum {string} */
+            engine: "MEILISEARCH" | "MYSQL";
+            facets: components["schemas"]["MallSearchFacetsView"];
+        };
+        MallSearchSuggestItemView: {
+            spuId: components["schemas"]["Id"];
+            title: string;
+            /** Format: int64 */
+            minPriceCents: number;
+            mainImageUrl?: string | null;
+        };
+        MallSearchSuggestResponse: {
+            items: components["schemas"]["MallSearchSuggestItemView"][];
+            /** @enum {string} */
+            engine: "MEILISEARCH" | "MYSQL";
+        };
+        MallTriggerSearchRebuildRequest: {
+            idempotencyKey?: string | null;
+        };
+        MallSearchRebuildJobView: {
+            jobNo: string;
+            tenantId: string;
+            idempotencyKey?: string | null;
+            /** @enum {string} */
+            engine: "MEILISEARCH" | "MYSQL";
+            /** @enum {string} */
+            status: "PENDING" | "RUNNING" | "COMPLETED" | "FAILED";
+            /** Format: int64 */
+            totalCount: number;
+            /** Format: int64 */
+            processedCount: number;
+            /** Format: int64 */
+            syncedCount: number;
+            /** Format: int64 */
+            deletedCount: number;
+            /** Format: int64 */
+            failedCount: number;
+            lastError?: string | null;
+            /** Format: date-time */
+            startedAt?: string | null;
+            /** Format: date-time */
+            finishedAt?: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        MallSearchRebuildJobPage: {
+            /** @enum {string} */
+            engine: "MEILISEARCH" | "MYSQL";
+            items: components["schemas"]["MallSearchRebuildJobView"][];
+            /** Format: int64 */
+            total: number;
+            page: number;
+            pageSize: number;
         };
         MallMerchantSpuSaleStatusRequest: {
             /** @enum {string} */
@@ -15513,7 +15655,10 @@ export interface operations {
                 categoryId?: components["schemas"]["Id"];
                 merchantId?: components["schemas"]["Id"];
                 keyword?: string;
-                sort?: "NEWEST" | "PRICE_ASC" | "PRICE_DESC" | "SALES_DESC";
+                minPriceCents?: number;
+                maxPriceCents?: number;
+                guaranteeId?: components["schemas"]["Id"];
+                sort?: "COMPREHENSIVE" | "NEWEST" | "PRICE_ASC" | "PRICE_DESC" | "SALES_DESC" | "RATING_DESC";
             };
             header?: never;
             path?: never;
@@ -15527,6 +15672,63 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MallSpuPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallSearchStoreSpus: {
+        parameters: {
+            query?: {
+                /** @description 页码，从 1 开始。 */
+                page?: components["parameters"]["Page"];
+                /** @description 每页条目数，默认 20。 */
+                pageSize?: components["parameters"]["PageSize"];
+                categoryId?: components["schemas"]["Id"];
+                merchantId?: components["schemas"]["Id"];
+                keyword?: string;
+                minPriceCents?: number;
+                maxPriceCents?: number;
+                guaranteeId?: components["schemas"]["Id"];
+                sort?: "COMPREHENSIVE" | "NEWEST" | "PRICE_ASC" | "PRICE_DESC" | "SALES_DESC" | "RATING_DESC";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 检索成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallStoreSearchResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallSuggestStoreSpus: {
+        parameters: {
+            query?: {
+                keyword?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 联想成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallSearchSuggestResponse"];
                 };
             };
             default: components["responses"]["Error"];
@@ -15563,7 +15765,10 @@ export interface operations {
                 pageSize?: components["parameters"]["PageSize"];
                 categoryId?: components["schemas"]["Id"];
                 keyword?: string;
-                sort?: "NEWEST" | "PRICE_ASC" | "PRICE_DESC" | "SALES_DESC";
+                minPriceCents?: number;
+                maxPriceCents?: number;
+                guaranteeId?: components["schemas"]["Id"];
+                sort?: "COMPREHENSIVE" | "NEWEST" | "PRICE_ASC" | "PRICE_DESC" | "SALES_DESC" | "RATING_DESC";
             };
             header?: never;
             path: {
@@ -19069,6 +19274,80 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MallRiskPoliciesResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminListSearchRebuildJobs: {
+        parameters: {
+            query?: {
+                /** @description 页码，从 1 开始。 */
+                page?: components["parameters"]["Page"];
+                /** @description 每页条目数，默认 20。 */
+                pageSize?: components["parameters"]["PageSize"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallSearchRebuildJobPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminTriggerSearchRebuild: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["MallTriggerSearchRebuildRequest"];
+            };
+        };
+        responses: {
+            /** @description 触发成功（或命中幂等/进行中任务）。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallSearchRebuildJobView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminGetSearchRebuildJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                jobNo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallSearchRebuildJobView"];
                 };
             };
             default: components["responses"]["Error"];

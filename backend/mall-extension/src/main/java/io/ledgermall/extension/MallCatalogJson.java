@@ -10,6 +10,11 @@ import io.ledgermall.core.model.MediaAsset;
 import io.ledgermall.core.model.Member;
 import io.ledgermall.core.model.MemberAddress;
 import io.ledgermall.core.model.PageResult;
+import io.ledgermall.core.model.ProductSearchModels.FacetItem;
+import io.ledgermall.core.model.ProductSearchModels.ProductSearchResult;
+import io.ledgermall.core.model.ProductSearchModels.ProductSuggestion;
+import io.ledgermall.core.model.ProductSearchModels.SearchFacets;
+import io.ledgermall.core.model.ProductSearchModels.SearchRebuildJob;
 import io.ledgermall.core.model.RegionNode;
 import io.ledgermall.core.model.Sku;
 import io.ledgermall.core.model.SkuWithStock;
@@ -148,6 +153,74 @@ final class MallCatalogJson {
 
     static JsonObject spuPage(PageResult<Spu> page) {
         return MallJson.page(page, MallCatalogJson::spu);
+    }
+
+    static JsonObject storeSearchResponse(ProductSearchResult result) {
+        SearchFacets facets = result.facets();
+        return MallJson.page(result.page(), MallCatalogJson::spu)
+                .put("engine", result.engine())
+                .put("facets", new JsonObject()
+                        .put("categories", facetList(facets.categories()))
+                        .put("merchants", facetList(facets.merchants()))
+                        .put("guarantees", facetList(facets.guarantees())));
+    }
+
+    private static JsonArray facetList(List<FacetItem> items) {
+        var arr = new JsonArray();
+        for (FacetItem item : items) {
+            arr.add(new JsonObject()
+                    .put("id", Long.toUnsignedString(item.id()))
+                    .put("name", item.name())
+                    .put("count", item.count()));
+        }
+        return arr;
+    }
+
+    static JsonObject searchSuggestResponse(List<ProductSuggestion> items, String engine) {
+        var arr = new JsonArray();
+        for (ProductSuggestion item : items) {
+            arr.add(new JsonObject()
+                    .put("spuId", Long.toUnsignedString(item.spuId()))
+                    .put("title", item.title())
+                    .put("minPriceCents", item.minPriceCents())
+                    .put("mainImageUrl", item.mainImageUrl()));
+        }
+        return new JsonObject()
+                .put("items", arr)
+                .put("engine", engine);
+    }
+
+    static JsonObject searchRebuildJob(SearchRebuildJob job) {
+        var json = new JsonObject()
+                .put("jobNo", job.jobNo())
+                .put("tenantId", job.tenantId())
+                .put("idempotencyKey", job.idempotencyKey())
+                .put("engine", job.engine())
+                .put("status", job.status())
+                .put("totalCount", job.totalCount())
+                .put("processedCount", job.processedCount())
+                .put("syncedCount", job.syncedCount())
+                .put("deletedCount", job.deletedCount())
+                .put("failedCount", job.failedCount())
+                .put("lastError", job.lastError())
+                .put("createdAt", MallJson.utc(job.createdAt()))
+                .put("updatedAt", MallJson.utc(job.updatedAt()));
+        if (job.startedAt() != null) {
+            json.put("startedAt", MallJson.utc(job.startedAt()));
+        } else {
+            json.putNull("startedAt");
+        }
+        if (job.finishedAt() != null) {
+            json.put("finishedAt", MallJson.utc(job.finishedAt()));
+        } else {
+            json.putNull("finishedAt");
+        }
+        return json;
+    }
+
+    static JsonObject searchRebuildJobPage(PageResult<SearchRebuildJob> page, String engine) {
+        return MallJson.page(page, MallCatalogJson::searchRebuildJob)
+                .put("engine", engine);
     }
 
     static JsonObject adminSku(SkuWithStock item) {

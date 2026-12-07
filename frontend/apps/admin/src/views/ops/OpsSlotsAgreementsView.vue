@@ -48,6 +48,7 @@ const slotTypeOptions = [
   { label: '首页横幅 BANNER', value: 'BANNER' },
   { label: '金刚区入口 KINGKONG', value: 'KINGKONG' },
   { label: '推荐位 FEATURED', value: 'FEATURED' },
+  { label: '热搜词 HOT_SEARCH', value: 'HOT_SEARCH' },
 ]
 
 const slotForm = reactive({

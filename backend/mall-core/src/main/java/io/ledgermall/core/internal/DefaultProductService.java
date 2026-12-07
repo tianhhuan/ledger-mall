@@ -13,6 +13,8 @@ import io.ledgermall.core.model.AuditDecision;
 import io.ledgermall.core.model.AuditStatus;
 import io.ledgermall.core.model.MallScope;
 import io.ledgermall.core.model.PageResult;
+import io.ledgermall.core.model.ProductSearchModels.ProductSearchResult;
+import io.ledgermall.core.model.ProductSearchModels.ProductSuggestion;
 import io.ledgermall.core.model.SaleStatus;
 import io.ledgermall.core.model.ShippingTemplateStatus;
 import io.ledgermall.core.model.SkuWithStock;
@@ -25,7 +27,9 @@ import io.ledgermall.core.service.SqlMerchantGuard;
 import io.ledgermall.core.spi.GovernancePolicy;
 import io.ledgermall.core.spi.GovernancePolicy.MerchantOperationType;
 import io.ledgermall.core.spi.GovernancePolicy.ProductPublishContext;
+import io.ledgermall.core.spi.MallOutboxPort;
 import io.ledgermall.core.spi.MerchantScopePolicy;
+import io.ledgermall.core.spi.ProductSearchPort;
 import io.vertx.core.Future;
 import io.vertx.sqlclient.Pool;
 import io.vertx.sqlclient.SqlConnection;
@@ -50,12 +54,23 @@ public final class DefaultProductService implements ProductService {
     private final ProductRepository repository = new ProductRepository();
     private final ShippingTemplateRepository shippingTemplateRepository = new ShippingTemplateRepository();
     private final GuaranteeRepository guaranteeRepository = new GuaranteeRepository();
+    private final ProductSearchSupport searchSupport;
+    private final MallOutboxPort outboxPort;
+    private final ProductSearchPort productSearchPort;
 
     public DefaultProductService(Pool pool, MerchantScopePolicy scopePolicy, GovernancePolicy governancePolicy) {
+        this(pool, scopePolicy, governancePolicy, null, null);
+    }
+
+    public DefaultProductService(Pool pool, MerchantScopePolicy scopePolicy, GovernancePolicy governancePolicy,
+                                 MallOutboxPort outboxPort, ProductSearchPort productSearchPort) {
         this.pool = Objects.requireNonNull(pool, "pool");
         this.scopePolicy = Objects.requireNonNull(scopePolicy, "scopePolicy");
         this.governancePolicy = Objects.requireNonNull(governancePolicy, "governancePolicy");
         this.merchantGuard = new SqlMerchantGuard(scopePolicy);
+        this.searchSupport = new ProductSearchSupport(pool);
+        this.outboxPort = outboxPort;
+        this.productSearchPort = productSearchPort;
     }
 
     @Override
@@ -192,8 +207,11 @@ public final class DefaultProductService implements ProductService {
                                                     : guaranteeRepository.replaceSpuGuarantees(
                                                             conn, scope.tenantId(), current.id(),
                                                             command.guaranteeIds());
-                                            return guaranteesUpdate.compose(ignored2 -> loadSpuDetail(
-                                                    conn, scope.tenantId(), current.id(), false));
+                                            return guaranteesUpdate
+                                                    .compose(ignored2 -> ProductSearchSyncPublisher.publish(
+                                                            outboxPort, conn, scope.tenantId(), current.id()))
+                                                    .compose(ignored2 -> loadSpuDetail(
+                                                            conn, scope.tenantId(), current.id(), false));
                                         });
                             });
                         });
@@ -225,6 +243,8 @@ public final class DefaultProductService implements ProductService {
                                         conn, scope.tenantId(), spu.merchantId(), spu.id(),
                                         spu.spuCode(), spec, specHash, warehouseCode, scope.operatorId()))
                                 .compose(created -> repository.refreshPriceRange(conn, scope.tenantId(), spu.id())
+                                        .compose(ignored -> ProductSearchSyncPublisher.publish(
+                                                outboxPort, conn, scope.tenantId(), spu.id()))
                                         .map(created));
                     }))
                     .recover(DefaultProductService::mapSpuSkuDuplicate);
@@ -286,8 +306,11 @@ public final class DefaultProductService implements ProductService {
                                         case REJECTED -> Future.failedFuture(new MallException(
                                                 MallErrorCode.PRODUCT_PUBLISH_REJECTED, eval.reason()));
                                     };
-                                    return apply.compose(ignored ->
-                                            loadSpuDetail(conn, scope.tenantId(), spu.id(), false));
+                                    return apply
+                                            .compose(ignored -> ProductSearchSyncPublisher.publish(
+                                                    outboxPort, conn, scope.tenantId(), spu.id()))
+                                            .compose(ignored ->
+                                                    loadSpuDetail(conn, scope.tenantId(), spu.id(), false));
                                 });
                     }));
         });
@@ -334,6 +357,8 @@ public final class DefaultProductService implements ProductService {
                                 return repository.updateGovernanceState(
                                         conn, scope.tenantId(), spu.id(),
                                         nextSale, nextAudit, remark, auditedBy, Instant.now())
+                                        .compose(ignored -> ProductSearchSyncPublisher.publish(
+                                                outboxPort, conn, scope.tenantId(), spu.id()))
                                         .compose(ignored ->
                                                 loadSpuDetail(conn, scope.tenantId(), spu.id(), false));
                             })));
@@ -385,6 +410,8 @@ public final class DefaultProductService implements ProductService {
                             return preCheck
                                     .compose(v -> repository.updateSaleStatus(
                                             conn, scope.tenantId(), spu.id(), targetStatus))
+                                    .compose(v -> ProductSearchSyncPublisher.publish(
+                                            outboxPort, conn, scope.tenantId(), spu.id()))
                                     .compose(v -> loadSpuDetail(conn, scope.tenantId(), spu.id(), false));
                         });
                     }));
@@ -440,8 +467,35 @@ public final class DefaultProductService implements ProductService {
         return checked(() -> {
             require(scope != null, "scope", "scope is required");
             require(query != null, "query", "query is required");
+            if (productSearchPort != null) {
+                return productSearchPort.search(scope, query).map(ProductSearchResult::page);
+            }
             return repository.listStorefront(pool, scope.tenantId(), query)
                     .compose(page -> guaranteeRepository.attachGuarantees(pool, scope.tenantId(), page));
+        });
+    }
+
+    @Override
+    public Future<ProductSearchResult> searchStoreSpus(MallScope scope, ListStoreSpusQuery query) {
+        return checked(() -> {
+            require(scope != null, "scope", "scope is required");
+            require(query != null, "query", "query is required");
+            if (productSearchPort != null) {
+                return productSearchPort.search(scope, query);
+            }
+            return searchSupport.mysqlSearch(scope, query);
+        });
+    }
+
+    @Override
+    public Future<List<ProductSuggestion>> suggestStoreSpus(MallScope scope, String keyword, int limit) {
+        return checked(() -> {
+            require(scope != null, "scope", "scope is required");
+            int safeLimit = Math.max(1, Math.min(20, limit));
+            if (productSearchPort != null) {
+                return productSearchPort.suggest(scope, keyword, safeLimit);
+            }
+            return searchSupport.mysqlSuggest(scope, keyword, safeLimit);
         });
     }
 

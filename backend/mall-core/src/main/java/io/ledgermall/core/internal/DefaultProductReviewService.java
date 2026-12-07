@@ -14,6 +14,7 @@ import io.ledgermall.core.model.ReviewStatus;
 import io.ledgermall.core.model.StoreReviewPage;
 import io.ledgermall.core.service.ProductReviewService;
 import io.ledgermall.core.service.SqlMerchantGuard;
+import io.ledgermall.core.spi.MallOutboxPort;
 import io.ledgermall.core.spi.MerchantScopePolicy;
 import io.vertx.core.Future;
 import io.vertx.sqlclient.Pool;
@@ -28,13 +29,20 @@ public final class DefaultProductReviewService implements ProductReviewService {
     private final Pool pool;
     private final SqlMerchantGuard merchantGuard;
     private final BizIdGenerator idGenerator;
+    private final MallOutboxPort outboxPort;
     private final ProductReviewRepository repository = new ProductReviewRepository();
     private final OrderRepository orderRepository = new OrderRepository();
 
     public DefaultProductReviewService(Pool pool, MerchantScopePolicy scopePolicy, BizIdGenerator idGenerator) {
+        this(pool, scopePolicy, idGenerator, null);
+    }
+
+    public DefaultProductReviewService(Pool pool, MerchantScopePolicy scopePolicy, BizIdGenerator idGenerator,
+                                       MallOutboxPort outboxPort) {
         this.pool = Objects.requireNonNull(pool, "pool");
         this.merchantGuard = new SqlMerchantGuard(Objects.requireNonNull(scopePolicy, "scopePolicy"));
         this.idGenerator = Objects.requireNonNull(idGenerator, "idGenerator");
+        this.outboxPort = outboxPort;
     }
 
     @Override
@@ -79,7 +87,9 @@ public final class DefaultProductReviewService implements ProductReviewService {
                             }
                             return repository.insert(conn, tenantId, reviewNo, order.id(), order.orderNo(),
                                     matched.id(), memberId, order.merchantId(), matched.spuId(), matched.skuId(),
-                                    command.rating(), content, images, command.anonymous(), false);
+                                    command.rating(), content, images, command.anonymous(), false)
+                                    .compose(created -> ProductSearchSyncPublisher.publish(
+                                            outboxPort, conn, tenantId, matched.spuId()).map(created));
                         });
                     }))
                     .recover(cause -> {
@@ -193,7 +203,9 @@ public final class DefaultProductReviewService implements ProductReviewService {
                         long merchantId = row.getLong("merchant_id");
                         return merchantGuard.assertWriteAllowed(scope, merchantId)
                                 .compose(ignored -> repository.updateStatus(conn, tenantId, id, status))
-                                .compose(ignored -> repository.findById(conn, tenantId, id, false));
+                                .compose(ignored -> repository.findById(conn, tenantId, id, false))
+                                .compose(updated -> ProductSearchSyncPublisher.publish(
+                                        outboxPort, conn, tenantId, updated.spuId()).map(updated));
                     }));
         });
     }
@@ -227,11 +239,12 @@ public final class DefaultProductReviewService implements ProductReviewService {
             chain = chain.compose(ignored -> repository.insertAutoIgnore(
                             conn, tenantId, reviewNo, order.id(), order.orderNo(),
                             item.id(), order.memberId(), order.merchantId(), item.spuId(), item.skuId())
-                    .map(inserted -> {
+                    .compose(inserted -> {
                         if (Boolean.TRUE.equals(inserted)) {
                             counter[0]++;
+                            return ProductSearchSyncPublisher.publish(outboxPort, conn, tenantId, item.spuId());
                         }
-                        return null;
+                        return Future.<Void>succeededFuture();
                     }));
         }
         return chain.map(ignored -> counter[0]);

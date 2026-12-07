@@ -9,7 +9,8 @@ public final class OpsConfigModels {
     public enum OpsSlotType {
         BANNER,
         KINGKONG,
-        FEATURED
+        FEATURED,
+        HOT_SEARCH
     }
 
     public record OpsSlot(

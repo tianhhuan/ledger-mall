@@ -77,7 +77,8 @@ final class MallHttpHandlers {
                      MallRealmAuthenticator authenticator,
                      MallRateLimiter rateLimiter,
                      MallCaptchaService captchaService,
-                     MallRiskService riskService) {
+                     MallRiskService riskService,
+                     MallSearchRebuildService searchRebuildService) {
         this.metricsService = metricsService;
         this.rateLimiter = rateLimiter;
         this.riskService = riskService;
@@ -96,7 +97,8 @@ final class MallHttpHandlers {
                 productService,
                 inventoryService,
                 guaranteeCatalogService,
-                productReviewService);
+                productReviewService,
+                searchRebuildService);
         this.tradeHandlers = new MallTradeHandlers(
                 cartService,
                 orderService,

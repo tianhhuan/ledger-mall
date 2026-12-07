@@ -44,23 +44,28 @@ final class MallMemberCatalogHandlers {
     private final InventoryService inventoryService;
     private final GuaranteeCatalogService guaranteeCatalogService;
     private final ProductReviewService productReviewService;
+    private final MallSearchRebuildService searchRebuildService;
 
     MallMemberCatalogHandlers(CategoryService categoryService,
                               ProductService productService,
                               InventoryService inventoryService,
                               GuaranteeCatalogService guaranteeCatalogService,
-                              ProductReviewService productReviewService) {
+                              ProductReviewService productReviewService,
+                              MallSearchRebuildService searchRebuildService) {
         this.categoryService = Objects.requireNonNull(categoryService, "categoryService");
         this.productService = Objects.requireNonNull(productService, "productService");
         this.inventoryService = Objects.requireNonNull(inventoryService, "inventoryService");
         this.guaranteeCatalogService = Objects.requireNonNull(guaranteeCatalogService, "guaranteeCatalogService");
         this.productReviewService = Objects.requireNonNull(productReviewService, "productReviewService");
+        this.searchRebuildService = searchRebuildService;
     }
 
     Map<String, Function<RoutingContext, Future<?>>> handlers() {
         return Map.ofEntries(
                 Map.entry("mallListStoreCategories", this::listStoreCategories),
                 Map.entry("mallListStoreSpus", this::listStoreSpus),
+                Map.entry("mallSearchStoreSpus", this::searchStoreSpus),
+                Map.entry("mallSuggestStoreSpus", this::suggestStoreSpus),
                 Map.entry("mallGetStoreSpuDetail", this::getStoreSpuDetail),
                 Map.entry("mallAdminListCategories", this::adminListCategories),
                 Map.entry("mallAdminCreateCategory", this::adminCreateCategory),
@@ -88,7 +93,10 @@ final class MallMemberCatalogHandlers {
                 Map.entry("mallAdminListGuarantees", this::adminListGuarantees),
                 Map.entry("mallAdminCreateGuarantee", this::adminCreateGuarantee),
                 Map.entry("mallAdminUpdateGuarantee", this::adminUpdateGuarantee),
-                Map.entry("mallAdminBindSpuGuarantees", this::adminBindSpuGuarantees));
+                Map.entry("mallAdminBindSpuGuarantees", this::adminBindSpuGuarantees),
+                Map.entry("mallAdminListSearchRebuildJobs", this::adminListSearchRebuildJobs),
+                Map.entry("mallAdminTriggerSearchRebuild", this::adminTriggerSearchRebuild),
+                Map.entry("mallAdminGetSearchRebuildJob", this::adminGetSearchRebuildJob));
     }
 
     private Future<JsonObject> listStoreCategories(RoutingContext ctx) {
@@ -96,17 +104,68 @@ final class MallMemberCatalogHandlers {
     }
 
     private Future<JsonObject> listStoreSpus(RoutingContext ctx) {
+        return productService.listStoreSpus(MallHttpSupport.storefrontScope(ctx), parseStoreSpusQuery(ctx))
+                .map(MallJson::spuPage);
+    }
+
+    private Future<JsonObject> searchStoreSpus(RoutingContext ctx) {
+        return productService.searchStoreSpus(MallHttpSupport.storefrontScope(ctx), parseStoreSpusQuery(ctx))
+                .map(MallCatalogJson::storeSearchResponse);
+    }
+
+    private Future<JsonObject> suggestStoreSpus(RoutingContext ctx) {
+        Map<String, Object> params = MallHttpSupport.parameters(ctx);
+        String keyword = (String) params.get("keyword");
+        int limit = ((Number) params.getOrDefault("limit", 8)).intValue();
+        String engine = searchRebuildService == null ? "MYSQL" : searchRebuildService.currentEngine();
+        return productService.suggestStoreSpus(MallHttpSupport.storefrontScope(ctx), keyword, limit)
+                .map(items -> MallCatalogJson.searchSuggestResponse(items, engine));
+    }
+
+    private static ListStoreSpusQuery parseStoreSpusQuery(RoutingContext ctx) {
         Map<String, Object> params = MallHttpSupport.parameters(ctx);
         int page = ((Number) params.getOrDefault("page", 1)).intValue();
         int pageSize = ((Number) params.getOrDefault("pageSize", 20)).intValue();
         Long categoryId = MallHttpSupport.parseOptionalId((String) params.get("categoryId"), "categoryId");
         Long merchantId = MallHttpSupport.parseOptionalId((String) params.get("merchantId"), "merchantId");
         String keyword = (String) params.get("keyword");
+        Object minRaw = params.get("minPriceCents");
+        Object maxRaw = params.get("maxPriceCents");
+        Long minPriceCents = minRaw == null ? null : ((Number) minRaw).longValue();
+        Long maxPriceCents = maxRaw == null ? null : ((Number) maxRaw).longValue();
+        Long guaranteeId = MallHttpSupport.parseOptionalId((String) params.get("guaranteeId"), "guaranteeId");
+        List<Long> guaranteeIds = guaranteeId == null ? List.of() : List.of(guaranteeId);
         SpuSortOrder sortOrder = MallHttpSupport.parseEnum(
                 (String) params.get("sort"), SpuSortOrder.class, "sort", SpuSortOrder.NEWEST);
-        return productService.listStoreSpus(MallHttpSupport.storefrontScope(ctx),
-                        new ListStoreSpusQuery(categoryId, merchantId, keyword, sortOrder, page, pageSize))
-                .map(MallJson::spuPage);
+        return new ListStoreSpusQuery(
+                categoryId, merchantId, keyword, minPriceCents, maxPriceCents, guaranteeIds, sortOrder, page, pageSize);
+    }
+
+    private Future<JsonObject> adminListSearchRebuildJobs(RoutingContext ctx) {
+        AuthPrincipal principal = MallHttpSupport.requireAdminPrincipal(ctx);
+        Map<String, Object> params = MallHttpSupport.parameters(ctx);
+        int page = ((Number) params.getOrDefault("page", 1)).intValue();
+        int pageSize = ((Number) params.getOrDefault("pageSize", 20)).intValue();
+        return searchRebuildService.listJobs(MallHttpSupport.adminScope(principal), page, pageSize)
+                .map(res -> MallCatalogJson.searchRebuildJobPage(res, searchRebuildService.currentEngine()));
+    }
+
+    private Future<JsonObject> adminTriggerSearchRebuild(RoutingContext ctx) {
+        AuthPrincipal principal = MallHttpSupport.requireAdminPrincipal(ctx);
+        JsonObject body = MallHttpSupport.body(ctx);
+        String idempotencyKey = body == null ? null : body.getString("idempotencyKey");
+        if (idempotencyKey == null || idempotencyKey.isBlank()) {
+            idempotencyKey = ctx.request().getHeader("Idempotency-Key");
+        }
+        return searchRebuildService.triggerRebuild(MallHttpSupport.adminScope(principal), idempotencyKey)
+                .map(MallCatalogJson::searchRebuildJob);
+    }
+
+    private Future<JsonObject> adminGetSearchRebuildJob(RoutingContext ctx) {
+        AuthPrincipal principal = MallHttpSupport.requireAdminPrincipal(ctx);
+        String jobNo = ctx.pathParam("jobNo");
+        return searchRebuildService.getJob(MallHttpSupport.adminScope(principal), jobNo)
+                .map(MallCatalogJson::searchRebuildJob);
     }
 
     private Future<JsonObject> getStoreShop(RoutingContext ctx) {

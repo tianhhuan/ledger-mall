@@ -7,6 +7,7 @@ import io.ledgermall.core.model.GuaranteeService;
 import io.ledgermall.core.model.GuaranteeServiceStatus;
 import io.ledgermall.core.model.MallScope;
 import io.ledgermall.core.model.SpuDetail;
+import io.ledgermall.core.spi.MallOutboxPort;
 import io.ledgermall.core.spi.MerchantScopePolicy;
 import io.vertx.core.Future;
 import io.vertx.sqlclient.Pool;
@@ -30,6 +31,10 @@ public interface GuaranteeCatalogService {
     Future<Map<Long, List<GuaranteeService>>> listGuaranteesBySpuIds(String tenantId, List<Long> spuIds);
 
     static GuaranteeCatalogService create(Pool pool, MerchantScopePolicy scopePolicy) {
-        return new DefaultGuaranteeCatalogService(pool, scopePolicy);
+        return new DefaultGuaranteeCatalogService(pool, scopePolicy, null);
+    }
+
+    static GuaranteeCatalogService create(Pool pool, MerchantScopePolicy scopePolicy, MallOutboxPort outboxPort) {
+        return new DefaultGuaranteeCatalogService(pool, scopePolicy, outboxPort);
     }
 }

@@ -10,6 +10,7 @@ import io.ledgermall.core.model.MallScope;
 import io.ledgermall.core.model.SpuDetail;
 import io.ledgermall.core.service.GuaranteeCatalogService;
 import io.ledgermall.core.service.SqlMerchantGuard;
+import io.ledgermall.core.spi.MallOutboxPort;
 import io.ledgermall.core.spi.MerchantScopePolicy;
 import io.vertx.core.Future;
 import io.vertx.sqlclient.Pool;
@@ -22,12 +23,18 @@ import static io.ledgermall.core.internal.MallSql.*;
 public final class DefaultGuaranteeCatalogService implements GuaranteeCatalogService {
     private final Pool pool;
     private final SqlMerchantGuard merchantGuard;
+    private final MallOutboxPort outboxPort;
     private final GuaranteeRepository repository = new GuaranteeRepository();
     private final ProductRepository productRepository = new ProductRepository();
 
     public DefaultGuaranteeCatalogService(Pool pool, MerchantScopePolicy scopePolicy) {
+        this(pool, scopePolicy, null);
+    }
+
+    public DefaultGuaranteeCatalogService(Pool pool, MerchantScopePolicy scopePolicy, MallOutboxPort outboxPort) {
         this.pool = Objects.requireNonNull(pool, "pool");
         this.merchantGuard = new SqlMerchantGuard(Objects.requireNonNull(scopePolicy, "scopePolicy"));
+        this.outboxPort = outboxPort;
     }
 
     @Override
@@ -115,6 +122,8 @@ public final class DefaultGuaranteeCatalogService implements GuaranteeCatalogSer
                         return merchantGuard.assertWriteAllowed(scope, spu.merchantId())
                                 .compose(ignored -> repository.replaceSpuGuarantees(
                                         conn, scope.tenantId(), spuId, ids))
+                                .compose(ignored -> ProductSearchSyncPublisher.publish(
+                                        outboxPort, conn, scope.tenantId(), spuId))
                                 .compose(ignored -> repository.attachGuarantees(conn, scope.tenantId(), spu))
                                 .compose(enrichedSpu -> productRepository
                                         .listSkusWithStock(conn, scope.tenantId(), spuId, false)

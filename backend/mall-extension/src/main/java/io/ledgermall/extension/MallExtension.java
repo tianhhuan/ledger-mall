@@ -15,6 +15,8 @@ import io.ledgermall.channels.WechatPayV3Gateway;
 import io.ledgermall.core.internal.DefaultInAppNotificationChannelSender;
 import io.ledgermall.core.internal.DefaultOrderService;
 import io.ledgermall.core.internal.DefaultShipmentService;
+import io.ledgermall.core.internal.ProductSearchSupport;
+import io.ledgermall.core.internal.ProductSearchSyncPublisher;
 import io.ledgermall.core.service.AfterSaleService;
 import io.ledgermall.core.service.CartService;
 import io.ledgermall.core.service.CategoryService;
@@ -57,6 +59,7 @@ import io.ledgermall.core.spi.PasswordHasher;
 import io.ledgermall.core.spi.PaymentGatewayRegistry;
 import io.ledgermall.core.spi.PayoutCompensatorHook;
 import io.ledgermall.core.spi.PointsDeductionPort;
+import io.ledgermall.core.spi.ProductSearchPort;
 import io.ledgermall.core.spi.PromoAllocationStrategy;
 import io.ledgermall.core.spi.SeckillLuaPort;
 import io.ledgermall.core.spi.SettlementStrategy;
@@ -118,6 +121,15 @@ public final class MallExtension implements AdminExtension {
     private static final String METRICS_BASIC_AUTH_KEY = "APP_MODULE_MALL_METRICS_BASIC_AUTH";
     private static final String METRICS_ALLOW_INTERNAL_KEY = "APP_MODULE_MALL_METRICS_ALLOW_INTERNAL";
     private static final String RATE_LIMIT_ENABLED_KEY = "APP_MODULE_MALL_RATE_LIMIT_ENABLED";
+    private static final String SEARCH_ENGINE_KEY = "SEARCH_ENGINE";
+    private static final String SEARCH_ENGINE_ALT_KEY = "APP_MODULE_MALL_SEARCH_ENGINE";
+    private static final String MEILISEARCH_URL_KEY = "MEILISEARCH_URL";
+    private static final String MEILISEARCH_URL_ALT_KEY = "APP_MODULE_MALL_MEILISEARCH_URL";
+    private static final String MEILISEARCH_API_KEY = "MEILISEARCH_API_KEY";
+    private static final String MEILISEARCH_API_KEY_ALT = "APP_MODULE_MALL_MEILISEARCH_API_KEY";
+    private static final String MEILISEARCH_INDEX_KEY = "MEILISEARCH_INDEX_NAME";
+    private static final String MEILISEARCH_INDEX_ALT_KEY = "APP_MODULE_MALL_MEILISEARCH_INDEX_NAME";
+    private static final String MEILISEARCH_TIMEOUT_MS_KEY = "MEILISEARCH_TIMEOUT_MS";
 
     private MallHttpHandlers httpHandlers;
     private MallOpsReconcileService opsReconcileService;
@@ -217,7 +229,42 @@ public final class MallExtension implements AdminExtension {
         var categoryService = CategoryService.create(pool);
         context.registerService(CategoryService.class, categoryService);
 
-        var productService = ProductService.create(pool, scopePolicy, governancePolicy);
+        var searchSupport = new ProductSearchSupport(pool);
+        context.registerService(ProductSearchSupport.class, searchSupport);
+        var mysqlSearchPort = new MysqlFallbackProductSearchPort(searchSupport);
+        String searchEngine = firstNonBlank(
+                resolveSetting(context, SEARCH_ENGINE_KEY),
+                resolveSetting(context, SEARCH_ENGINE_ALT_KEY),
+                ProductSearchPort.ENGINE_MYSQL).toUpperCase();
+        String meiliUrl = firstNonBlank(
+                resolveSetting(context, MEILISEARCH_URL_KEY),
+                resolveSetting(context, MEILISEARCH_URL_ALT_KEY),
+                "");
+        String meiliApiKey = firstNonBlank(
+                resolveSetting(context, MEILISEARCH_API_KEY),
+                resolveSetting(context, MEILISEARCH_API_KEY_ALT),
+                "");
+        String meiliIndex = firstNonBlank(
+                resolveSetting(context, MEILISEARCH_INDEX_KEY),
+                resolveSetting(context, MEILISEARCH_INDEX_ALT_KEY),
+                "mall_spus");
+        int meiliTimeoutMs = (int) parsePositiveLongSetting(context, MEILISEARCH_TIMEOUT_MS_KEY, 3_000L);
+
+        ProductSearchPort productSearchPort;
+        if (ProductSearchPort.ENGINE_MEILISEARCH.equals(searchEngine) && !meiliUrl.isBlank()) {
+            var meiliConfig = new MeilisearchProductSearchPort.MeilisearchConfig(
+                    meiliUrl, meiliApiKey, meiliIndex, meiliTimeoutMs);
+            productSearchPort = new MeilisearchProductSearchPort(vertx, meiliConfig, mysqlSearchPort, searchSupport);
+        } else {
+            if (ProductSearchPort.ENGINE_MEILISEARCH.equals(searchEngine)) {
+                LOG.warn("SEARCH_ENGINE=MEILISEARCH requested but MEILISEARCH_URL is blank; falling back to MYSQL");
+            }
+            productSearchPort = mysqlSearchPort;
+        }
+        context.registerService(ProductSearchPort.class, productSearchPort);
+
+        var productService = ProductService.create(
+                pool, scopePolicy, governancePolicy, outboxPort, productSearchPort);
         context.registerService(ProductService.class, productService);
 
         var inventoryService = InventoryService.create(pool, scopePolicy);
@@ -376,11 +423,15 @@ public final class MallExtension implements AdminExtension {
         var favoriteService = FavoriteService.create(pool);
         context.registerService(FavoriteService.class, favoriteService);
 
-        var guaranteeCatalogService = GuaranteeCatalogService.create(pool, scopePolicy);
+        var guaranteeCatalogService = GuaranteeCatalogService.create(pool, scopePolicy, outboxPort);
         context.registerService(GuaranteeCatalogService.class, guaranteeCatalogService);
 
-        var productReviewService = ProductReviewService.create(pool, scopePolicy, idGenerator);
+        var productReviewService = ProductReviewService.create(pool, scopePolicy, idGenerator, outboxPort);
         context.registerService(ProductReviewService.class, productReviewService);
+
+        var searchRebuildService = new MallSearchRebuildService(
+                vertx, pool, searchSupport, productSearchPort, idGenerator);
+        context.registerService(MallSearchRebuildService.class, searchRebuildService);
 
         var analyticsService = MallAnalyticsService.create(pool, scopePolicy);
         context.registerService(MallAnalyticsService.class, analyticsService);
@@ -433,6 +484,12 @@ public final class MallExtension implements AdminExtension {
                 new MallAfterSaleTimeoutOutboxHandler(afterSaleService));
         context.registerOutboxHandler(DistributionService.TOPIC_DISTRIBUTION_THAW,
                 new MallDistributionThawOutboxHandler(distributionService));
+        ProductSearchSupport searchSupport = context.requireService(ProductSearchSupport.class);
+        ProductSearchPort productSearchPort = context.requireService(ProductSearchPort.class);
+        context.registerOutboxHandler(ProductSearchSyncPublisher.TOPIC_PRODUCT_SEARCH_SYNC,
+                new MallProductSearchSyncOutboxHandler(searchSupport, productSearchPort));
+        productSearchPort.ensureIndex().onFailure(err ->
+                LOG.warn("Non-fatal error ensuring search index on startup: {}", err.getMessage()));
 
         Pool pool = context.requireService(Pool.class);
         NotificationService notificationService = context.requireService(NotificationService.class);
@@ -480,6 +537,7 @@ public final class MallExtension implements AdminExtension {
         context.registerService(MallCaptchaService.class, captchaService);
         context.registerService(MallRiskService.class, riskService);
 
+        MallSearchRebuildService searchRebuildService = context.requireService(MallSearchRebuildService.class);
         this.httpHandlers = new MallHttpHandlers(
                 memberService, categoryService, productService, inventoryService,
                 cartService, couponService, orderService,
@@ -491,7 +549,7 @@ public final class MallExtension implements AdminExtension {
                 seckillService, distributionService, opsConfigService,
                 metricsService, outboxOpsService, notificationService,
                 notificationTemplateService, notificationDeliveryOpsService,
-                authenticator, rateLimiter, captchaService, riskService);
+                authenticator, rateLimiter, captchaService, riskService, searchRebuildService);
         LOG.info("MallExtension initialized with scopePolicy={} and {} contract handlers",
                 scopePolicy.getClass().getSimpleName(), httpHandlers.handlers().size());
     }
@@ -530,6 +588,16 @@ public final class MallExtension implements AdminExtension {
 
     private static String resolveSetting(ExtensionContext context, String key) {
         return context.setting(key).orElseGet(() -> System.getenv(key));
+    }
+
+    private static String firstNonBlank(String primary, String secondary, String fallback) {
+        if (primary != null && !primary.isBlank()) {
+            return primary.strip();
+        }
+        if (secondary != null && !secondary.isBlank()) {
+            return secondary.strip();
+        }
+        return fallback;
     }
 
     private static long parsePositiveLongSetting(ExtensionContext context, String key, long fallback) {

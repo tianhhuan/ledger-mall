@@ -19,6 +19,8 @@ import {
 import type {
   CategoryTreeNode,
   OpsSlotView,
+  SearchFacetsView,
+  SearchSuggestItemView,
   SeckillActivityDetailView,
   SpuSortOrder,
   SpuView,
@@ -37,18 +39,29 @@ const selectedL3Id = ref<string>('')
 
 const keywordInput = ref('')
 const activeKeyword = ref('')
-const sortOrder = ref<SpuSortOrder>('NEWEST')
+const minPriceYuan = ref('')
+const maxPriceYuan = ref('')
+const selectedMerchantId = ref('')
+const selectedGuaranteeId = ref('')
+const sortOrder = ref<SpuSortOrder>('COMPREHENSIVE')
 const page = ref(1)
 
 const sortOptions = [
+  { label: '综合排序', value: 'COMPREHENSIVE' },
   { label: '最新发布', value: 'NEWEST' },
+  { label: '销量优先', value: 'SALES_DESC' },
+  { label: '好评优先', value: 'RATING_DESC' },
   { label: '价格从低到高', value: 'PRICE_ASC' },
   { label: '价格从高到低', value: 'PRICE_DESC' },
-  { label: '销量优先', value: 'SALES_DESC' },
 ]
 const pageSize = 12
 const total = ref(0)
 const spus = shallowRef<SpuView[]>([])
+const facets = shallowRef<SearchFacetsView>({ categories: [], merchants: [], guarantees: [] })
+const suggestions = shallowRef<SearchSuggestItemView[]>([])
+const showSuggestions = ref(false)
+const searchHistory = ref<string[]>([])
+const SEARCH_HISTORY_KEY = 'ledgermall_search_history'
 const loading = ref(true)
 const errorMessage = ref('')
 const opsSlots = shallowRef<OpsSlotView[]>([])
@@ -57,6 +70,7 @@ const seckillActivities = shallowRef<SeckillActivityDetailView[]>([])
 const bannerSlots = computed(() => opsSlots.value.filter((s) => s.slotType === 'BANNER'))
 const kingkongSlots = computed(() => opsSlots.value.filter((s) => s.slotType === 'KINGKONG'))
 const featuredSlots = computed(() => opsSlots.value.filter((s) => s.slotType === 'FEATURED'))
+const hotSearchSlots = computed(() => opsSlots.value.filter((s) => s.slotType === 'HOT_SEARCH'))
 
 const activeL1 = computed(() =>
   categories.value.find((c) => c.id === selectedL1Id.value) ?? null,
@@ -89,8 +103,54 @@ function selectL3(id: string) {
   page.value = 1
 }
 
+function loadSearchHistory() {
+  try {
+    const raw = window.localStorage.getItem(SEARCH_HISTORY_KEY)
+    if (raw) {
+      const parsed = JSON.parse(raw)
+      if (Array.isArray(parsed)) {
+        searchHistory.value = parsed.filter((x): x is string => typeof x === 'string').slice(0, 8)
+      }
+    }
+  } catch {
+    searchHistory.value = []
+  }
+}
+
+function recordSearchHistory(kw: string) {
+  const trimmed = kw.trim()
+  if (!trimmed) return
+  const next = [trimmed, ...searchHistory.value.filter((item) => item !== trimmed)].slice(0, 8)
+  searchHistory.value = next
+  try {
+    window.localStorage.setItem(SEARCH_HISTORY_KEY, JSON.stringify(next))
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function clearSearchHistory() {
+  searchHistory.value = []
+  try {
+    window.localStorage.removeItem(SEARCH_HISTORY_KEY)
+  } catch {
+    // ignore
+  }
+}
+
+function applyKeywordQuick(kw: string) {
+  keywordInput.value = kw
+  activeKeyword.value = kw.trim()
+  showSuggestions.value = false
+  recordSearchHistory(activeKeyword.value)
+  page.value = 1
+  void fetchSpus()
+}
+
 function applySearch() {
   activeKeyword.value = keywordInput.value.trim()
+  showSuggestions.value = false
+  recordSearchHistory(activeKeyword.value)
   page.value = 1
   void fetchSpus()
 }
@@ -99,11 +159,24 @@ function resetFilters() {
   selectedL1Id.value = ''
   selectedL2Id.value = ''
   selectedL3Id.value = ''
+  selectedMerchantId.value = ''
+  selectedGuaranteeId.value = ''
+  minPriceYuan.value = ''
+  maxPriceYuan.value = ''
   keywordInput.value = ''
   activeKeyword.value = ''
-  sortOrder.value = 'NEWEST'
+  showSuggestions.value = false
+  sortOrder.value = 'COMPREHENSIVE'
   page.value = 1
   void fetchSpus()
+}
+
+function parseYuanToCents(raw: string): number | undefined {
+  const trimmed = raw.trim()
+  if (!trimmed) return undefined
+  const num = Number(trimmed)
+  if (!Number.isFinite(num) || num < 0) return undefined
+  return Math.round(num * 100)
 }
 
 async function fetchCategories() {
@@ -121,21 +194,57 @@ async function fetchSpus() {
   loading.value = true
   errorMessage.value = ''
   try {
-    const res = await api.listSpus({
+    const query = {
       page: page.value,
       pageSize,
       categoryId: activeCategoryId.value,
+      merchantId: selectedMerchantId.value || undefined,
       keyword: activeKeyword.value || undefined,
+      minPriceCents: parseYuanToCents(minPriceYuan.value),
+      maxPriceCents: parseYuanToCents(maxPriceYuan.value),
+      guaranteeId: selectedGuaranteeId.value || undefined,
       sort: sortOrder.value,
-    })
-    spus.value = res.items
-    total.value = res.total
+    }
+    if (typeof api.searchSpus === 'function') {
+      const res = await api.searchSpus(query)
+      spus.value = res?.items ?? []
+      total.value = res?.total ?? 0
+      facets.value = res?.facets ?? { categories: [], merchants: [], guarantees: [] }
+    } else {
+      const res = await api.listSpus(query)
+      spus.value = res?.items ?? []
+      total.value = res?.total ?? 0
+      facets.value = { categories: [], merchants: [], guarantees: [] }
+    }
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '加载商品列表失败'
   } finally {
     loading.value = false
   }
 }
+
+let suggestTimer: ReturnType<typeof setTimeout> | null = null
+watch(keywordInput, (val) => {
+  if (suggestTimer) clearTimeout(suggestTimer)
+  const kw = val.trim()
+  if (!kw || typeof api.suggestSpus !== 'function') {
+    suggestions.value = []
+    showSuggestions.value = false
+    return
+  }
+  suggestTimer = setTimeout(() => {
+    void api
+      .suggestSpus({ keyword: kw, limit: 6 })
+      .then((res) => {
+        suggestions.value = res.items
+        showSuggestions.value = res.items.length > 0
+      })
+      .catch(() => {
+        suggestions.value = []
+        showSuggestions.value = false
+      })
+  }, 200)
+})
 
 watch(activeCategoryId, () => {
   void fetchSpus()
@@ -151,6 +260,7 @@ watch(page, () => {
 })
 
 onMounted(() => {
+  loadSearchHistory()
   void fetchCategories()
   void fetchSpus()
   void api
@@ -196,11 +306,28 @@ onMounted(() => {
                 placeholder="搜索商品名称或关键字..."
                 class="pl-9"
                 data-testid="catalog-search-input"
+                @focus="showSuggestions = suggestions.length > 0"
               />
+              <div
+                v-if="showSuggestions && suggestions.length > 0"
+                class="absolute top-full right-0 left-0 z-30 mt-1 overflow-hidden rounded-xl border border-border bg-card shadow-lg"
+                data-testid="search-suggestions"
+              >
+                <button
+                  v-for="item in suggestions"
+                  :key="item.spuId"
+                  type="button"
+                  class="flex w-full items-center justify-between px-3 py-2 text-left text-xs hover:bg-muted"
+                  @click="applyKeywordQuick(item.title)"
+                >
+                  <span class="truncate font-medium text-foreground">{{ item.title }}</span>
+                  <MoneyText :cents="item.minPriceCents" class="ml-2 shrink-0 text-primary" />
+                </button>
+              </div>
             </div>
             <Button type="submit" data-testid="catalog-search-btn">搜索</Button>
             <Button
-              v-if="activeCategoryId || activeKeyword || sortOrder !== 'NEWEST'"
+              v-if="activeCategoryId || activeKeyword || selectedMerchantId || selectedGuaranteeId || minPriceYuan || maxPriceYuan || sortOrder !== 'COMPREHENSIVE'"
               type="button"
               variant="ghost"
               size="icon"
@@ -220,6 +347,108 @@ onMounted(() => {
               data-testid="catalog-sort-select"
             />
           </div>
+        </div>
+      </div>
+
+      <!-- Hot Search Keywords & Local Search History -->
+      <div
+        v-if="hotSearchSlots.length > 0 || searchHistory.length > 0"
+        class="mt-3 flex flex-wrap items-center gap-2 text-xs"
+        data-testid="search-hot-and-history"
+      >
+        <template v-if="hotSearchSlots.length > 0">
+          <span class="font-medium text-muted-foreground">热搜:</span>
+          <button
+            v-for="hot in hotSearchSlots"
+            :key="hot.id"
+            type="button"
+            class="rounded-full bg-primary/10 px-2.5 py-0.5 text-primary transition-colors hover:bg-primary/20"
+            @click="applyKeywordQuick(hot.title)"
+          >
+            {{ hot.title }}
+          </button>
+        </template>
+        <template v-if="searchHistory.length > 0">
+          <span class="ml-1 font-medium text-muted-foreground">历史:</span>
+          <button
+            v-for="hist in searchHistory"
+            :key="hist"
+            type="button"
+            class="rounded-full bg-muted px-2.5 py-0.5 text-muted-foreground transition-colors hover:text-foreground"
+            @click="applyKeywordQuick(hist)"
+          >
+            {{ hist }}
+          </button>
+          <button
+            type="button"
+            class="text-[11px] text-muted-foreground underline hover:text-foreground"
+            @click="clearSearchHistory"
+          >
+            清空
+          </button>
+        </template>
+      </div>
+
+      <!-- Faceted Filters: Price Range / Guarantees / Merchants -->
+      <div class="mt-3 flex flex-wrap items-center gap-3 border-t border-border/60 pt-3 text-xs">
+        <div class="flex items-center gap-1.5">
+          <span class="font-medium text-muted-foreground">价格区间(元)</span>
+          <Input
+            v-model="minPriceYuan"
+            type="number"
+            min="0"
+            placeholder="最低"
+            class="h-7 w-20 text-xs"
+            @keyup.enter="applySearch"
+          />
+          <span class="text-muted-foreground">-</span>
+          <Input
+            v-model="maxPriceYuan"
+            type="number"
+            min="0"
+            placeholder="最高"
+            class="h-7 w-20 text-xs"
+            @keyup.enter="applySearch"
+          />
+          <Button type="button" variant="outline" size="sm" class="h-7 px-2 text-xs" @click="applySearch">
+            应用
+          </Button>
+        </div>
+
+        <div v-if="(facets?.guarantees?.length ?? 0) > 0" class="flex flex-wrap items-center gap-1.5">
+          <span class="font-medium text-muted-foreground">服务保障</span>
+          <button
+            v-for="g in facets.guarantees"
+            :key="g.id"
+            type="button"
+            :class="cn(
+              'rounded-full px-2.5 py-0.5 transition-colors',
+              selectedGuaranteeId === g.id
+                ? 'bg-primary text-primary-foreground'
+                : 'bg-muted text-muted-foreground hover:text-foreground',
+            )"
+            @click="selectedGuaranteeId = selectedGuaranteeId === g.id ? '' : g.id; page = 1; void fetchSpus()"
+          >
+            {{ g.name }} ({{ g.count }})
+          </button>
+        </div>
+
+        <div v-if="(facets?.merchants?.length ?? 0) > 1" class="flex flex-wrap items-center gap-1.5">
+          <span class="font-medium text-muted-foreground">店铺</span>
+          <button
+            v-for="m in facets.merchants"
+            :key="m.id"
+            type="button"
+            :class="cn(
+              'rounded-full px-2.5 py-0.5 transition-colors',
+              selectedMerchantId === m.id
+                ? 'bg-primary text-primary-foreground'
+                : 'bg-muted text-muted-foreground hover:text-foreground',
+            )"
+            @click="selectedMerchantId = selectedMerchantId === m.id ? '' : m.id; page = 1; void fetchSpus()"
+          >
+            {{ m.name }} ({{ m.count }})
+          </button>
         </div>
       </div>
 
@@ -316,10 +545,116 @@ onMounted(() => {
           </button>
         </div>
       </div>
+
+      <!-- Hot Search Keywords & Local Search History -->
+      <div
+        v-if="hotSearchSlots.length > 0 || searchHistory.length > 0"
+        class="mt-3 flex flex-wrap items-center gap-2 text-xs"
+        data-testid="search-hot-and-history"
+      >
+        <template v-if="hotSearchSlots.length > 0">
+          <span class="font-medium text-muted-foreground">热搜:</span>
+          <button
+            v-for="hot in hotSearchSlots"
+            :key="hot.id"
+            type="button"
+            class="rounded-full bg-primary/10 px-2.5 py-0.5 text-primary transition-colors hover:bg-primary/20"
+            @click="applyKeywordQuick(hot.title)"
+          >
+            {{ hot.title }}
+          </button>
+        </template>
+        <template v-if="searchHistory.length > 0">
+          <span class="ml-1 font-medium text-muted-foreground">历史:</span>
+          <button
+            v-for="hist in searchHistory"
+            :key="hist"
+            type="button"
+            class="rounded-full bg-muted px-2.5 py-0.5 text-muted-foreground transition-colors hover:text-foreground"
+            @click="applyKeywordQuick(hist)"
+          >
+            {{ hist }}
+          </button>
+          <button
+            type="button"
+            class="text-[11px] text-muted-foreground underline hover:text-foreground"
+            @click="clearSearchHistory"
+          >
+            清空
+          </button>
+        </template>
+      </div>
+
+      <!-- Faceted Filters: Price Range / Guarantees / Merchants -->
+      <div class="mt-3 flex flex-wrap items-center gap-3 border-t border-border/60 pt-3 text-xs">
+        <div class="flex items-center gap-1.5">
+          <span class="font-medium text-muted-foreground">价格区间(元)</span>
+          <Input
+            v-model="minPriceYuan"
+            type="number"
+            min="0"
+            placeholder="最低"
+            class="h-7 w-20 text-xs"
+            @keyup.enter="applySearch"
+          />
+          <span class="text-muted-foreground">-</span>
+          <Input
+            v-model="maxPriceYuan"
+            type="number"
+            min="0"
+            placeholder="最高"
+            class="h-7 w-20 text-xs"
+            @keyup.enter="applySearch"
+          />
+          <Button type="button" variant="outline" size="sm" class="h-7 px-2 text-xs" @click="applySearch">
+            应用
+          </Button>
+        </div>
+
+        <div v-if="(facets?.guarantees?.length ?? 0) > 0" class="flex flex-wrap items-center gap-1.5">
+          <span class="font-medium text-muted-foreground">服务保障</span>
+          <button
+            v-for="g in facets.guarantees"
+            :key="g.id"
+            type="button"
+            :class="cn(
+              'rounded-full px-2.5 py-0.5 transition-colors',
+              selectedGuaranteeId === g.id
+                ? 'bg-primary text-primary-foreground'
+                : 'bg-muted text-muted-foreground hover:text-foreground',
+            )"
+            @click="selectedGuaranteeId = selectedGuaranteeId === g.id ? '' : g.id; page = 1; void fetchSpus()"
+          >
+            {{ g.name }} ({{ g.count }})
+          </button>
+        </div>
+
+        <div v-if="(facets?.merchants?.length ?? 0) > 1" class="flex flex-wrap items-center gap-1.5">
+          <span class="font-medium text-muted-foreground">店铺</span>
+          <button
+            v-for="m in facets.merchants"
+            :key="m.id"
+            type="button"
+            :class="cn(
+              'rounded-full px-2.5 py-0.5 transition-colors',
+              selectedMerchantId === m.id
+                ? 'bg-primary text-primary-foreground'
+                : 'bg-muted text-muted-foreground hover:text-foreground',
+            )"
+            @click="selectedMerchantId = selectedMerchantId === m.id ? '' : m.id; page = 1; void fetchSpus()"
+          >
+            {{ m.name }} ({{ m.count }})
+          </button>
+        </div>
+      </div>
     </section>
 
     <!-- Structured Light Ops Slots (Banner / Kingkong / Featured) -->
-    <section v-if="opsSlots.length > 0" class="space-y-4" data-testid="home-ops-slots">
+    <section
+      v-if="bannerSlots.length > 0 || kingkongSlots.length > 0 || featuredSlots.length > 0"
+      class="space-y-4"
+      data-testid="home-ops-slots"
+    >
       <div v-if="bannerSlots.length > 0" class="grid gap-3 md:grid-cols-2">
         <RouterLink
           v-for="banner in bannerSlots"

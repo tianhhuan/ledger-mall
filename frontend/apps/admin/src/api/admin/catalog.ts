@@ -39,6 +39,9 @@ export type GuaranteeServiceUpdateRequest = AdminSchemas['MallGuaranteeServiceUp
 export type ReviewStatus = AdminSchemas['MallReviewStatus']
 export type ProductReviewView = AdminSchemas['MallProductReviewView']
 export type ProductReviewPage = AdminSchemas['MallProductReviewPage']
+export type SearchRebuildJobView = AdminSchemas['MallSearchRebuildJobView']
+export type SearchRebuildJobPage = AdminSchemas['MallSearchRebuildJobPage']
+export type TriggerSearchRebuildRequest = AdminSchemas['MallTriggerSearchRebuildRequest']
 
 export function createAdminCatalogApi({ client, tokenStore, fetchImpl, buildUrl }: AdminApiContext) {
   return {
@@ -46,6 +49,24 @@ export function createAdminCatalogApi({ client, tokenStore, fetchImpl, buildUrl 
     async listCategories(): Promise<CategoryView[]> {
       const res = unwrapData(await client.GET('/api/v1/mall/admin/categories'))
       return res.items
+    },
+    // Search Index Rebuild
+    async listSearchRebuildJobs(query?: { page?: number; pageSize?: number }): Promise<SearchRebuildJobPage> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/admin/search/rebuild', {
+          params: { query },
+        }),
+      )
+    },
+    async triggerSearchRebuild(body?: TriggerSearchRebuildRequest): Promise<SearchRebuildJobView> {
+      return unwrapData(await client.POST('/api/v1/mall/admin/search/rebuild', { body: body ?? {} }))
+    },
+    async getSearchRebuildJob(jobNo: string): Promise<SearchRebuildJobView> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/admin/search/rebuild/{jobNo}', {
+          params: { path: { jobNo } },
+        }),
+      )
     },
     async createCategory(body: CategoryCreateRequest): Promise<CategoryView> {
       return unwrapData(await client.POST('/api/v1/mall/admin/categories', { body }))

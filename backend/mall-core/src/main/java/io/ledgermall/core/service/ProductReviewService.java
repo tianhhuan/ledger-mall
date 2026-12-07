@@ -8,6 +8,7 @@ import io.ledgermall.core.model.PageResult;
 import io.ledgermall.core.model.ProductReview;
 import io.ledgermall.core.model.ReviewStatus;
 import io.ledgermall.core.model.StoreReviewPage;
+import io.ledgermall.core.spi.MallOutboxPort;
 import io.ledgermall.core.spi.MerchantScopePolicy;
 import io.vertx.core.Future;
 import io.vertx.sqlclient.Pool;
@@ -34,6 +35,11 @@ public interface ProductReviewService {
     Future<Integer> autoReviewCompletedOrder(MallScope scope, String orderNo);
 
     static ProductReviewService create(Pool pool, MerchantScopePolicy scopePolicy, BizIdGenerator idGenerator) {
-        return new DefaultProductReviewService(pool, scopePolicy, idGenerator);
+        return new DefaultProductReviewService(pool, scopePolicy, idGenerator, null);
+    }
+
+    static ProductReviewService create(Pool pool, MerchantScopePolicy scopePolicy, BizIdGenerator idGenerator,
+                                       MallOutboxPort outboxPort) {
+        return new DefaultProductReviewService(pool, scopePolicy, idGenerator, outboxPort);
     }
 }

@@ -6,7 +6,11 @@ import io.ledgermall.core.command.ListStoreSpusQuery;
 import io.ledgermall.core.model.AuditStatus;
 import io.ledgermall.core.model.ItemType;
 import io.ledgermall.core.model.PageResult;
+import io.ledgermall.core.model.ProductSearchModels.FacetItem;
+import io.ledgermall.core.model.ProductSearchModels.ProductSuggestion;
+import io.ledgermall.core.model.ProductSearchModels.SearchFacets;
 import io.ledgermall.core.model.SaleStatus;
+import io.ledgermall.core.model.SearchProductDocument;
 import io.ledgermall.core.model.Sku;
 import io.ledgermall.core.model.SkuStatus;
 import io.ledgermall.core.model.SkuWithStock;
@@ -20,6 +24,8 @@ import io.vertx.sqlclient.SqlClient;
 import io.vertx.sqlclient.SqlConnection;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -276,7 +282,7 @@ final class ProductRepository {
         if (categoryPath != null) {
             from.append(" JOIN mall_category c ON c.id = s.category_id AND c.tenant_id = s.tenant_id");
         }
-        if (spec.sortOrder() == SpuSortOrder.SALES_DESC) {
+        if (spec.sortOrder() == SpuSortOrder.SALES_DESC || spec.sortOrder() == SpuSortOrder.COMPREHENSIVE) {
             from.append("""
                      LEFT JOIN (
                         SELECT k.spu_id, COALESCE(SUM(inv.sold_qty), 0) AS total_sold
@@ -285,6 +291,17 @@ final class ProductRepository {
                         WHERE k.tenant_id = ? AND k.status = 'ACTIVE'
                         GROUP BY k.spu_id
                     ) sales ON sales.spu_id = s.id
+                    """);
+            args.add(tenantId);
+        }
+        if (spec.sortOrder() == SpuSortOrder.RATING_DESC) {
+            from.append("""
+                     LEFT JOIN (
+                        SELECT r.spu_id, COUNT(*) AS review_cnt, COALESCE(AVG(r.rating), 0) AS avg_rating
+                        FROM mall_product_review r
+                        WHERE r.tenant_id = ? AND r.status = 'PUBLISHED'
+                        GROUP BY r.spu_id
+                    ) rev ON rev.spu_id = s.id
                     """);
             args.add(tenantId);
         }
@@ -298,6 +315,25 @@ final class ProductRepository {
             where.append(" AND s.merchant_id = ?");
             args.add(spec.merchantId());
         }
+        if (spec.minPriceCents() != null) {
+            where.append(" AND s.min_price_cents >= ?");
+            args.add(spec.minPriceCents());
+        }
+        if (spec.maxPriceCents() != null) {
+            where.append(" AND s.min_price_cents <= ?");
+            args.add(spec.maxPriceCents());
+        }
+        if (spec.guaranteeIds() != null && !spec.guaranteeIds().isEmpty()) {
+            String marks = String.join(",", Collections.nCopies(spec.guaranteeIds().size(), "?"));
+            where.append("""
+                     AND EXISTS (
+                        SELECT 1 FROM mall_spu_guarantee sg
+                        WHERE sg.tenant_id = s.tenant_id AND sg.spu_id = s.id
+                          AND sg.guarantee_id IN (%s)
+                    )
+                    """.formatted(marks));
+            args.addAll(spec.guaranteeIds());
+        }
         if (spec.keyword() != null && !spec.keyword().isBlank()) {
             String pattern = "%" + escapeLike(spec.keyword().strip()) + "%";
             where.append(" AND (s.title LIKE ? OR s.subtitle LIKE ?)");
@@ -306,9 +342,11 @@ final class ProductRepository {
         }
 
         String orderBy = switch (spec.sortOrder()) {
+            case COMPREHENSIVE -> " ORDER BY COALESCE(sales.total_sold, 0) DESC, s.id DESC";
             case PRICE_ASC -> " ORDER BY s.min_price_cents ASC, s.id DESC";
             case PRICE_DESC -> " ORDER BY s.min_price_cents DESC, s.id DESC";
             case SALES_DESC -> " ORDER BY COALESCE(sales.total_sold, 0) DESC, s.id DESC";
+            case RATING_DESC -> " ORDER BY COALESCE(rev.avg_rating, 0) DESC, COALESCE(rev.review_cnt, 0) DESC, s.id DESC";
             case NEWEST -> " ORDER BY s.id DESC";
         };
 
@@ -325,6 +363,263 @@ final class ProductRepository {
             return query(client, dataSql, pageArgs.toArray())
                     .map(rs -> new PageResult<>(rows(rs, ProductRepository::mapSpu), total, spec.page(), spec.pageSize()));
         });
+    }
+
+    Future<List<ProductSuggestion>> suggestStorefront(SqlClient client, String tenantId, String keyword, int limit) {
+        if (keyword == null || keyword.isBlank()) {
+            return Future.succeededFuture(List.of());
+        }
+        String pattern = "%" + escapeLike(keyword.strip()) + "%";
+        int safeLimit = Math.max(1, Math.min(20, limit));
+        return query(client, """
+                SELECT s.id, s.title, s.min_price_cents, s.main_image_url
+                FROM mall_spu s
+                WHERE s.tenant_id = ? AND s.sale_status = 'ON_SALE' AND s.audit_status = 'APPROVED'
+                  AND (s.title LIKE ? OR s.subtitle LIKE ?)
+                ORDER BY s.id DESC
+                LIMIT ?
+                """, tenantId, pattern, pattern, safeLimit)
+                .map(rs -> rows(rs, row -> new ProductSuggestion(
+                        row.getLong("id"),
+                        row.getString("title"),
+                        row.getLong("min_price_cents"),
+                        row.getString("main_image_url"))));
+    }
+
+    Future<SearchFacets> computeStoreFacets(SqlClient client, String tenantId, ListStoreSpusQuery spec) {
+        var catWhere = new StringBuilder(
+                " WHERE s.tenant_id = ? AND s.sale_status = 'ON_SALE' AND s.audit_status = 'APPROVED' AND c.status = 'ACTIVE'");
+        var args = new ArrayList<Object>();
+        args.add(tenantId);
+        if (spec.keyword() != null && !spec.keyword().isBlank()) {
+            String pattern = "%" + escapeLike(spec.keyword().strip()) + "%";
+            catWhere.append(" AND (s.title LIKE ? OR s.subtitle LIKE ?)");
+            args.add(pattern);
+            args.add(pattern);
+        }
+        if (spec.minPriceCents() != null) {
+            catWhere.append(" AND s.min_price_cents >= ?");
+            args.add(spec.minPriceCents());
+        }
+        if (spec.maxPriceCents() != null) {
+            catWhere.append(" AND s.min_price_cents <= ?");
+            args.add(spec.maxPriceCents());
+        }
+
+        Future<List<FacetItem>> catFuture = query(client, """
+                SELECT c.id, c.name, COUNT(DISTINCT s.id) AS cnt
+                FROM mall_spu s
+                JOIN mall_category c ON c.id = s.category_id AND c.tenant_id = s.tenant_id
+                """ + catWhere + " GROUP BY c.id, c.name ORDER BY cnt DESC, c.id ASC LIMIT 30", args.toArray())
+                .map(rs -> rows(rs, r -> new FacetItem(r.getLong("id"), r.getString("name"), r.getLong("cnt"))));
+
+        var mchWhere = new StringBuilder(
+                " WHERE s.tenant_id = ? AND s.sale_status = 'ON_SALE' AND s.audit_status = 'APPROVED'");
+        var mchArgs = new ArrayList<Object>();
+        mchArgs.add(tenantId);
+        if (spec.keyword() != null && !spec.keyword().isBlank()) {
+            String pattern = "%" + escapeLike(spec.keyword().strip()) + "%";
+            mchWhere.append(" AND (s.title LIKE ? OR s.subtitle LIKE ?)");
+            mchArgs.add(pattern);
+            mchArgs.add(pattern);
+        }
+        Future<List<FacetItem>> mchFuture = query(client, """
+                SELECT m.id, m.merchant_name AS name, COUNT(DISTINCT s.id) AS cnt
+                FROM mall_spu s
+                JOIN mall_merchant m ON m.id = s.merchant_id AND m.tenant_id = s.tenant_id
+                """ + mchWhere + " GROUP BY m.id, m.merchant_name ORDER BY cnt DESC, m.id ASC LIMIT 30", mchArgs.toArray())
+                .map(rs -> rows(rs, r -> new FacetItem(r.getLong("id"), r.getString("name"), r.getLong("cnt"))));
+
+        Future<List<FacetItem>> gFuture = query(client, """
+                SELECT gs.id, gs.name, COUNT(DISTINCT sg.spu_id) AS cnt
+                FROM mall_spu_guarantee sg
+                JOIN mall_guarantee_service gs ON gs.id = sg.guarantee_id AND gs.tenant_id = sg.tenant_id
+                JOIN mall_spu s ON s.id = sg.spu_id AND s.tenant_id = sg.tenant_id
+                WHERE s.tenant_id = ? AND s.sale_status = 'ON_SALE' AND s.audit_status = 'APPROVED'
+                  AND gs.status = 'ACTIVE'
+                GROUP BY gs.id, gs.name
+                ORDER BY cnt DESC, gs.id ASC
+                LIMIT 30
+                """, tenantId)
+                .map(rs -> rows(rs, r -> new FacetItem(r.getLong("id"), r.getString("name"), r.getLong("cnt"))));
+
+        return Future.all(catFuture, mchFuture, gFuture)
+                .map(all -> new SearchFacets(all.resultAt(0), all.resultAt(1), all.resultAt(2)));
+    }
+
+    Future<Long> countAllSpus(SqlClient client, String tenantId) {
+        return first(client, "SELECT COUNT(*) AS cnt FROM mall_spu WHERE tenant_id = ?", tenantId)
+                .map(row -> row == null ? 0L : row.getLong("cnt"));
+    }
+
+    Future<List<SearchProductDocument>> loadSearchDocumentsBySpuIds(SqlClient client, String tenantId, List<Long> spuIds) {
+        if (spuIds == null || spuIds.isEmpty()) {
+            return Future.succeededFuture(List.of());
+        }
+        String marks = String.join(",", Collections.nCopies(spuIds.size(), "?"));
+        var args = new ArrayList<Object>(spuIds.size() + 1);
+        args.add(tenantId);
+        args.addAll(spuIds);
+        return query(client, """
+                SELECT s.id, s.tenant_id, s.merchant_id, COALESCE(m.merchant_name, '') AS merchant_name,
+                       s.spu_code, s.category_id, COALESCE(c.path, '') AS category_path,
+                       COALESCE(c.name, '') AS category_name, COALESCE(c.status, 'ACTIVE') AS category_status,
+                       s.title, s.subtitle, s.main_image_url, s.item_type, s.sale_status, s.audit_status,
+                       s.min_price_cents, s.max_price_cents, s.version, s.created_at, s.updated_at,
+                       COALESCE(sales.total_sold, 0) AS sales_count,
+                       COALESCE(rev.review_cnt, 0) AS review_count,
+                       COALESCE(rev.avg_rating_x100, 0) AS rating_avg_x100
+                FROM mall_spu s
+                LEFT JOIN mall_merchant m ON m.id = s.merchant_id AND m.tenant_id = s.tenant_id
+                LEFT JOIN mall_category c ON c.id = s.category_id AND c.tenant_id = s.tenant_id
+                LEFT JOIN (
+                    SELECT k.spu_id, COALESCE(SUM(inv.sold_qty), 0) AS total_sold
+                    FROM mall_sku k
+                    LEFT JOIN mall_inventory inv ON inv.sku_id = k.id AND inv.tenant_id = k.tenant_id
+                    WHERE k.tenant_id = ? AND k.status = 'ACTIVE'
+                    GROUP BY k.spu_id
+                ) sales ON sales.spu_id = s.id
+                LEFT JOIN (
+                    SELECT r.spu_id, COUNT(*) AS review_cnt, CAST(ROUND(AVG(r.rating) * 100) AS SIGNED) AS avg_rating_x100
+                    FROM mall_product_review r
+                    WHERE r.tenant_id = ? AND r.status = 'PUBLISHED'
+                    GROUP BY r.spu_id
+                ) rev ON rev.spu_id = s.id
+                WHERE s.tenant_id = ? AND s.id IN (%s)
+                ORDER BY s.id ASC
+                """.formatted(marks), prependTenantArgs(tenantId, args))
+                .compose(rs -> hydrateSearchDocGuarantees(client, tenantId, rs));
+    }
+
+    Future<List<SearchProductDocument>> loadSearchDocumentBatch(SqlClient client, String tenantId,
+                                                                long afterSpuId, int limit) {
+        int safeLimit = Math.max(1, Math.min(500, limit));
+        return query(client, """
+                SELECT s.id, s.tenant_id, s.merchant_id, COALESCE(m.merchant_name, '') AS merchant_name,
+                       s.spu_code, s.category_id, COALESCE(c.path, '') AS category_path,
+                       COALESCE(c.name, '') AS category_name, COALESCE(c.status, 'ACTIVE') AS category_status,
+                       s.title, s.subtitle, s.main_image_url, s.item_type, s.sale_status, s.audit_status,
+                       s.min_price_cents, s.max_price_cents, s.version, s.created_at, s.updated_at,
+                       COALESCE(sales.total_sold, 0) AS sales_count,
+                       COALESCE(rev.review_cnt, 0) AS review_count,
+                       COALESCE(rev.avg_rating_x100, 0) AS rating_avg_x100
+                FROM mall_spu s
+                LEFT JOIN mall_merchant m ON m.id = s.merchant_id AND m.tenant_id = s.tenant_id
+                LEFT JOIN mall_category c ON c.id = s.category_id AND c.tenant_id = s.tenant_id
+                LEFT JOIN (
+                    SELECT k.spu_id, COALESCE(SUM(inv.sold_qty), 0) AS total_sold
+                    FROM mall_sku k
+                    LEFT JOIN mall_inventory inv ON inv.sku_id = k.id AND inv.tenant_id = k.tenant_id
+                    WHERE k.tenant_id = ? AND k.status = 'ACTIVE'
+                    GROUP BY k.spu_id
+                ) sales ON sales.spu_id = s.id
+                LEFT JOIN (
+                    SELECT r.spu_id, COUNT(*) AS review_cnt, CAST(ROUND(AVG(r.rating) * 100) AS SIGNED) AS avg_rating_x100
+                    FROM mall_product_review r
+                    WHERE r.tenant_id = ? AND r.status = 'PUBLISHED'
+                    GROUP BY r.spu_id
+                ) rev ON rev.spu_id = s.id
+                WHERE s.tenant_id = ? AND s.id > ?
+                ORDER BY s.id ASC
+                LIMIT ?
+                """, tenantId, tenantId, tenantId, afterSpuId, safeLimit)
+                .compose(rs -> hydrateSearchDocGuarantees(client, tenantId, rs));
+    }
+
+    private static Object[] prependTenantArgs(String tenantId, List<Object> rest) {
+        var all = new ArrayList<Object>(rest.size() + 2);
+        all.add(tenantId);
+        all.add(tenantId);
+        all.addAll(rest);
+        return all.toArray();
+    }
+
+    private Future<List<SearchProductDocument>> hydrateSearchDocGuarantees(
+            SqlClient client, String tenantId, io.vertx.sqlclient.RowSet<Row> rs) {
+        if (rs.size() == 0) {
+            return Future.succeededFuture(List.of());
+        }
+        var spuIds = new ArrayList<Long>(rs.size());
+        var rawRows = new ArrayList<Row>(rs.size());
+        for (Row row : rs) {
+            rawRows.add(row);
+            spuIds.add(row.getLong("id"));
+        }
+        String marks = String.join(",", Collections.nCopies(spuIds.size(), "?"));
+        var gArgs = new ArrayList<Object>(spuIds.size() + 1);
+        gArgs.add(tenantId);
+        gArgs.addAll(spuIds);
+        return query(client, """
+                SELECT sg.spu_id, gs.id AS guarantee_id, gs.name AS guarantee_name
+                FROM mall_spu_guarantee sg
+                JOIN mall_guarantee_service gs ON gs.id = sg.guarantee_id AND gs.tenant_id = sg.tenant_id
+                WHERE sg.tenant_id = ? AND gs.status = 'ACTIVE' AND sg.spu_id IN (%s)
+                ORDER BY gs.sort_order ASC, gs.id ASC
+                """.formatted(marks), gArgs.toArray()).map(gRows -> {
+            Map<Long, List<Long>> gIdsMap = new LinkedHashMap<>();
+            Map<Long, List<String>> gNamesMap = new LinkedHashMap<>();
+            for (Row gr : gRows) {
+                long spuId = gr.getLong("spu_id");
+                gIdsMap.computeIfAbsent(spuId, k -> new ArrayList<>()).add(gr.getLong("guarantee_id"));
+                gNamesMap.computeIfAbsent(spuId, k -> new ArrayList<>()).add(gr.getString("guarantee_name"));
+            }
+            var docs = new ArrayList<SearchProductDocument>(rawRows.size());
+            for (Row row : rawRows) {
+                long spuId = row.getLong("id");
+                long categoryId = row.getLong("category_id");
+                List<Long> categoryIds = parseCategoryPathIds(row.getString("category_path"), categoryId);
+                Instant createdAt = instant(row, "created_at");
+                Instant updatedAt = instant(row, "updated_at");
+                docs.add(new SearchProductDocument(
+                        spuId,
+                        row.getString("tenant_id"),
+                        row.getLong("merchant_id"),
+                        row.getString("merchant_name"),
+                        row.getString("spu_code"),
+                        categoryId,
+                        categoryIds,
+                        row.getString("category_name"),
+                        row.getString("title"),
+                        row.getString("subtitle"),
+                        row.getString("main_image_url"),
+                        ItemType.valueOf(row.getString("item_type")),
+                        SaleStatus.valueOf(row.getString("sale_status")),
+                        AuditStatus.valueOf(row.getString("audit_status")),
+                        row.getLong("min_price_cents"),
+                        row.getLong("max_price_cents"),
+                        row.getLong("sales_count"),
+                        row.getLong("review_count"),
+                        ((Number) row.getValue("rating_avg_x100")).intValue(),
+                        gIdsMap.getOrDefault(spuId, List.of()),
+                        gNamesMap.getOrDefault(spuId, List.of()),
+                        row.getLong("version"),
+                        createdAt == null ? 0L : createdAt.toEpochMilli(),
+                        updatedAt == null ? 0L : updatedAt.toEpochMilli()));
+            }
+            return docs;
+        });
+    }
+
+    private static List<Long> parseCategoryPathIds(String path, long selfCategoryId) {
+        var ids = new ArrayList<Long>();
+        if (path != null && !path.isBlank()) {
+            for (String part : path.split("/")) {
+                if (!part.isBlank()) {
+                    try {
+                        long id = Long.parseLong(part.strip());
+                        if (id > 0 && !ids.contains(id)) {
+                            ids.add(id);
+                        }
+                    } catch (NumberFormatException ignored) {
+                        // ignore non-numeric segments
+                    }
+                }
+            }
+        }
+        if (!ids.contains(selfCategoryId)) {
+            ids.add(selfCategoryId);
+        }
+        return ids;
     }
 
     Future<StoreShop> findStoreShop(SqlClient client, String tenantId, long merchantId) {

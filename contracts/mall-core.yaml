@@ -214,22 +214,140 @@ paths:
         schema:
           type: string
           maxLength: 100
+      - name: minPriceCents
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
+          minimum: 0
+      - name: maxPriceCents
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
+          minimum: 0
+      - name: guaranteeId
+        in: query
+        required: false
+        schema:
+          $ref: '#/components/schemas/Id'
       - name: sort
         in: query
         required: false
         schema:
           type: string
           enum:
+          - COMPREHENSIVE
           - NEWEST
           - PRICE_ASC
           - PRICE_DESC
           - SALES_DESC
+          - RATING_DESC
       responses:
         '200':
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/MallSpuPage'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/spus/search:
+    get:
+      operationId: mallSearchStoreSpus
+      summary: Storefront 分面商品检索（支持 Meilisearch 与 MySQL 自动降级）
+      x-extension: true
+      security: [
+        ]
+      parameters:
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/PageSize'
+      - name: categoryId
+        in: query
+        required: false
+        schema:
+          $ref: '#/components/schemas/Id'
+      - name: merchantId
+        in: query
+        required: false
+        schema:
+          $ref: '#/components/schemas/Id'
+      - name: keyword
+        in: query
+        required: false
+        schema:
+          type: string
+          maxLength: 100
+      - name: minPriceCents
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
+          minimum: 0
+      - name: maxPriceCents
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
+          minimum: 0
+      - name: guaranteeId
+        in: query
+        required: false
+        schema:
+          $ref: '#/components/schemas/Id'
+      - name: sort
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - COMPREHENSIVE
+          - NEWEST
+          - PRICE_ASC
+          - PRICE_DESC
+          - SALES_DESC
+          - RATING_DESC
+      responses:
+        '200':
+          description: 检索成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallStoreSearchResponse'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/spus/suggest:
+    get:
+      operationId: mallSuggestStoreSpus
+      summary: Storefront 搜索输入联想补全
+      x-extension: true
+      security: [
+        ]
+      parameters:
+      - name: keyword
+        in: query
+        required: false
+        schema:
+          type: string
+          maxLength: 100
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 20
+          default: 8
+      responses:
+        '200':
+          description: 联想成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallSearchSuggestResponse'
         default:
           $ref: '#/components/responses/Error'
   /api/v1/mall/shops/{merchantId}:
@@ -279,16 +397,37 @@ paths:
         schema:
           type: string
           maxLength: 100
+      - name: minPriceCents
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
+          minimum: 0
+      - name: maxPriceCents
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
+          minimum: 0
+      - name: guaranteeId
+        in: query
+        required: false
+        schema:
+          $ref: '#/components/schemas/Id'
       - name: sort
         in: query
         required: false
         schema:
           type: string
           enum:
+          - COMPREHENSIVE
           - NEWEST
           - PRICE_ASC
           - PRICE_DESC
           - SALES_DESC
+          - RATING_DESC
       responses:
         '200':
           content:
@@ -4083,6 +4222,79 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MallRiskPoliciesResponse'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/search/rebuild:
+    get:
+      tags:
+        - MallAdminOps
+      operationId: mallAdminListSearchRebuildJobs
+      summary: 分页查询商品搜索索引全量重建任务与当前检索引擎
+      x-extension: true
+      x-permission: mall:search:read
+      security:
+        - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallSearchRebuildJobPage'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      tags:
+        - MallAdminOps
+      operationId: mallAdminTriggerSearchRebuild
+      summary: 幂等触发商品搜索索引全量重建
+      x-extension: true
+      x-permission: mall:search:write
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallTriggerSearchRebuildRequest'
+      responses:
+        '200':
+          description: 触发成功（或命中幂等/进行中任务）。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallSearchRebuildJobView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/search/rebuild/{jobNo}:
+    get:
+      tags:
+        - MallAdminOps
+      operationId: mallAdminGetSearchRebuildJob
+      summary: 查询单次商品搜索索引重建任务进度
+      x-extension: true
+      x-permission: mall:search:read
+      security:
+        - bearerAuth: []
+      parameters:
+      - name: jobNo
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 64
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallSearchRebuildJobView'
         default:
           $ref: '#/components/responses/Error'
 components:
@@ -9023,6 +9235,7 @@ components:
       - BANNER
       - KINGKONG
       - FEATURED
+      - HOT_SEARCH
     MallOpsSlotView:
       type: object
       additionalProperties: false
@@ -10171,3 +10384,215 @@ components:
             $ref: '#/components/schemas/MallRateLimitPolicyView'
         stats:
           $ref: '#/components/schemas/MallRiskAuditStatsView'
+    MallSearchFacetItemView:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - count
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        name:
+          type: string
+        count:
+          type: integer
+          format: int64
+          minimum: 0
+    MallSearchFacetsView:
+      type: object
+      additionalProperties: false
+      required:
+        - categories
+        - merchants
+        - guarantees
+      properties:
+        categories:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallSearchFacetItemView'
+        merchants:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallSearchFacetItemView'
+        guarantees:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallSearchFacetItemView'
+    MallStoreSearchResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - total
+        - page
+        - pageSize
+        - engine
+        - facets
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallSpuView'
+        total:
+          type: integer
+          format: int64
+          minimum: 0
+        page:
+          type: integer
+          minimum: 1
+        pageSize:
+          type: integer
+          minimum: 1
+        engine:
+          type: string
+          enum:
+            - MEILISEARCH
+            - MYSQL
+        facets:
+          $ref: '#/components/schemas/MallSearchFacetsView'
+    MallSearchSuggestItemView:
+      type: object
+      additionalProperties: false
+      required:
+        - spuId
+        - title
+        - minPriceCents
+      properties:
+        spuId:
+          $ref: '#/components/schemas/Id'
+        title:
+          type: string
+        minPriceCents:
+          type: integer
+          format: int64
+          minimum: 0
+        mainImageUrl:
+          type: string
+          nullable: true
+    MallSearchSuggestResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - engine
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallSearchSuggestItemView'
+        engine:
+          type: string
+          enum:
+            - MEILISEARCH
+            - MYSQL
+    MallTriggerSearchRebuildRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        idempotencyKey:
+          type: string
+          maxLength: 64
+          nullable: true
+    MallSearchRebuildJobView:
+      type: object
+      additionalProperties: false
+      required:
+        - jobNo
+        - tenantId
+        - engine
+        - status
+        - totalCount
+        - processedCount
+        - syncedCount
+        - deletedCount
+        - failedCount
+        - createdAt
+        - updatedAt
+      properties:
+        jobNo:
+          type: string
+        tenantId:
+          type: string
+        idempotencyKey:
+          type: string
+          nullable: true
+        engine:
+          type: string
+          enum:
+            - MEILISEARCH
+            - MYSQL
+        status:
+          type: string
+          enum:
+            - PENDING
+            - RUNNING
+            - COMPLETED
+            - FAILED
+        totalCount:
+          type: integer
+          format: int64
+          minimum: 0
+        processedCount:
+          type: integer
+          format: int64
+          minimum: 0
+        syncedCount:
+          type: integer
+          format: int64
+          minimum: 0
+        deletedCount:
+          type: integer
+          format: int64
+          minimum: 0
+        failedCount:
+          type: integer
+          format: int64
+          minimum: 0
+        lastError:
+          type: string
+          nullable: true
+        startedAt:
+          type: string
+          format: date-time
+          nullable: true
+        finishedAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    MallSearchRebuildJobPage:
+      type: object
+      additionalProperties: false
+      required:
+        - engine
+        - items
+        - total
+        - page
+        - pageSize
+      properties:
+        engine:
+          type: string
+          enum:
+            - MEILISEARCH
+            - MYSQL
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallSearchRebuildJobView'
+        total:
+          type: integer
+          format: int64
+          minimum: 0
+        page:
+          type: integer
+          minimum: 1
+        pageSize:
+          type: integer
+          minimum: 1

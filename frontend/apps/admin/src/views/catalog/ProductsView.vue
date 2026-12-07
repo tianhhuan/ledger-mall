@@ -31,6 +31,7 @@ import type {
   AuditStatus,
   CategoryView,
   SaleStatus,
+  SearchRebuildJobView,
   ShippingTemplateDetailView,
   SpuDetailView,
   SpuView,
@@ -64,7 +65,40 @@ const filters = reactive({
 
 const canWrite = computed(() => auth.hasPermission('mall:product:write'))
 const canAudit = computed(() => auth.hasPermission('mall:product:audit'))
+const canSearchRead = computed(() => auth.hasPermission('mall:search:read'))
+const canSearchWrite = computed(() => auth.hasPermission('mall:search:write'))
 const categoryMap = computed(() => new Map(categories.value.map((c) => [c.id, c])))
+
+const searchEngine = ref<string>('MYSQL')
+const latestRebuildJob = ref<SearchRebuildJobView | null>(null)
+const rebuilding = ref(false)
+
+async function fetchSearchRebuildStatus() {
+  if (!canSearchRead.value) return
+  try {
+    const res = await api.listSearchRebuildJobs({ page: 1, pageSize: 1 })
+    searchEngine.value = res.engine
+    latestRebuildJob.value = res.items[0] ?? null
+  } catch {
+    // ignore if module disabled
+  }
+}
+
+async function triggerSearchRebuild() {
+  if (rebuilding.value) return
+  rebuilding.value = true
+  try {
+    const job = await api.triggerSearchRebuild({ idempotencyKey: `ui-${Date.now()}` })
+    latestRebuildJob.value = job
+    searchEngine.value = job.engine
+    toast.success(`已触发全量索引重建 (${job.jobNo})`)
+    setTimeout(() => void fetchSearchRebuildStatus(), 1500)
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : '触发索引重建失败')
+  } finally {
+    rebuilding.value = false
+  }
+}
 
 const createOpen = ref(false)
 const editOpen = ref(false)
@@ -205,7 +239,7 @@ async function handleForceOffShelf(spu: SpuView) {
 
 onMounted(async () => {
   await fetchSupportOptions()
-  await fetchSpus()
+  await Promise.all([fetchSpus(), fetchSearchRebuildStatus()])
 })
 </script>
 
@@ -220,6 +254,21 @@ onMounted(async () => {
       </div>
 
       <div class="flex flex-wrap items-center gap-2.5">
+        <Badge v-if="canSearchRead" variant="outline" class="font-mono text-xs">
+          检索引擎: {{ searchEngine }}
+        </Badge>
+        <Button
+          v-if="canSearchWrite"
+          type="button"
+          variant="outline"
+          size="sm"
+          :disabled="rebuilding"
+          data-testid="search-rebuild-btn"
+          @click="triggerSearchRebuild"
+        >
+          <RefreshCw :class="{ 'animate-spin': rebuilding }" />
+          重建搜索索引
+        </Button>
         <Button type="button" variant="outline" size="sm" :disabled="loading" @click="fetchSpus">
           <RefreshCw :class="{ 'animate-spin': loading }" />
           刷新列表

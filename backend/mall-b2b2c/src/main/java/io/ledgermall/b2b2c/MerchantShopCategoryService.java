@@ -278,7 +278,7 @@ public final class MerchantShopCategoryService {
                     case PRICE_ASC -> " ORDER BY s.min_price_cents ASC, s.id DESC";
                     case PRICE_DESC -> " ORDER BY s.min_price_cents DESC, s.id DESC";
                     case SALES_DESC -> " ORDER BY COALESCE(sales.total_sold, 0) DESC, s.id DESC";
-                    case NEWEST -> " ORDER BY s.id DESC";
+                    case COMPREHENSIVE, NEWEST, RATING_DESC -> " ORDER BY s.id DESC";
                 };
                 String countSql = "SELECT COUNT(*) AS cnt" + from + where;
                 var pageArgs = new ArrayList<Object>(args);
