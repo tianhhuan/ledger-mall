@@ -39,6 +39,11 @@ import {
   signHmacSha256Hex,
 } from '@/utils/paymentCrypto'
 import { qrTextToSvgDataUri } from '@/utils/qrSvg'
+import {
+  detectPayEnvironment,
+  extractWechatJsapiParams,
+  invokeWechatJsapiPay,
+} from '@/utils/wechat'
 
 const route = useRoute()
 const router = useRouter()
@@ -93,6 +98,24 @@ const redirectActionUrl = computed(() => {
 const isRealOnlineChannel = computed(
   () => payChannel.value === 'WECHAT_PAY' || payChannel.value === 'ALIPAY',
 )
+const payEnvironment = computed(() => detectPayEnvironment())
+const jsapiParams = computed(() => extractWechatJsapiParams(paymentParams.value))
+const jsapiInvoking = ref(false)
+const showWechatJsapiAction = computed(
+  () =>
+    payChannel.value === 'WECHAT_PAY' &&
+    Boolean(jsapiParams.value) &&
+    (payEnvironment.value === 'WECHAT_BROWSER' || tradeType.value === 'JSAPI'),
+)
+const mobileExternalPayLabel = computed(() => {
+  if (payChannel.value === 'WECHAT_PAY' && tradeType.value === 'H5') {
+    return '拉起微信 H5 支付'
+  }
+  if (payChannel.value === 'ALIPAY' && tradeType.value === 'WAP') {
+    return '拉起支付宝手机支付 (WAP)'
+  }
+  return `前往 ${payChannel.value} 官方收银台完成支付`
+})
 
 const effectivePayStatus = computed(() => {
   if (payOrder.value) return payOrder.value.status
@@ -166,6 +189,25 @@ async function pollPayStatus(manual = false) {
     }
   } finally {
     if (manual) refreshing.value = false
+  }
+}
+
+async function handleWechatJsapiPay() {
+  if (!jsapiParams.value || jsapiInvoking.value) return
+  payError.value = ''
+  jsapiInvoking.value = true
+  try {
+    const result = await invokeWechatJsapiPay(jsapiParams.value)
+    if (result.status === 'ok') {
+      toast.success('微信支付已提交，正在确认支付结果')
+      await pollPayStatus(true)
+    } else if (result.status === 'cancel') {
+      toast.info(result.message || '已取消微信支付')
+    } else {
+      payError.value = result.message || '微信 JSAPI 支付失败'
+    }
+  } finally {
+    jsapiInvoking.value = false
   }
 }
 
@@ -360,24 +402,48 @@ onUnmounted(() => {
 
           <div v-if="redirectActionUrl" class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-background p-4">
             <div class="min-w-0 flex-1">
-              <p class="text-sm font-medium text-foreground">前往 {{ payChannel }} 官方收银台完成支付</p>
+              <p class="text-sm font-medium text-foreground" data-testid="pay-redirect-title">
+                {{ mobileExternalPayLabel }}
+              </p>
               <p class="mt-0.5 truncate font-mono text-xs text-muted-foreground">{{ redirectActionUrl }}</p>
             </div>
             <a
               :href="redirectActionUrl"
-              target="_blank"
+              :target="payEnvironment === 'DESKTOP_BROWSER' ? '_blank' : '_self'"
               rel="noopener noreferrer"
-              data-testid="pay-redirect-link"
+              :data-testid="
+                payChannel === 'WECHAT_PAY' && tradeType === 'H5'
+                  ? 'mobile-h5-pay-btn'
+                  : payChannel === 'ALIPAY' && tradeType === 'WAP'
+                    ? 'mobile-wap-pay-btn'
+                    : 'pay-redirect-link'
+              "
               class="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-xs font-medium text-primary-foreground"
             >
               <ExternalLink class="size-3.5" />
-              立即前往支付
+              {{ payEnvironment === 'MOBILE_BROWSER' ? mobileExternalPayLabel : '立即前往支付' }}
             </a>
           </div>
 
-          <div v-if="paymentParams" data-testid="pay-jsapi-params" class="rounded-xl border border-border bg-background p-4">
+          <div v-if="paymentParams" data-testid="pay-jsapi-params" class="space-y-3 rounded-xl border border-border bg-background p-4">
+            <div v-if="showWechatJsapiAction" class="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p class="text-sm font-medium text-foreground">微信内置浏览器 JSAPI 支付</p>
+                <p class="text-xs text-muted-foreground">调用 WeixinJSBridge 拉起微信收银台完成付款</p>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                :disabled="jsapiInvoking"
+                data-testid="wechat-jsapi-pay-btn"
+                @click="handleWechatJsapiPay"
+              >
+                <CreditCard class="size-3.5" />
+                {{ jsapiInvoking ? '正在拉起微信支付...' : '立即微信支付 (JSAPI)' }}
+              </Button>
+            </div>
             <p class="text-xs font-medium text-foreground">客户端拉起参数（JSAPI / SDK Payment Params）</p>
-            <pre class="mt-2 overflow-x-auto rounded bg-muted/60 p-3 font-mono text-xs">{{ JSON.stringify(paymentParams, null, 2) }}</pre>
+            <pre class="overflow-x-auto rounded bg-muted/60 p-3 font-mono text-xs">{{ JSON.stringify(paymentParams, null, 2) }}</pre>
           </div>
         </CardContent>
       </Card>

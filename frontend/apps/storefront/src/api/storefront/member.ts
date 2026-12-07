@@ -25,6 +25,11 @@ export type PlatformAgreementListResponse = MallSchemas['MallAgreementListRespon
 export type CaptchaIssueResponse = MallSchemas['MallCaptchaIssueResponse']
 export type CaptchaVerifyResponse = MallSchemas['MallCaptchaVerifyResponse']
 export type CaptchaPolicyView = MallSchemas['MallCaptchaPolicyView']
+export type OAuthProvider = MallSchemas['MallOauthProvider']
+export type MemberOauthBindingView = MallSchemas['MallMemberOauthBindingView']
+export type WechatAuthorizeUrlResponse = MallSchemas['MallWechatAuthorizeUrlResponse']
+export type WechatOAuthLoginResponse = MallSchemas['MallWechatOAuthLoginResponse']
+export type WechatQuickBindRequest = MallSchemas['MallWechatQuickBindRequest']
 
 export function createStorefrontMemberApi({ client, fetchImpl, buildUrl }: StorefrontApiContext) {
   return {
@@ -192,6 +197,55 @@ export function createStorefrontMemberApi({ client, fetchImpl, buildUrl }: Store
     },
     async getCaptchaPolicy(): Promise<CaptchaPolicyView> {
       return unwrapData(await client.GET('/api/v1/mall/risk/captcha-policy'))
+    },
+
+    // WeChat OAuth2 & Account Binding
+    async getWechatAuthorizeUrl(params: {
+      redirectUri: string
+      scope?: 'snsapi_base' | 'snsapi_userinfo'
+      state?: string
+    }): Promise<WechatAuthorizeUrlResponse> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/auth/wechat/authorize-url', {
+          params: { query: params },
+        }),
+      )
+    },
+    async wechatMpLogin(code: string, channel?: MallChannel): Promise<WechatOAuthLoginResponse> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/auth/wechat/mp/login', {
+          body: { code, channel },
+        }),
+      )
+    },
+    async wechatMiniappLogin(code: string, channel?: MallChannel): Promise<WechatOAuthLoginResponse> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/auth/wechat/miniapp/login', {
+          body: { code, channel },
+        }),
+      )
+    },
+    async wechatQuickBind(body: WechatQuickBindRequest): Promise<WechatOAuthLoginResponse> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/auth/wechat/quick-bind', { body }),
+      )
+    },
+    async listMemberOauthBindings(): Promise<MallSchemas['MallMemberOauthBindingListResponse']> {
+      return unwrapData(await client.GET('/api/v1/mall/members/me/oauth-bindings'))
+    },
+    async bindMemberWechat(code: string, provider: OAuthProvider = 'WECHAT_MP'): Promise<MemberOauthBindingView> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/members/me/oauth-bindings/wechat', {
+          body: { provider, code },
+        }),
+      )
+    },
+    async unbindMemberWechat(provider: OAuthProvider): Promise<MallSchemas['MallUnbindOauthResponse']> {
+      return unwrapData(
+        await client.DELETE('/api/v1/mall/members/me/oauth-bindings/{provider}', {
+          params: { path: { provider } },
+        }),
+      )
     },
   }
 }

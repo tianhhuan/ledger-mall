@@ -101,6 +101,170 @@
         }
       }
     },
+    "/api/v1/mall/auth/wechat/authorize-url" : {
+      "get" : {
+        "operationId" : "mallGetWechatAuthorizeUrl",
+        "x-extension" : true,
+        "security" : [ ],
+        "parameters" : [ {
+          "name" : "redirectUri",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "minLength" : 1,
+            "maxLength" : 512
+          }
+        }, {
+          "name" : "scope",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "snsapi_base", "snsapi_userinfo" ]
+          }
+        }, {
+          "name" : "state",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 128
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallWechatAuthorizeUrlResponse"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/auth/wechat/mp/login" : {
+      "post" : {
+        "operationId" : "mallWechatMpLogin",
+        "x-extension" : true,
+        "security" : [ ],
+        "requestBody" : {
+          "required" : true,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MallWechatCodeLoginRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "headers" : {
+              "Cache-Control" : {
+                "schema" : {
+                  "type" : "string",
+                  "const" : "no-store"
+                }
+              }
+            },
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallWechatOAuthLoginResponse"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/auth/wechat/miniapp/login" : {
+      "post" : {
+        "operationId" : "mallWechatMiniappLogin",
+        "x-extension" : true,
+        "security" : [ ],
+        "requestBody" : {
+          "required" : true,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MallWechatCodeLoginRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "headers" : {
+              "Cache-Control" : {
+                "schema" : {
+                  "type" : "string",
+                  "const" : "no-store"
+                }
+              }
+            },
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallWechatOAuthLoginResponse"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/auth/wechat/quick-bind" : {
+      "post" : {
+        "operationId" : "mallWechatQuickBind",
+        "x-extension" : true,
+        "security" : [ ],
+        "requestBody" : {
+          "required" : true,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MallWechatQuickBindRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "headers" : {
+              "Cache-Control" : {
+                "schema" : {
+                  "type" : "string",
+                  "const" : "no-store"
+                }
+              }
+            },
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallWechatOAuthLoginResponse"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/api/v1/mall/members/me" : {
       "get" : {
         "operationId" : "mallGetCurrentMember",
@@ -114,6 +278,93 @@
               "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/MallMemberView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/members/me/oauth-bindings" : {
+      "get" : {
+        "operationId" : "mallListMemberOauthBindings",
+        "x-extension" : true,
+        "security" : [ {
+          "mallBearerAuth" : [ ]
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallMemberOauthBindingListResponse"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/members/me/oauth-bindings/wechat" : {
+      "post" : {
+        "operationId" : "mallBindMemberWechat",
+        "x-extension" : true,
+        "security" : [ {
+          "mallBearerAuth" : [ ]
+        } ],
+        "requestBody" : {
+          "required" : true,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MallBindMemberWechatRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallMemberOauthBindingView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/members/me/oauth-bindings/{provider}" : {
+      "delete" : {
+        "operationId" : "mallUnbindMemberWechat",
+        "x-extension" : true,
+        "security" : [ {
+          "mallBearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "provider",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/MallOauthProvider"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallUnbindOauthResponse"
                 }
               }
             }
@@ -13336,6 +13587,199 @@
           "pageSize" : {
             "type" : "integer",
             "minimum" : 1
+          }
+        }
+      },
+      "MallOauthProvider" : {
+        "type" : "string",
+        "enum" : [ "WECHAT_MP", "WECHAT_MINIAPP" ]
+      },
+      "MallOauthProfileSummary" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "provider", "appId", "openId" ],
+        "properties" : {
+          "provider" : {
+            "$ref" : "#/components/schemas/MallOauthProvider"
+          },
+          "appId" : {
+            "type" : "string"
+          },
+          "openId" : {
+            "type" : "string"
+          },
+          "unionId" : {
+            "type" : [ "string", "null" ]
+          },
+          "nickname" : {
+            "type" : [ "string", "null" ]
+          },
+          "avatarUrl" : {
+            "type" : [ "string", "null" ]
+          }
+        }
+      },
+      "MallMemberOauthBindingView" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "id", "provider", "appId", "openId", "createdAt" ],
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "provider" : {
+            "$ref" : "#/components/schemas/MallOauthProvider"
+          },
+          "appId" : {
+            "type" : "string"
+          },
+          "openId" : {
+            "type" : "string"
+          },
+          "unionId" : {
+            "type" : [ "string", "null" ]
+          },
+          "nickname" : {
+            "type" : [ "string", "null" ]
+          },
+          "avatarUrl" : {
+            "type" : [ "string", "null" ]
+          },
+          "createdAt" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          }
+        }
+      },
+      "MallMemberOauthBindingListResponse" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "items" ],
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/MallMemberOauthBindingView"
+            }
+          }
+        }
+      },
+      "MallWechatAuthorizeUrlResponse" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "configured" ],
+        "properties" : {
+          "configured" : {
+            "type" : "boolean"
+          },
+          "appId" : {
+            "type" : [ "string", "null" ]
+          },
+          "authorizeUrl" : {
+            "type" : [ "string", "null" ]
+          }
+        }
+      },
+      "MallWechatCodeLoginRequest" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "code" ],
+        "properties" : {
+          "code" : {
+            "type" : "string",
+            "minLength" : 1,
+            "maxLength" : 256
+          },
+          "channel" : {
+            "$ref" : "#/components/schemas/MallChannel"
+          }
+        }
+      },
+      "MallWechatQuickBindRequest" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "bindTicket", "mobile" ],
+        "properties" : {
+          "bindTicket" : {
+            "type" : "string",
+            "minLength" : 8,
+            "maxLength" : 128
+          },
+          "mobile" : {
+            "type" : "string",
+            "minLength" : 6,
+            "maxLength" : 32
+          },
+          "password" : {
+            "type" : [ "string", "null" ],
+            "maxLength" : 128
+          },
+          "nickname" : {
+            "type" : [ "string", "null" ],
+            "maxLength" : 100
+          },
+          "channel" : {
+            "$ref" : "#/components/schemas/MallChannel"
+          }
+        }
+      },
+      "MallWechatOAuthLoginResponse" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "bound", "oauth" ],
+        "properties" : {
+          "bound" : {
+            "type" : "boolean"
+          },
+          "bindTicket" : {
+            "type" : [ "string", "null" ]
+          },
+          "tokenType" : {
+            "type" : [ "string", "null" ]
+          },
+          "accessToken" : {
+            "type" : [ "string", "null" ]
+          },
+          "expiresIn" : {
+            "type" : [ "integer", "null" ]
+          },
+          "member" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/MallMemberView"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "oauth" : {
+            "$ref" : "#/components/schemas/MallOauthProfileSummary"
+          }
+        }
+      },
+      "MallBindMemberWechatRequest" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "code" ],
+        "properties" : {
+          "provider" : {
+            "$ref" : "#/components/schemas/MallOauthProvider"
+          },
+          "code" : {
+            "type" : "string",
+            "minLength" : 1,
+            "maxLength" : 256
+          }
+        }
+      },
+      "MallUnbindOauthResponse" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "unbound", "provider" ],
+        "properties" : {
+          "unbound" : {
+            "type" : "boolean",
+            "const" : true
+          },
+          "provider" : {
+            "$ref" : "#/components/schemas/MallOauthProvider"
           }
         }
       }

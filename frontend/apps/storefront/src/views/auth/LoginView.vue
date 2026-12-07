@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import { ArrowLeft, Lock, Phone, ShoppingBag } from '@lucide/vue'
+import { ArrowLeft, Lock, MessageCircle, Phone, ShoppingBag } from '@lucide/vue'
 import { ApiError } from '@ledgermall/api'
 import {
   Button,
@@ -18,6 +18,7 @@ import { safeRedirect } from '@/router'
 import { getStorefrontApi, useMemberAuthStore } from '@/stores/auth'
 import { useCartStore } from '@/stores/cart'
 import { bindPendingInviteCodeIfAny, captureInviteCodeFromQuery, getPendingInviteCode } from '@/utils/inviteCode'
+import { isWechatBrowser } from '@/utils/wechat'
 import CaptchaModal from '@/components/CaptchaModal.vue'
 
 const route = useRoute()
@@ -31,8 +32,16 @@ const form = reactive({
 })
 const errorMessage = ref('')
 const submitting = ref(false)
+const wechatLoading = ref(false)
 const captchaOpen = ref(false)
 const captchaHint = ref('')
+const inWechatBrowser = computed(() => isWechatBrowser())
+const pendingWechatBindTicket = ref('')
+const pendingWechatNickname = ref('')
+const quickBindForm = reactive({
+  mobile: '',
+  password: '',
+})
 
 const kickedNotice = computed(() =>
   route.query.kicked === '1'
@@ -79,6 +88,96 @@ async function handleLogin(captcha?: { captchaId: string; captchaCode: string })
     submitting.value = false
   }
 }
+
+async function finishLoginRedirect() {
+  void cart.fetchCart().catch(() => {})
+  await bindPendingInviteCodeIfAny(getStorefrontApi())
+  toast.success('登录成功')
+  await router.replace(safeRedirect(route.query.redirect))
+}
+
+async function handleWechatOneClickLogin() {
+  if (wechatLoading.value) return
+  errorMessage.value = ''
+  wechatLoading.value = true
+  try {
+    const api = getStorefrontApi()
+    const redirectUri = typeof window !== 'undefined' ? window.location.href : '/login'
+    const res = await api.getWechatAuthorizeUrl({
+      redirectUri,
+      scope: 'snsapi_userinfo',
+      state: 'login',
+    })
+    if (!res.configured || !res.authorizeUrl) {
+      errorMessage.value = '当前环境未配置微信公众号 OAuth（APP_MODULE_MALL_WECHAT_MP_APP_ID）'
+      return
+    }
+    if (typeof window !== 'undefined') {
+      window.location.href = res.authorizeUrl
+    }
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '发起微信授权失败'
+  } finally {
+    wechatLoading.value = false
+  }
+}
+
+async function exchangeWechatCode(code: string) {
+  wechatLoading.value = true
+  errorMessage.value = ''
+  try {
+    const res = await getStorefrontApi().wechatMpLogin(code, 'H5')
+    auth.applyWechatOAuthLogin(res)
+    if (res.bound) {
+      await finishLoginRedirect()
+      return
+    }
+    pendingWechatBindTicket.value = res.bindTicket ?? ''
+    pendingWechatNickname.value = res.oauth.nickname ?? ''
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '微信授权登录失败'
+  } finally {
+    wechatLoading.value = false
+  }
+}
+
+async function handleWechatQuickBind() {
+  if (!pendingWechatBindTicket.value) return
+  const mobile = quickBindForm.mobile.trim()
+  if (!mobile) {
+    errorMessage.value = '请输入手机号以完成微信绑定'
+    return
+  }
+  wechatLoading.value = true
+  errorMessage.value = ''
+  try {
+    const res = await getStorefrontApi().wechatQuickBind({
+      bindTicket: pendingWechatBindTicket.value,
+      mobile,
+      password: quickBindForm.password || undefined,
+      nickname: pendingWechatNickname.value || undefined,
+      channel: 'H5',
+    })
+    auth.applyWechatOAuthLogin(res)
+    pendingWechatBindTicket.value = ''
+    await finishLoginRedirect()
+  } catch (error) {
+    if (error instanceof ApiError) {
+      errorMessage.value = `${error.errorCode ? `[${error.errorCode}] ` : ''}${error.message}`
+      return
+    }
+    errorMessage.value = error instanceof Error ? error.message : '手机号快捷绑定失败'
+  } finally {
+    wechatLoading.value = false
+  }
+}
+
+onMounted(() => {
+  const code = typeof route.query.code === 'string' ? route.query.code.trim() : ''
+  if (code) {
+    void exchangeWechatCode(code)
+  }
+})
 </script>
 
 <template>
@@ -176,6 +275,45 @@ async function handleLogin(captcha?: { captchaId: string; captchaCode: string })
             >
               登录
             </IdempotentButton>
+
+            <Button
+              v-if="inWechatBrowser && !pendingWechatBindTicket"
+              type="button"
+              variant="outline"
+              class="w-full border-success/40 text-success hover:bg-success/10"
+              :disabled="wechatLoading"
+              data-testid="wechat-one-click-login-btn"
+              @click="handleWechatOneClickLogin"
+            >
+              <MessageCircle class="size-4" />
+              {{ wechatLoading ? '正在微信授权...' : '微信一键登录' }}
+            </Button>
+          </form>
+
+          <form
+            v-if="pendingWechatBindTicket"
+            class="mt-4 space-y-3 rounded-xl border border-primary/30 bg-primary/5 p-4"
+            data-testid="wechat-quick-bind-form"
+            @submit.prevent="handleWechatQuickBind"
+          >
+            <p class="text-xs font-medium text-foreground">
+              微信授权成功{{ pendingWechatNickname ? `（${pendingWechatNickname}）` : '' }}，请绑定手机号完成登录
+            </p>
+            <Input
+              v-model="quickBindForm.mobile"
+              type="tel"
+              placeholder="请输入 11 位手机号"
+              data-testid="wechat-quick-bind-mobile"
+            />
+            <Input
+              v-model="quickBindForm.password"
+              type="password"
+              placeholder="老用户请输入原密码（新用户可留空或设置密码）"
+              data-testid="wechat-quick-bind-password"
+            />
+            <Button type="submit" class="w-full" :disabled="wechatLoading" data-testid="wechat-quick-bind-submit">
+              确认绑定并登录
+            </Button>
           </form>
 
           <CaptchaModal

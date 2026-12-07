@@ -2286,6 +2286,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mall/auth/wechat/authorize-url": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["mallGetWechatAuthorizeUrl"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/auth/wechat/mp/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["mallWechatMpLogin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/auth/wechat/miniapp/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["mallWechatMiniappLogin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/auth/wechat/quick-bind": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["mallWechatQuickBind"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mall/members/me": {
         parameters: {
             query?: never;
@@ -2297,6 +2361,54 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/members/me/oauth-bindings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["mallListMemberOauthBindings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/members/me/oauth-bindings/wechat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["mallBindMemberWechat"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/members/me/oauth-bindings/{provider}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["mallUnbindMemberWechat"];
         options?: never;
         head?: never;
         patch?: never;
@@ -8931,6 +9043,63 @@ export interface components {
             pageSize: number;
         };
         /** @enum {string} */
+        MallOauthProvider: "WECHAT_MP" | "WECHAT_MINIAPP";
+        MallOauthProfileSummary: {
+            provider: components["schemas"]["MallOauthProvider"];
+            appId: string;
+            openId: string;
+            unionId?: string | null;
+            nickname?: string | null;
+            avatarUrl?: string | null;
+        };
+        MallMemberOauthBindingView: {
+            id: string;
+            provider: components["schemas"]["MallOauthProvider"];
+            appId: string;
+            openId: string;
+            unionId?: string | null;
+            nickname?: string | null;
+            avatarUrl?: string | null;
+            createdAt: components["schemas"]["UtcTimestamp"];
+        };
+        MallMemberOauthBindingListResponse: {
+            items: components["schemas"]["MallMemberOauthBindingView"][];
+        };
+        MallWechatAuthorizeUrlResponse: {
+            configured: boolean;
+            appId?: string | null;
+            authorizeUrl?: string | null;
+        };
+        MallWechatCodeLoginRequest: {
+            code: string;
+            channel?: components["schemas"]["MallChannel"];
+        };
+        MallWechatQuickBindRequest: {
+            bindTicket: string;
+            mobile: string;
+            password?: string | null;
+            nickname?: string | null;
+            channel?: components["schemas"]["MallChannel"];
+        };
+        MallWechatOAuthLoginResponse: {
+            bound: boolean;
+            bindTicket?: string | null;
+            tokenType?: string | null;
+            accessToken?: string | null;
+            expiresIn?: number | null;
+            member?: components["schemas"]["MallMemberView"] | null;
+            oauth: components["schemas"]["MallOauthProfileSummary"];
+        };
+        MallBindMemberWechatRequest: {
+            provider?: components["schemas"]["MallOauthProvider"];
+            code: string;
+        };
+        MallUnbindOauthResponse: {
+            /** @constant */
+            unbound: true;
+            provider: components["schemas"]["MallOauthProvider"];
+        };
+        /** @enum {string} */
         MallB2cTierStatus: "ACTIVE" | "DISABLED";
         /** @enum {string} */
         MallB2cPointsChangeType: "ORDER_EARN" | "AFTERSALE_CLAWBACK" | "COUPON_REDEEM" | "ADMIN_ADJUST" | "ORDER_DEDUCT" | "ORDER_DEDUCT_REFUND";
@@ -14231,6 +14400,105 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    mallGetWechatAuthorizeUrl: {
+        parameters: {
+            query: {
+                redirectUri: string;
+                scope?: "snsapi_base" | "snsapi_userinfo";
+                state?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallWechatAuthorizeUrlResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallWechatMpLogin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallWechatCodeLoginRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallWechatOAuthLoginResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallWechatMiniappLogin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallWechatCodeLoginRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallWechatOAuthLoginResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallWechatQuickBind: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallWechatQuickBindRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallWechatOAuthLoginResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     mallGetCurrentMember: {
         parameters: {
             query?: never;
@@ -14246,6 +14514,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MallMemberView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallListMemberOauthBindings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallMemberOauthBindingListResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallBindMemberWechat: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallBindMemberWechatRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallMemberOauthBindingView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallUnbindMemberWechat: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: components["schemas"]["MallOauthProvider"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallUnbindOauthResponse"];
                 };
             };
             default: components["responses"]["Error"];

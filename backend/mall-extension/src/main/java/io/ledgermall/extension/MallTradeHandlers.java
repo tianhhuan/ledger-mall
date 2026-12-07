@@ -37,6 +37,8 @@ import io.ledgermall.core.spi.PaymentGateway.RawPaymentCallback;
 import io.vertx.core.Future;
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
+import io.ledgermall.core.model.OAuthProvider;
+import io.ledgermall.core.service.MemberOAuthService;
 import io.vertx.ext.web.RoutingContext;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -52,19 +54,22 @@ final class MallTradeHandlers {
     private final ShipmentService shipmentService;
     private final AfterSaleService afterSaleService;
     private final LogisticsService logisticsService;
+    private final MemberOAuthService memberOAuthService;
 
     MallTradeHandlers(CartService cartService,
                       OrderService orderService,
                       ShippingTemplateService shippingTemplateService,
                       ShipmentService shipmentService,
                       AfterSaleService afterSaleService,
-                      LogisticsService logisticsService) {
+                      LogisticsService logisticsService,
+                      MemberOAuthService memberOAuthService) {
         this.cartService = Objects.requireNonNull(cartService, "cartService");
         this.orderService = Objects.requireNonNull(orderService, "orderService");
         this.shippingTemplateService = Objects.requireNonNull(shippingTemplateService, "shippingTemplateService");
         this.shipmentService = Objects.requireNonNull(shipmentService, "shipmentService");
         this.afterSaleService = Objects.requireNonNull(afterSaleService, "afterSaleService");
         this.logisticsService = Objects.requireNonNull(logisticsService, "logisticsService");
+        this.memberOAuthService = memberOAuthService;
     }
 
     Map<String, Function<RoutingContext, Future<?>>> handlers() {
@@ -156,7 +161,17 @@ final class MallTradeHandlers {
                 body.getString("seckillActivityId"), "seckillActivityId");
         Integer ttlSeconds = body.getInteger("ttlSeconds");
         Long addressId = MallHttpSupport.parseOptionalId(body.getString("addressId"), "addressId");
-        return orderService.placeOrder(MallHttpSupport.memberScope(principal), principal.id(), new PlaceOrderCommand(
+        var scope = MallHttpSupport.memberScope(principal);
+        String payChannel = body.getString("payChannel");
+        String tradeType = body.getString("tradeType");
+        String explicitOpenId = body.getString("openId");
+        Future<String> openIdFuture = (explicitOpenId != null && !explicitOpenId.isBlank())
+                || memberOAuthService == null
+                || !"WECHAT_PAY".equalsIgnoreCase(payChannel)
+                || !"JSAPI".equalsIgnoreCase(tradeType)
+                ? Future.succeededFuture(explicitOpenId)
+                : memberOAuthService.findOpenIdForMember(scope, principal.id(), OAuthProvider.WECHAT_MP);
+        return openIdFuture.compose(resolvedOpenId -> orderService.placeOrder(scope, principal.id(), new PlaceOrderCommand(
                 body.getString("idempotencyKey"),
                 items,
                 fromCart,
@@ -164,9 +179,9 @@ final class MallTradeHandlers {
                 couponNos,
                 pointsToUse,
                 seckillActivityId,
-                body.getString("payChannel"),
-                body.getString("tradeType"),
-                body.getString("openId"),
+                payChannel,
+                tradeType,
+                resolvedOpenId,
                 body.getString("returnUrl"),
                 addressId,
                 body.getString("receiverName"),
@@ -177,7 +192,7 @@ final class MallTradeHandlers {
                 body.getString("receiverDistrict"),
                 body.getString("buyerRemark"),
                 ttlSeconds,
-                body.getString("receiverRegionCode"))).map(MallJson::placeOrderResult);
+                body.getString("receiverRegionCode")))).map(MallJson::placeOrderResult);
     }
 
     private Future<JsonObject> listMyOrders(RoutingContext ctx) {

@@ -41,6 +41,14 @@ final class MallContractTest {
             "mallAdminGetInventory",
             "mallAdminAdjustInventory",
             "mallAdminListInventoryLogs",
+            // Phase D2 WeChat OAuth (7 endpoints)
+            "mallGetWechatAuthorizeUrl",
+            "mallWechatMpLogin",
+            "mallWechatMiniappLogin",
+            "mallWechatQuickBind",
+            "mallListMemberOauthBindings",
+            "mallBindMemberWechat",
+            "mallUnbindMemberWechat",
             // Slice 1.3 (17 endpoints)
             "mallGetCart",
             "mallUpsertCartItem",
@@ -351,7 +359,7 @@ final class MallContractTest {
         List<Contract.Operation> mallOps = merged.operations().stream()
                 .filter(op -> op.extension() && op.path().startsWith("/api/v1/mall/"))
                 .toList();
-        assertEquals(178, mallOps.size());
+        assertEquals(185, mallOps.size());
         Set<String> expectedPathA = new java.util.HashSet<>(EXPECTED_OPERATIONS);
         expectedPathA.addAll(EXPECTED_B2C_OPERATIONS);
         assertEquals(expectedPathA, mallOps.stream().map(Contract.Operation::id).collect(Collectors.toSet()));
@@ -361,6 +369,13 @@ final class MallContractTest {
         assertPublic(byId.get("mallLoginMember"));
         assertSecured(byId.get("mallLogoutMember"), "mallBearerAuth", null);
         assertSecured(byId.get("mallGetCurrentMember"), "mallBearerAuth", null);
+        assertPublic(byId.get("mallGetWechatAuthorizeUrl"));
+        assertPublic(byId.get("mallWechatMpLogin"));
+        assertPublic(byId.get("mallWechatMiniappLogin"));
+        assertPublic(byId.get("mallWechatQuickBind"));
+        assertSecured(byId.get("mallListMemberOauthBindings"), "mallBearerAuth", null);
+        assertSecured(byId.get("mallBindMemberWechat"), "mallBearerAuth", null);
+        assertSecured(byId.get("mallUnbindMemberWechat"), "mallBearerAuth", null);
         assertSecured(byId.get("mallListMembers"), "bearerAuth", "mall:member:read");
         assertSecured(byId.get("mallUpdateMemberStatus"), "bearerAuth", "mall:member:write");
 
@@ -666,7 +681,7 @@ final class MallContractTest {
         List<Contract.Operation> mallOps = mergedB2b2c.operations().stream()
                 .filter(op -> op.extension() && op.path().startsWith("/api/v1/mall/"))
                 .toList();
-        assertEquals(265, mallOps.size());
+        assertEquals(272, mallOps.size());
 
         Set<String> expectedAll = new java.util.HashSet<>(EXPECTED_OPERATIONS);
         expectedAll.addAll(EXPECTED_B2B2C_OPERATIONS);

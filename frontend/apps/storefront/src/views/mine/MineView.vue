@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref, shallowRef } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import {
   Award,
@@ -9,20 +9,25 @@ import {
   LogIn,
   LogOut,
   MapPin,
+  MessageCircle,
   Package,
   Share2,
   Ticket,
+  Unlink,
   User,
   UserPlus,
 } from '@lucide/vue'
 import { Badge, Button, Card, CardContent, toast } from '@ledgermall/ui'
-import { useMemberAuthStore } from '@/stores/auth'
+import type { MemberOauthBindingView, OAuthProvider } from '@/api/storefrontClient'
+import { getStorefrontApi, useMemberAuthStore } from '@/stores/auth'
 import { useCartStore } from '@/stores/cart'
 
 const router = useRouter()
 const auth = useMemberAuthStore()
 const cart = useCartStore()
 const loggingOut = ref(false)
+const oauthBindings = shallowRef<MemberOauthBindingView[]>([])
+const unbindingProvider = ref<string | null>(null)
 
 const menuEntries = computed(() => {
   const items = [
@@ -58,6 +63,40 @@ async function handleLogout() {
     loggingOut.value = false
   }
 }
+
+async function loadOauthBindings() {
+  if (!auth.isAuthenticated) {
+    oauthBindings.value = []
+    return
+  }
+  try {
+    const res = await getStorefrontApi().listMemberOauthBindings()
+    oauthBindings.value = Array.isArray(res?.items) ? res.items : []
+  } catch {
+    oauthBindings.value = []
+  }
+}
+
+async function handleUnbind(provider: OAuthProvider) {
+  if (unbindingProvider.value) return
+  unbindingProvider.value = provider
+  try {
+    await getStorefrontApi().unbindMemberWechat(provider)
+    oauthBindings.value = oauthBindings.value.filter((b) => b.provider !== provider)
+    if (provider === 'WECHAT_MP') {
+      auth.setWechatOpenId(null)
+    }
+    toast.success('已解除微信绑定')
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : '解绑失败')
+  } finally {
+    unbindingProvider.value = null
+  }
+}
+
+onMounted(() => {
+  void loadOauthBindings()
+})
 </script>
 
 <template>
@@ -105,6 +144,43 @@ async function handleLogout() {
           <LogOut class="size-3.5" />
           退出登录
         </Button>
+      </CardContent>
+    </Card>
+
+    <Card
+      v-if="auth.isAuthenticated && oauthBindings.length > 0"
+      class="rounded-2xl border border-border shadow-panel"
+      data-testid="wechat-binding-card"
+    >
+      <CardContent class="space-y-2.5 p-4">
+        <div class="flex items-center gap-2 text-sm font-medium text-foreground">
+          <MessageCircle class="size-4 text-success" />
+          <span>已绑定的微信账号</span>
+        </div>
+        <div
+          v-for="binding in oauthBindings"
+          :key="binding.id"
+          class="flex items-center justify-between gap-3 rounded-xl border border-border px-3 py-2 text-xs"
+        >
+          <div>
+            <p class="font-medium text-foreground">
+              {{ binding.provider === 'WECHAT_MP' ? '微信公众号' : '微信小程序' }}
+              <span v-if="binding.nickname" class="text-muted-foreground">（{{ binding.nickname }}）</span>
+            </p>
+            <p class="font-mono text-[11px] text-muted-foreground">{{ binding.openId }}</p>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            :disabled="unbindingProvider === binding.provider"
+            :data-testid="`unbind-${binding.provider}`"
+            @click="handleUnbind(binding.provider)"
+          >
+            <Unlink class="size-3.5" />
+            解绑
+          </Button>
+        </div>
       </CardContent>
     </Card>
 

@@ -35,6 +35,7 @@ import { getStorefrontApi, useMemberAuthStore } from '@/stores/auth'
 import { useCartStore } from '@/stores/cart'
 import { usePaySessionStore } from '@/stores/paySession'
 import { formatMerchantLabel } from '@/utils/cart'
+import { resolveRecommendedTradeType } from '@/utils/wechat'
 
 const ADDRESS_STORAGE_KEY = 'lm_member_saved_address'
 
@@ -61,7 +62,7 @@ const selectedStoreCoupons = reactive<Record<string, string>>({})
 const pointsToUseInput = ref('0')
 const payChannel = ref<string>('MOCK_GATEWAY')
 const tradeType = ref<PaymentTradeType>('NATIVE')
-const openId = ref('')
+const openId = ref(auth.wechatOpenId || '')
 const preview = shallowRef<OrderPreviewResponse | null>(null)
 const orderIdempotencyKey = ref(createIdempotencyKey('ord'))
 
@@ -222,10 +223,12 @@ async function initCheckout() {
 function handleChannelChange(nextCode: string | number) {
   const code = String(nextCode)
   payChannel.value = code
-  if (code === 'WECHAT_PAY') {
-    tradeType.value = 'NATIVE'
-  } else if (code === 'ALIPAY') {
-    tradeType.value = 'QR'
+  const recommended = resolveRecommendedTradeType(code)
+  if (recommended) {
+    tradeType.value = recommended
+  }
+  if (code === 'WECHAT_PAY' && !openId.value && auth.wechatOpenId) {
+    openId.value = auth.wechatOpenId
   }
 }
 

@@ -7,7 +7,31 @@ import {
   type MemberRegisterRequest,
   type MemberView,
   type StorefrontApi,
+  type WechatOAuthLoginResponse,
 } from '@/api/storefrontClient'
+
+const WECHAT_OPENID_STORAGE_KEY = 'lm_wechat_openid'
+
+function readStoredWechatOpenId(): string | null {
+  try {
+    return typeof localStorage !== 'undefined' ? localStorage.getItem(WECHAT_OPENID_STORAGE_KEY) : null
+  } catch {
+    return null
+  }
+}
+
+function writeStoredWechatOpenId(openId: string | null) {
+  try {
+    if (typeof localStorage === 'undefined') return
+    if (openId) {
+      localStorage.setItem(WECHAT_OPENID_STORAGE_KEY, openId)
+    } else {
+      localStorage.removeItem(WECHAT_OPENID_STORAGE_KEY)
+    }
+  } catch {
+    // Ignore storage write errors
+  }
+}
 
 let sharedStorefrontApi: StorefrontApi | undefined
 
@@ -32,6 +56,7 @@ export const useMemberAuthStore = defineStore('member-auth', () => {
   const probeError = ref('')
   const bootstrapped = ref(false)
   const kickedMessage = ref('')
+  const wechatOpenId = ref<string | null>(readStoredWechatOpenId())
 
   let probeFlight: Promise<boolean> | undefined
   let bootstrapFlight: Promise<void> | undefined
@@ -53,9 +78,15 @@ export const useMemberAuthStore = defineStore('member-auth', () => {
     bootstrapFlight = undefined
   }
 
+  function setWechatOpenId(openId: string | null) {
+    wechatOpenId.value = openId
+    writeStoredWechatOpenId(openId)
+  }
+
   function clearSession() {
     api.tokenStore.clear()
     accessToken.value = null
+    setWechatOpenId(null)
     resetSessionMemory()
   }
 
@@ -111,6 +142,16 @@ export const useMemberAuthStore = defineStore('member-auth', () => {
         if (accessToken.value !== tokenSnapshot) return
         member.value = meRes
         bootstrapped.value = true
+        void api
+          .listMemberOauthBindings()
+          .then((res) => {
+            if (accessToken.value !== tokenSnapshot) return
+            const mp = res.items.find((b) => b.provider === 'WECHAT_MP') ?? res.items[0]
+            if (mp?.openId) {
+              setWechatOpenId(mp.openId)
+            }
+          })
+          .catch(() => {})
       })
       .finally(() => {
         if (bootstrapFlight === task) {
@@ -145,6 +186,23 @@ export const useMemberAuthStore = defineStore('member-auth', () => {
     bootstrapped.value = true
   }
 
+  function applyWechatOAuthLogin(res: WechatOAuthLoginResponse) {
+    if (res.oauth?.openId) {
+      setWechatOpenId(res.oauth.openId)
+    }
+    if (res.bound && res.accessToken && res.expiresIn && res.member) {
+      kickedMessage.value = ''
+      api.tokenStore.setSession({
+        accessToken: res.accessToken,
+        expiresAt: Date.now() + res.expiresIn * 1000,
+      })
+      accessToken.value = res.accessToken
+      resetSessionMemory()
+      member.value = res.member
+      bootstrapped.value = true
+    }
+  }
+
   async function logout(): Promise<void> {
     try {
       if (accessToken.value) {
@@ -165,11 +223,14 @@ export const useMemberAuthStore = defineStore('member-auth', () => {
     probeError,
     bootstrapped,
     kickedMessage,
+    wechatOpenId,
     isAuthenticated,
     setUnauthorizedHandler,
     clearKickedMessage,
     handleUnauthorized,
     clearSession,
+    setWechatOpenId,
+    applyWechatOAuthLogin,
     ensurePathProbe,
     bootstrap,
     register,

@@ -15,6 +15,7 @@ import io.ledgermall.core.service.LogisticsService;
 import io.ledgermall.core.service.MallAnalyticsService;
 import io.ledgermall.core.service.MediaService;
 import io.ledgermall.core.service.MemberAddressService;
+import io.ledgermall.core.service.MemberOAuthService;
 import io.ledgermall.core.service.MemberService;
 import io.ledgermall.core.service.NotificationService;
 import io.ledgermall.core.service.NotificationTemplateService;
@@ -42,6 +43,7 @@ final class MallHttpHandlers {
     private final MallNotificationHandlers notificationHandlers;
     private final MallRiskHandlers riskHandlers;
     private final MallInvoiceHandlers invoiceHandlers;
+    private final MallMemberOAuthHandlers memberOAuthHandlers;
     private final MallMetricsService metricsService;
     private final MallRateLimiter rateLimiter;
     private final MallRiskService riskService;
@@ -81,7 +83,11 @@ final class MallHttpHandlers {
                      MallCaptchaService captchaService,
                      MallRiskService riskService,
                      MallSearchRebuildService searchRebuildService,
-                     InvoiceService invoiceService) {
+                     InvoiceService invoiceService,
+                     MemberOAuthService memberOAuthService,
+                     WechatOAuthClient wechatOAuthClient,
+                     io.vertx.redis.client.Redis redis,
+                     String redisPrefix) {
         this.metricsService = metricsService;
         this.rateLimiter = rateLimiter;
         this.riskService = riskService;
@@ -108,7 +114,8 @@ final class MallHttpHandlers {
                 shippingTemplateService,
                 shipmentService,
                 afterSaleService,
-                logisticsService);
+                logisticsService,
+                memberOAuthService);
         this.marketingOpsHandlers = new MallMarketingOpsHandlers(
                 couponService,
                 opsReconcileService,
@@ -126,6 +133,8 @@ final class MallHttpHandlers {
                 notificationService, notificationTemplateService, notificationDeliveryOpsService);
         this.riskHandlers = new MallRiskHandlers(captchaService, riskService, rateLimiter);
         this.invoiceHandlers = new MallInvoiceHandlers(invoiceService);
+        this.memberOAuthHandlers = new MallMemberOAuthHandlers(
+                memberOAuthService, wechatOAuthClient, authenticator, redis, redisPrefix);
     }
 
     Map<String, Function<RoutingContext, Future<?>>> handlers() {
@@ -137,6 +146,7 @@ final class MallHttpHandlers {
         operations.putAll(notificationHandlers.handlers());
         operations.putAll(riskHandlers.handlers());
         operations.putAll(invoiceHandlers.handlers());
+        operations.putAll(memberOAuthHandlers.handlers());
         return operations.entrySet().stream().collect(Collectors.toUnmodifiableMap(
                 Map.Entry::getKey,
                 entry -> ctx -> {

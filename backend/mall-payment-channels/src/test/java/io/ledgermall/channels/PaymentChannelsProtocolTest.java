@@ -203,8 +203,12 @@ final class PaymentChannelsProtocolTest {
             var jsapi = gw.createPayment(SCOPE, new CreatePaymentRequest(
                     "PAY-WX-1", 2500L, "CNY", "Test", Instant.now().plusSeconds(600),
                     "JSAPI", "oOpenIdTest123", null, null)).toCompletionStage().toCompletableFuture().get(5, TimeUnit.SECONDS);
+            assertEquals("wx1234567890abcdef", jsapi.extraParams().get("appId"));
+            assertNotNull(jsapi.extraParams().get("timeStamp"));
+            assertNotNull(jsapi.extraParams().get("nonceStr"));
             assertEquals("prepay_id=wx_prepay_123", jsapi.extraParams().get("package"));
             assertEquals("RSA", jsapi.extraParams().get("signType"));
+            assertNotNull(jsapi.extraParams().get("paySign"));
             String signMsg = jsapi.extraParams().get("appId") + "\n" + jsapi.extraParams().get("timeStamp")
                     + "\n" + jsapi.extraParams().get("nonceStr") + "\n" + jsapi.extraParams().get("package") + "\n";
             assertTrue(WechatPayV3Crypto.verifySha256WithRsa(
@@ -368,6 +372,14 @@ final class PaymentChannelsProtocolTest {
                     "PC", null, null, null)).toCompletionStage().toCompletableFuture().get(5, TimeUnit.SECONDS);
             assertTrue(pc.payUrl().contains("alipay.trade.page.pay"));
             assertTrue(((String) pc.extraParams().get("formHtml")).contains("<form"));
+
+            var wap = gw.createPayment(SCOPE, new CreatePaymentRequest(
+                    "PAY-ALI-1", 3000L, "CNY", "Test WAP", Instant.now().plusSeconds(600),
+                    "WAP", null, null, "http://localhost/pay/PAY-ALI-1")).toCompletionStage().toCompletableFuture().get(5, TimeUnit.SECONDS);
+            assertEquals("WAP", wap.extraParams().get("tradeType"));
+            assertTrue(wap.payUrl().contains("alipay.trade.wap.pay"));
+            assertTrue(wap.payUrl().contains("QUICK_WAP_WAY"));
+            assertTrue(((String) wap.extraParams().get("formHtml")).contains("alipay.trade.wap.pay"));
 
             var qr = gw.createPayment(SCOPE, new CreatePaymentRequest(
                     "PAY-ALI-1", 3000L, "CNY", "Test QR", Instant.now().plusSeconds(600),
