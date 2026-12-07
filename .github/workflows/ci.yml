@@ -1,0 +1,144 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  contract-openapi:
+    name: Contract & OpenAPI
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checkout ledger-gate v1.8.0
+        uses: actions/checkout@v4
+        with:
+          repository: tianhhuan/ledger-gate
+          ref: v1.8.0
+          path: .ledger-gate
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: backend/pom.xml
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install ledger-gate into local Maven repository
+        run: |
+          mvn -B -f .ledger-gate/backend/pom.xml -DskipTests install
+          rm -rf .ledger-gate
+      - name: Install frontend dependencies
+        run: npm --prefix frontend ci
+      - name: Regenerate OpenAPI contracts and frontend API types
+        run: |
+          ./scripts/mall-openapi.sh
+          ./scripts/gen-frontend-api.sh
+      - name: Verify no contract or generated-type drift
+        run: git diff --exit-code
+
+  backend-unit:
+    name: Backend Unit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checkout ledger-gate v1.8.0
+        uses: actions/checkout@v4
+        with:
+          repository: tianhhuan/ledger-gate
+          ref: v1.8.0
+          path: .ledger-gate
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: backend/pom.xml
+      - name: Install ledger-gate into local Maven repository
+        run: |
+          mvn -B -f .ledger-gate/backend/pom.xml -DskipTests install
+          rm -rf .ledger-gate
+      - name: Run backend unit tests
+        run: mvn -B -f backend/pom.xml test -pl mall-core,mall-payment-channels,mall-extension,mall-b2c,mall-b2b2c
+
+  frontend-quality:
+    name: Frontend Quality
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Type-check
+        run: npm run type-check
+      - name: Run unit tests
+        run: npm test
+      - name: Build all apps
+        run: npm run build
+
+  backend-realdb-it:
+    name: Backend RealDb Integration
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root_password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -proot_password --silent"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=15
+      redis:
+        image: redis:7.4-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checkout ledger-gate v1.8.0
+        uses: actions/checkout@v4
+        with:
+          repository: tianhhuan/ledger-gate
+          ref: v1.8.0
+          path: .ledger-gate
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: backend/pom.xml
+      - name: Install ledger-gate into local Maven repository
+        run: |
+          mvn -B -f .ledger-gate/backend/pom.xml -DskipTests install
+          rm -rf .ledger-gate
+      - name: Run mall-itests (RealDb, serial MYSQL_POOL_SIZE=2)
+        env:
+          IT_MYSQL_HOST: 127.0.0.1
+          IT_MYSQL_PORT: 3306
+          IT_MYSQL_ADMIN_USER: root
+          IT_MYSQL_ADMIN_PASSWORD: root_password
+          IT_REDIS_URL: redis://127.0.0.1:6379/15
+          MYSQL_POOL_SIZE: 2
+        run: mvn -B -f backend/pom.xml -am -pl mall-itests test

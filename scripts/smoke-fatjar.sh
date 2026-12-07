@@ -3,7 +3,7 @@ set -euo pipefail
 export LC_ALL=C
 
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-env_it_file="${ENV_IT_FILE:-/home/clown/Projects/ledger-gate/.env.it}"
+default_env_it_file="$repo_root/.env.it"
 
 path_mode="all"
 while [[ $# -gt 0 ]]; do
@@ -37,18 +37,28 @@ for cmd in java curl jq python3; do
   command -v "$cmd" >/dev/null 2>&1 || { printf 'Missing required command: %s\n' "$cmd" >&2; exit 1; }
 done
 
-if [[ -f "$env_it_file" ]]; then
+if [[ -n "${ENV_IT_FILE:-}" ]]; then
+  if [[ -f "$ENV_IT_FILE" ]]; then
+    set -a
+    # shellcheck disable=SC1090
+    source "$ENV_IT_FILE"
+    set +a
+  else
+    printf 'Missing ENV_IT_FILE: %s\n' "$ENV_IT_FILE" >&2
+    exit 1
+  fi
+elif [[ -f "$default_env_it_file" ]]; then
   set -a
   # shellcheck disable=SC1090
-  source "$env_it_file"
+  source "$default_env_it_file"
   set +a
 fi
 
-mysql_host="${IT_MYSQL_HOST:?IT_MYSQL_HOST is required}"
+mysql_host="${IT_MYSQL_HOST:?IT_MYSQL_HOST is required (export env vars directly, set ENV_IT_FILE, or copy .env.it.example to .env.it)}"
 mysql_port="${IT_MYSQL_PORT:-3306}"
-mysql_admin_user="${IT_MYSQL_ADMIN_USER:?IT_MYSQL_ADMIN_USER is required}"
-mysql_admin_password="${IT_MYSQL_ADMIN_PASSWORD:?IT_MYSQL_ADMIN_PASSWORD is required}"
-redis_url="${IT_REDIS_URL:?IT_REDIS_URL is required}"
+mysql_admin_user="${IT_MYSQL_ADMIN_USER:?IT_MYSQL_ADMIN_USER is required (export env vars directly, set ENV_IT_FILE, or copy .env.it.example to .env.it)}"
+mysql_admin_password="${IT_MYSQL_ADMIN_PASSWORD:?IT_MYSQL_ADMIN_PASSWORD is required (export env vars directly, set ENV_IT_FILE, or copy .env.it.example to .env.it)}"
+redis_url="${IT_REDIS_URL:?IT_REDIS_URL is required (export env vars directly, set ENV_IT_FILE, or copy .env.it.example to .env.it)}"
 
 b2c_jar="$repo_root/backend/mall-app-b2c/target/mall-app-b2c-0.1.0-SNAPSHOT-all.jar"
 b2b2c_jar="$repo_root/backend/mall-app-b2b2c/target/mall-app-b2b2c-0.1.0-SNAPSHOT-all.jar"
