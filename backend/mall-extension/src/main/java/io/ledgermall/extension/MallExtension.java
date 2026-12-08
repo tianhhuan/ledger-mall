@@ -12,6 +12,7 @@ import io.ledgermall.channels.PaymentChannelConfigLoader;
 import io.ledgermall.channels.PaymentChannelConfigLoader.AlipayConfig;
 import io.ledgermall.channels.PaymentChannelConfigLoader.WechatPayConfig;
 import io.ledgermall.channels.WechatPayV3Gateway;
+import io.ledgermall.channels.WechatShippingClient;
 import io.ledgermall.core.internal.DefaultInAppNotificationChannelSender;
 import io.ledgermall.core.internal.DefaultOrderService;
 import io.ledgermall.core.internal.DefaultShipmentService;
@@ -519,6 +520,12 @@ public final class MallExtension implements AdminExtension {
         for (String topic : MallNotificationOutboxHandler.SUPPORTED_TOPICS) {
             context.registerOutboxHandler(topic, notificationOutboxHandler);
         }
+        MallCachePort mallCachePort = context.requireService(MallCachePort.class);
+        var wechatShippingClient = new WechatShippingClient(
+                vertx, WechatShippingClient.loadConfig(key -> resolveSetting(context, key)), mallCachePort);
+        context.registerOutboxHandler(
+                io.ledgermall.core.internal.DefaultShipmentService.TOPIC_WECHAT_SHIPPING_UPLOAD,
+                new MallWechatShippingOutboxHandler(pool, wechatShippingClient));
         if (notificationDeliveryOpsService != null) {
             notificationDeliveryOpsService.start();
         }

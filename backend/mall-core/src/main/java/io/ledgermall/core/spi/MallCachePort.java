@@ -22,6 +22,11 @@ public interface MallCachePort {
         public Future<Void> set(String key, String value, long ttlSeconds) {
             return Future.succeededFuture();
         }
+
+        @Override
+        public Future<Void> delete(String key) {
+            return Future.succeededFuture();
+        }
     };
 
     /**
@@ -32,4 +37,8 @@ public interface MallCachePort {
     Future<String> get(String key);
 
     Future<Void> set(String key, String value, long ttlSeconds);
+
+    default Future<Void> delete(String key) {
+        return set(key, "", 1L);
+    }
 }

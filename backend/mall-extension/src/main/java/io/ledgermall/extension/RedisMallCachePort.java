@@ -37,4 +37,11 @@ final class RedisMallCachePort implements MallCachePort {
                 .timeout(3, TimeUnit.SECONDS)
                 .mapEmpty();
     }
+
+    @Override
+    public Future<Void> delete(String key) {
+        return redis.send(Request.cmd(Command.DEL).arg(key))
+                .timeout(3, TimeUnit.SECONDS)
+                .mapEmpty();
+    }
 }

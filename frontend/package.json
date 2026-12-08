@@ -8,7 +8,8 @@
     "packages/mall-ui",
     "apps/admin",
     "apps/merchant",
-    "apps/storefront"
+    "apps/storefront",
+    "apps/miniapp"
   ],
   "scripts": {
     "gen:api": "bash ../scripts/gen-frontend-api.sh",
@@ -21,9 +22,11 @@
     "dev:storefront": "npm --workspace=@ledgermall/storefront run dev",
     "build:storefront": "npm --workspace=@ledgermall/storefront run build",
     "preview:storefront": "npm --workspace=@ledgermall/storefront run preview",
+    "dev:miniapp": "npm --workspace=@ledgermall/miniapp run dev:mp-weixin",
+    "build:miniapp": "npm --workspace=@ledgermall/miniapp run build:mp-weixin",
     "build": "npm run build:all",
-    "build:all": "npm run build:admin && npm run build:merchant && npm run build:storefront",
-    "type-check": "npm --workspace=@ledgermall/api run type-check && npm --workspace=@ledgermall/ui run type-check && npm --workspace=@ledgermall/admin run type-check && npm --workspace=@ledgermall/merchant run type-check && npm --workspace=@ledgermall/storefront run type-check",
+    "build:all": "npm run build:admin && npm run build:merchant && npm run build:storefront && npm run build:miniapp",
+    "type-check": "npm --workspace=@ledgermall/api run type-check && npm --workspace=@ledgermall/ui run type-check && npm --workspace=@ledgermall/admin run type-check && npm --workspace=@ledgermall/merchant run type-check && npm --workspace=@ledgermall/storefront run type-check && npm --workspace=@ledgermall/miniapp run type-check",
     "test": "npm run test:unit",
     "test:unit": "vitest run",
     "test:e2e": "vitest run --config vitest.e2e.config.ts",

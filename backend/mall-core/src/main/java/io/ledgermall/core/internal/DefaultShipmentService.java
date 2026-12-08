@@ -31,6 +31,7 @@ import static io.ledgermall.core.internal.MallSql.*;
 
 public final class DefaultShipmentService implements ShipmentService {
     public static final String TOPIC_ORDER_SHIPPED = "mall.order.shipped";
+    public static final String TOPIC_WECHAT_SHIPPING_UPLOAD = "mall.wechat.shipping.upload";
     public static final long DEFAULT_AUTO_CONFIRM_SECONDS = 1_209_600L;
 
     private final Pool pool;
@@ -202,6 +203,35 @@ public final class DefaultShipmentService implements ShipmentService {
                                                                                 autoConfirmPayload,
                                                                                 Instant.now().plusSeconds(autoConfirmSeconds));
                                                                     })
+                                                                    .compose(v -> orderRepository
+                                                                            .findPayOrderByNo(conn, scope.tenantId(),
+                                                                                    order.payOrderNo())
+                                                                            .compose(payOrder -> {
+                                                                                if (payOrder == null
+                                                                                        || !"WECHAT_PAY".equalsIgnoreCase(
+                                                                                                payOrder.payChannel())) {
+                                                                                    return Future.succeededFuture();
+                                                                                }
+                                                                                String wxPayload = new JsonObject()
+                                                                                        .put("tenantId", scope.tenantId())
+                                                                                        .put("orderNo", order.orderNo())
+                                                                                        .put("payOrderNo", order.payOrderNo())
+                                                                                        .put("shipmentNo", shipmentNo)
+                                                                                        .put("memberId", order.memberId())
+                                                                                        .put("merchantId", order.merchantId())
+                                                                                        .put("carrierCode", carrierCode)
+                                                                                        .put("carrierName", carrierName)
+                                                                                        .put("trackingNo", trackingNo)
+                                                                                        .put("orderStatus", nextOrderStatus.name())
+                                                                                        .encode();
+                                                                                return outboxPort.publish(
+                                                                                        conn,
+                                                                                        TOPIC_WECHAT_SHIPPING_UPLOAD,
+                                                                                        "WECHAT_SHIPPING:" + shipmentNo,
+                                                                                        wxPayload,
+                                                                                        Instant.now())
+                                                                                        .mapEmpty();
+                                                                            }))
                                                                     .map(v -> new ShipmentDetail(
                                                                             shipment, createdItems));
                                                         });
