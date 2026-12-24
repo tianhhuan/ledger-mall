@@ -106,6 +106,12 @@ export const adminRoutes: RouteRecordRaw[] = [
         meta: { title: '文章、公告与帮助', requiredModule: 'mall', requiredPermission: 'mall:ops-config:read' },
       },
       {
+        path: 'ops/home-layout',
+        name: 'ops-home-layout',
+        component: () => import('@/views/ops/HomeLayoutView.vue'),
+        meta: { title: '首页装修', requiredModule: 'mall', requiredPermission: 'mall:ops-config:read' },
+      },
+      {
         path: 'ops/slots-agreements',
         name: 'ops-slots-agreements',
         component: () => import('@/views/ops/OpsSlotsAgreementsView.vue'),

@@ -10,7 +10,7 @@ import {
   nodeHttpFetch,
   setMoneyInput,
 } from './harness'
-import { smokeArticles, smokeDiscovery, smokeMemberCheckout, smokeMemberOrderJourney } from './miniapp'
+import { smokeArticles, smokeDiscovery, smokeHomeLayout, smokeMemberCheckout, smokeMemberOrderJourney } from './miniapp'
 
 describe('Path A (mall-app-b2c) Full-Stack Tri-Portal E2E', () => {
   let harness: E2eHarness | null = null
@@ -198,6 +198,90 @@ describe('Path A (mall-app-b2c) Full-Stack Tri-Portal E2E', () => {
       '/api/v1/mall/admin/coupon-templates',
     )
     const couponTemplateId = couponResp!.id
+
+    // =========================================================================
+    // Step 2b (G4): visual home layout editor -> save, publish, verify both ends, rollback
+    // =========================================================================
+    await admin.navigate('/ops/home-layout')
+    await harness.waitUntil(
+      () => admin.wrapper.findAll('[data-testid="layout-component"]').length === 2,
+      'layout editor default NAV+SEARCH draft',
+    )
+    // Point the default NAV's first entry at the coupon center
+    await admin.wrapper.get('[aria-label="组件 1 项 1 跳转"]').setValue('COUPON')
+    await admin.wrapper.get('[aria-label="组件 1 项 1 名称"]').setValue('领券')
+    await admin.wrapper.get('[aria-label="组件 1 项 1 目标ID"]').setValue(couponTemplateId)
+    // Add PRODUCT component pointing at the live SPU
+    await admin.wrapper.get('[data-testid="layout-add-select"]').setValue('PRODUCT')
+    await admin.wrapper.get('[aria-label="组件 3 项 1 目标ID"]').setValue(spuId)
+    // Add COUPON component pointing at the live template
+    await admin.wrapper.get('[data-testid="layout-add-select"]').setValue('COUPON')
+    await admin.wrapper.get('[aria-label="组件 4 项 1 跳转"]').setValue('COUPON')
+    await admin.wrapper.get('[aria-label="组件 4 项 1 目标ID"]').setValue(couponTemplateId)
+    await admin.wrapper.get('[data-testid="layout-save"]').trigger('click')
+    await harness.waitUntil(() => admin.wrapper.text().includes('草稿版本 1'), 'layout draft v1 saved')
+    await admin.wrapper.get('[data-testid="layout-publish"]').trigger('click')
+    await harness.waitUntil(
+      () => admin.wrapper.find('[data-testid="layout-notice"]').text().includes('已发布'),
+      'layout v1 published',
+    )
+
+    // Storefront guest home renders the published layout with live data
+    const layoutHome = await harness.mountStorefront('/')
+    await harness.waitUntil(
+      () => layoutHome.wrapper.find('[data-testid="layout-block-product"]').exists(),
+      'storefront layout product block',
+    )
+    expect(layoutHome.wrapper.text()).toContain('库存')
+    await harness.waitUntil(
+      () => layoutHome.wrapper.find('[data-testid="layout-block-coupon"]').exists(),
+      'storefront layout coupon block',
+    )
+    expect(layoutHome.wrapper.text()).toContain('平台满100减10券')
+    layoutHome.unmount()
+
+    // Miniapp consumes the same G3 protocol in the same order
+    await smokeHomeLayout(harness, '平台满100减10券')
+
+    // Edit draft -> publish v2 -> verify -> rollback to v1 -> verify restore
+    // (the admin session token is still valid, so mount straight into the editor)
+    const admin2 = await harness.mountAdmin('/ops/home-layout')
+    await harness.waitUntil(
+      () => admin2.wrapper.findAll('[data-testid="layout-component"]').length === 4,
+      'layout editor reloaded with 4 components',
+    )
+    await admin2.wrapper.get('[aria-label="组件 3 标题"]').setValue('今日推荐2')
+    await admin2.wrapper.get('[data-testid="layout-save"]').trigger('click')
+    // v1 publish already bumped the draft to v2; this save creates draft v3
+    await harness.waitUntil(() => admin2.wrapper.text().includes('草稿版本 3'), 'layout draft v3 saved')
+    await admin2.wrapper.get('[data-testid="layout-publish"]').trigger('click')
+    await harness.waitUntil(
+      () => admin2.wrapper.find('[data-testid="layout-notice"]').text().includes('已发布'),
+      'layout v2 published',
+    )
+    const layoutHome2 = await harness.mountStorefront('/')
+    await harness.waitUntil(
+      () => layoutHome2.wrapper.text().includes('今日推荐2'),
+      'storefront shows v2 layout title',
+    )
+    layoutHome2.unmount()
+
+    const admin3 = await harness.mountAdmin('/ops/home-layout')
+    await harness.waitUntil(
+      () => admin3.wrapper.find('[data-testid="layout-rollback-1"]').exists(),
+      'layout history loaded for rollback',
+    )
+    await admin3.wrapper.get('[data-testid="layout-rollback-1"]').trigger('click')
+    await harness.waitUntil(
+      () => admin3.wrapper.find('[data-testid="layout-notice"]').text().includes('回滚'),
+      'layout rolled back to v1',
+    )
+    const layoutHome3 = await harness.mountStorefront('/')
+    await harness.waitUntil(
+      () => layoutHome3.wrapper.text().includes('商品推荐') && !layoutHome3.wrapper.text().includes('今日推荐2'),
+      'storefront restored v1 layout after rollback',
+    )
+    layoutHome3.unmount()
 
     // =========================================================================
     // Step 3: Storefront register, browse, add to cart, claim coupon, checkout & mock HMAC pay

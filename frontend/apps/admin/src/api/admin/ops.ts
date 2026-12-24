@@ -1,4 +1,5 @@
 import { downloadCsvWithAuth, unwrapData } from '@ledgermall/api'
+import type { MallLayoutState, MallLayoutView } from '@ledgermall/api'
 import type { AdminApiContext, AdminSchemas } from './shared'
 import type { OrderStatus } from './trade'
 
@@ -375,6 +376,19 @@ export function createAdminOpsApi({ client, tokenStore, fetchImpl, buildUrl }: A
     },
     async deleteArticleCategory(id: string) {
       return unwrapData(await client.DELETE('/api/v1/mall/admin/article-categories/{id}', { params: { path: { id } } }))
+    },
+    // Home layout (Phase G3/G4)
+    async getHomeLayout(): Promise<MallLayoutState> {
+      return unwrapData(await client.GET('/api/v1/mall/admin/home-layout'))
+    },
+    async saveHomeLayout(body: AdminSchemas['MallLayoutDraft']): Promise<MallLayoutView> {
+      return unwrapData(await client.PUT('/api/v1/mall/admin/home-layout', { body }))
+    },
+    async issueLayoutTicket(version: number): Promise<AdminSchemas['MallLayoutTicket']> {
+      return unwrapData(await client.POST('/api/v1/mall/admin/home-layout/preview-ticket', { body: { version } }))
+    },
+    async publishHomeLayout(body: AdminSchemas['MallLayoutPublish']): Promise<MallLayoutView> {
+      return unwrapData(await client.POST('/api/v1/mall/admin/home-layout/publish', { body }))
     },
     // Light Ops Slots & Platform Agreements
     async listOpsSlots(query?: {

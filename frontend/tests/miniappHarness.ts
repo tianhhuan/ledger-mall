@@ -31,7 +31,7 @@ export function installUni(request: (req: UniRequest) => void) {
     setStorageSync: (key: string, data: unknown) => storage.set(key, data),
     removeStorageSync: (key: string) => storage.delete(key),
     getStorageInfoSync: () => ({ keys: [...storage.keys()] }),
-    showToast: vi.fn(), pageScrollTo: vi.fn(), navigateTo: vi.fn(), navigateBack: vi.fn(), switchTab: vi.fn(),
+    showToast: vi.fn(), pageScrollTo: vi.fn(), navigateTo: vi.fn(), navigateBack: vi.fn(), switchTab: vi.fn(), redirectTo: vi.fn(),
   }
   vi.stubGlobal('uni', uni)
   return { uni, storage }

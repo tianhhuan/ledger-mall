@@ -371,6 +371,19 @@ export function createMiniappClient(options: CreateMiniappClientOptions = {}) {
         }),
       )
     },
+    async getHomeLayout(): Promise<B2b2cComponents['schemas']['MallLayoutView']> {
+      return unwrapData(await client.GET('/api/v1/mall/home-layout'))
+    },
+    async listSeckillActivities(): Promise<B2b2cComponents['schemas']['MallSeckillActivityListResponse']> {
+      return unwrapData(await client.GET('/api/v1/mall/seckill/activities'))
+    },
+    async getSeckillActivity(activityId: string): Promise<B2b2cComponents['schemas']['MallSeckillActivityDetail']> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/seckill/activities/{activityId}', {
+          params: { path: { activityId } },
+        }),
+      )
+    },
     async getCart() {
       return unwrapData(await client.GET('/api/v1/mall/cart'))
     },

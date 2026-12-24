@@ -2,6 +2,7 @@ import { expect, vi } from 'vitest'
 import { miniappApi } from '../../apps/miniapp/src/api/uniClient'
 import { installUni, mountDiscovery, mountPage, type UniRequest } from '../miniappHarness'
 import Checkout from '../../apps/miniapp/src/pages/checkout/index.vue'
+import Index from '../../apps/miniapp/src/pages/index/index.vue'
 import Articles from '../../apps/miniapp/src/pages/articles/index.vue'
 import Addresses from '../../apps/miniapp/src/pages/member/addresses.vue'
 import Coupons from '../../apps/miniapp/src/pages/member/coupons.vue'
@@ -89,6 +90,24 @@ export async function smokeArticles(harness: E2eHarness, id: string, spuId: stri
     detail.wrapper.unmount()
   } finally {
     page.wrapper.unmount()
+    vi.unstubAllGlobals()
+  }
+}
+
+export async function smokeHomeLayout(harness: E2eHarness, couponName: string) {
+  const { uni } = installUni(transport(harness))
+  const token = harness.storage.getItem('lm_member_access_token')
+  if (token) miniappApi.tokenStore.setSession({ accessToken: token })
+  const { wrapper, events } = mountPage(Index)
+  try {
+    await harness.waitUntil(() => wrapper.find('[data-testid="mini-layout-nav-0"]').exists(), 'miniapp home layout nav')
+    await harness.waitUntil(() => wrapper.text().includes('库存'), 'miniapp layout live product stock')
+    expect(wrapper.text()).toContain(couponName)
+    await wrapper.get('[data-testid="mini-layout-nav-0"]').trigger('tap')
+    expect(uni.navigateTo).toHaveBeenCalledWith({ url: '/pages/member/coupons' })
+  } finally {
+    events.unload()
+    wrapper.unmount()
     vi.unstubAllGlobals()
   }
 }

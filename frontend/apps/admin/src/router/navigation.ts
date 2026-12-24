@@ -99,6 +99,15 @@ export const ADMIN_NAVIGATION: AdminNavGroup[] = [
         requiredPermission: 'mall:ops-config:read',
       },
       {
+        id: 'ops-home-layout',
+        title: '首页装修',
+        path: '/ops/home-layout',
+        routeName: 'ops-home-layout',
+        icon: 'opsConfig',
+        requiredModule: 'mall',
+        requiredPermission: 'mall:ops-config:read',
+      },
+      {
         id: 'ops-slots-agreements',
         title: '首页运营位与协议',
         path: '/ops/slots-agreements',

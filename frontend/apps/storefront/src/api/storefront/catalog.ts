@@ -1,4 +1,5 @@
 import { parseApiError, unwrapData } from '@ledgermall/api'
+import type { MallLayoutState, MallLayoutView } from '@ledgermall/api'
 import type { MallSchemas, StorefrontApiContext } from './shared'
 
 export type CategoryTreeNode = MallSchemas['MallCategoryTreeNode']
@@ -93,6 +94,9 @@ export function createStorefrontCatalogApi({ client, tokenStore, fetchImpl, buil
           params: { path: { id } },
         }),
       )
+    },
+    async getHomeLayout(): Promise<MallLayoutView> {
+      return unwrapData(await client.GET('/api/v1/mall/home-layout'))
     },
     async getShop(merchantId: string): Promise<StoreShopView> {
       return unwrapData(

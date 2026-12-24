@@ -15,6 +15,10 @@
       "style": { "navigationBarTitleText": "分类与搜索" }
     },
     {
+      "path": "pages/seckill/index",
+      "style": { "navigationBarTitleText": "限时秒杀" }
+    },
+    {
       "path": "pages/product/detail",
       "style": {
         "navigationBarTitleText": "商品详情"

@@ -8,6 +8,7 @@ function scopedAtAliasPlugin(): Plugin {
   const adminSrc = fileURLToPath(new URL('./apps/admin/src', import.meta.url))
   const merchantSrc = fileURLToPath(new URL('./apps/merchant/src', import.meta.url))
   const storefrontSrc = fileURLToPath(new URL('./apps/storefront/src', import.meta.url))
+  const miniappSrc = fileURLToPath(new URL('./apps/miniapp/src', import.meta.url))
   return {
     name: 'scoped-at-alias',
     enforce: 'pre',
@@ -18,7 +19,9 @@ function scopedAtAliasPlugin(): Plugin {
           ? storefrontSrc
           : normalizedImporter.includes('/apps/merchant/')
             ? merchantSrc
-            : adminSrc
+            : normalizedImporter.includes('/apps/miniapp/')
+              ? miniappSrc
+              : adminSrc
         return this.resolve(path.join(base, source.slice(2)), importer, { skipSelf: true })
       }
       return null

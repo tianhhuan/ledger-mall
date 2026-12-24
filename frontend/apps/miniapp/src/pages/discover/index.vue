@@ -202,7 +202,20 @@ function open(id: string) {
   // Keep this page (including native scroll offset) on the navigation stack.
   uni.navigateTo({ url: `/pages/product/detail?id=${encodeURIComponent(id)}` })
 }
-onLoad(() => { void loadMeta(); void more() })
+onLoad((options) => {
+  const keyword = typeof options?.keyword === 'string' ? options.keyword : ''
+  const categoryId = typeof options?.categoryId === 'string' ? options.categoryId : ''
+  void loadMeta()
+  if (keyword || categoryId) {
+    apply({
+      keyword: keyword || undefined,
+      categoryId: categoryId || undefined,
+      sort: 'COMPREHENSIVE',
+    })
+  } else {
+    void more()
+  }
+})
 onShow(refresh)
 onReachBottom(() => { if (!failed.value) void more() })
 onUnload(() => { cancel(); generation++ })

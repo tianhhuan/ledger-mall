@@ -25,7 +25,9 @@ import type {
   SpuSortOrder,
   SpuView,
 } from '@/api/storefrontClient'
+import type { MallLayoutView } from '@ledgermall/api'
 import { getStorefrontApi, useMemberAuthStore } from '@/stores/auth'
+import HomeLayoutBlocks from './HomeLayoutBlocks.vue'
 
 const api = getStorefrontApi()
 const auth = useMemberAuthStore()
@@ -69,6 +71,7 @@ const errorMessage = ref('')
 const categorySectionRef = ref<HTMLElement | null>(null)
 const opsSlots = shallowRef<OpsSlotView[]>([])
 const seckillActivities = shallowRef<SeckillActivityDetailView[]>([])
+const homeLayout = shallowRef<MallLayoutView | null>(null)
 
 const bannerSlots = computed(() => opsSlots.value.filter((s) => s.slotType === 'BANNER'))
 const kingkongSlots = computed(() => opsSlots.value.filter((s) => s.slotType === 'KINGKONG'))
@@ -291,6 +294,15 @@ onMounted(() => {
   loadSearchHistory()
   void fetchCategories()
   void fetchSpus()
+  if (typeof api.getHomeLayout === 'function') {
+    void api
+      .getHomeLayout()
+      .then((layout) => {
+        // Only a published layout takes over; version 0 keeps the ops/slots fallback.
+        if (layout.version > 0 && layout.document) homeLayout.value = layout
+      })
+      .catch(() => {})
+  }
   void api
     .listStoreOpsSlots()
     .then((res) => {
@@ -303,7 +315,31 @@ onMounted(() => {
       seckillActivities.value = res.items
     })
     .catch(() => {})
+  const queryCategoryId = typeof route.query.categoryId === 'string' ? route.query.categoryId : ''
+  if (queryCategoryId) preselectCategory(queryCategoryId)
+  const queryKeyword = typeof route.query.keyword === 'string' ? route.query.keyword : ''
+  if (queryKeyword) {
+    applyKeywordQuick(queryKeyword)
+  }
 })
+
+function preselectCategory(categoryId: string) {
+  const walk = (nodes: CategoryTreeNode[], trail: string[]): string[] | null => {
+    for (const node of nodes) {
+      const path = [...trail, node.id]
+      if (node.id === categoryId) return path
+      const found = walk(node.children ?? [], path)
+      if (found) return found
+    }
+    return null
+  }
+  const path = walk(categories.value, [])
+  if (!path) return
+  selectedL1Id.value = path[0] ?? ''
+  selectedL2Id.value = path[1] ?? ''
+  selectedL3Id.value = path[2] ?? ''
+  page.value = 1
+}
 </script>
 
 <template>
@@ -313,6 +349,12 @@ onMounted(() => {
       <RouterLink to="/articles?kind=ARTICLE">精选文章</RouterLink>
       <RouterLink to="/articles?kind=HELP">帮助中心</RouterLink>
     </nav>
+    <!-- Published home layout (Phase G3/G4): rendered in document order -->
+    <HomeLayoutBlocks
+      v-if="homeLayout"
+      :layout="homeLayout"
+      @search="applyKeywordQuick"
+    />
     <!-- Hero / Search Banner -->
     <section class="rounded-2xl border border-border bg-card p-5 shadow-panel sm:p-6">
       <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
