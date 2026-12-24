@@ -3876,6 +3876,131 @@ paths:
                 $ref: '#/components/schemas/MallDistributionOrderPage'
         default:
           $ref: '#/components/responses/Error'
+  /api/v1/mall/home-layout:
+    get:
+      operationId: mallGetHomeLayout
+      summary: 当前不可变首页，未发布时使用 ops/slots
+      x-extension: true
+      security: [{}]
+      responses:
+        '200':
+          description: 当前发布版本
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallLayoutView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/home-layout/preview:
+    post:
+      operationId: mallPreviewHomeLayout
+      summary: 凭短时授权读取指定草稿，令牌仅在请求体传递
+      x-extension: true
+      security: [{}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [ticket]
+              properties:
+                ticket: { type: string, minLength: 32, maxLength: 64 }
+      responses:
+        '200':
+          description: 预览内容
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallLayoutView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/home-layout:
+    get:
+      operationId: mallAdminGetHomeLayout
+      summary: 草稿与最近 50 次发布、回滚记录
+      x-extension: true
+      x-permission: mall:ops-config:read
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: 草稿与历史
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallLayoutState'
+        default:
+          $ref: '#/components/responses/Error'
+    put:
+      operationId: mallAdminSaveHomeLayout
+      summary: 保存草稿，首次 version 为 0
+      x-extension: true
+      x-permission: mall:ops-config:write
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallLayoutDraft'
+      responses:
+        '200':
+          description: 最新草稿
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallLayoutView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/home-layout/preview-ticket:
+    post:
+      operationId: mallAdminIssueLayoutTicket
+      summary: 签发草稿预览授权，有效期五分钟，草稿变更即失效
+      x-extension: true
+      x-permission: mall:ops-config:write
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [version]
+              properties:
+                version: { type: integer, minimum: 1 }
+      responses:
+        '200':
+          description: 限时授权
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallLayoutTicket'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/home-layout/publish:
+    post:
+      operationId: mallAdminPublishHomeLayout
+      summary: 原子发布草稿，传 restoreVersion 则以历史快照创建新发布版本
+      x-extension: true
+      x-permission: mall:ops-config:write
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallLayoutPublish'
+      responses:
+        '200':
+          description: 新发布版本
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallLayoutView'
+        default:
+          $ref: '#/components/responses/Error'
   /api/v1/mall/articles:
     get:
       operationId: mallListArticles
@@ -11602,6 +11727,94 @@ components:
           type: integer
           minimum: 0
           maximum: 365
+    MallLayoutDocument:
+      type: object
+      additionalProperties: false
+      required: [schemaVersion, components]
+      properties:
+        schemaVersion: { type: integer, enum: [1] }
+        components:
+          type: array
+          minItems: 1
+          maxItems: 30
+          items:
+            type: object
+            additionalProperties: false
+            required: [type, title, items]
+            properties:
+              type: { type: string, enum: [CAROUSEL, NAV, SEARCH, NOTICE, PRODUCT, COUPON, SECKILL] }
+              title: { type: string, maxLength: 60 }
+              items:
+                type: array
+                maxItems: 20
+                items:
+                  type: object
+                  additionalProperties: false
+                  required: [label, target]
+                  properties:
+                    label: { type: string, maxLength: 60 }
+                    target: { type: string, enum: [PRODUCT, ARTICLE, CATEGORY, COUPON, SECKILL, SEARCH] }
+                    targetId:
+                      $ref: '#/components/schemas/Id'
+                    assetId:
+                      $ref: '#/components/schemas/Id'
+    MallLayoutDraft:
+      type: object
+      additionalProperties: false
+      required: [version, document]
+      properties:
+        version: { type: integer, minimum: 0 }
+        document:
+          $ref: '#/components/schemas/MallLayoutDocument'
+    MallLayoutPublish:
+      type: object
+      additionalProperties: false
+      required: [version, liveVersion]
+      properties:
+        version: { type: integer, minimum: 1 }
+        liveVersion: { type: integer, minimum: 0 }
+        restoreVersion: { type: integer, minimum: 1 }
+    MallLayoutView:
+      type: object
+      additionalProperties: false
+      required: [version, images]
+      properties:
+        version: { type: integer, minimum: 0 }
+        document:
+          $ref: '#/components/schemas/MallLayoutDocument'
+        images:
+          type: object
+          additionalProperties: { type: string }
+    MallLayoutState:
+      type: object
+      additionalProperties: false
+      required: [draft, liveVersion, history]
+      properties:
+        draft:
+          $ref: '#/components/schemas/MallLayoutView'
+        liveVersion: { type: integer, minimum: 0 }
+        history:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [version, action, sourceVersion, operatorId, createdAt]
+            properties:
+              version: { type: integer }
+              action: { type: string, enum: [PUBLISH, ROLLBACK] }
+              sourceVersion: { type: integer }
+              operatorId:
+                $ref: '#/components/schemas/Id'
+              createdAt:
+                $ref: '#/components/schemas/UtcTimestamp'
+    MallLayoutTicket:
+      type: object
+      additionalProperties: false
+      required: [ticket, expiresAt]
+      properties:
+        ticket: { type: string }
+        expiresAt:
+          $ref: '#/components/schemas/UtcTimestamp'
     MallArticleCategory:
       type: object
       additionalProperties: false

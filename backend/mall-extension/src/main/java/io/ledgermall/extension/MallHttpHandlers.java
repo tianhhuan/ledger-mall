@@ -41,6 +41,7 @@ final class MallHttpHandlers {
     private final MallMemberProfileHandlers memberProfileHandlers;
     private final MallMemberSegmentHandlers memberSegmentHandlers;
     private final MallArticleHandlers articles;
+    private final MallLayoutHandlers layouts;
     private final MallMemberCouponGrantHandlers memberCouponGrantHandlers;
     private final MallMemberCatalogHandlers memberCatalogHandlers;
     private final MallTradeHandlers tradeHandlers;
@@ -144,6 +145,7 @@ final class MallHttpHandlers {
                 memberOAuthService, wechatOAuthClient, authenticator, redis, redisPrefix);
         this.memberSegmentHandlers = new MallMemberSegmentHandlers(pool);
         this.articles = new MallArticleHandlers(pool);
+        this.layouts = new MallLayoutHandlers(pool, redis, redisPrefix);
         this.memberCouponGrantHandlers = new MallMemberCouponGrantHandlers(pool, vertx, couponService);
     }
 
@@ -152,6 +154,7 @@ final class MallHttpHandlers {
         operations.putAll(memberProfileHandlers.handlers());
         operations.putAll(memberSegmentHandlers.handlers());
         operations.putAll(articles.handlers());
+        operations.putAll(layouts.handlers());
         operations.putAll(memberCouponGrantHandlers.handlers());
         operations.putAll(memberCatalogHandlers.handlers());
         operations.putAll(tradeHandlers.handlers());
