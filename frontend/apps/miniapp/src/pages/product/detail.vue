@@ -9,6 +9,9 @@
         class="cover"
       />
       <view class="card">
+        <view v-if="detail.spu.merchantId" class="shop-entry" data-testid="mini-shop-link" @tap="openShop(String(detail.spu.merchantId))">
+          <text>🏪 进入店铺 ›</text>
+        </view>
         <text class="price">{{ formatCents(selectedSku?.salePriceCents ?? detail.spu.minPriceCents ?? 0) }}</text>
         <text class="title">{{ detail.spu.title }}</text>
         <button size="mini" :disabled="busy" @tap="toggleFavorite">{{ favorited ? '取消收藏' : '收藏商品' }}</button>
@@ -66,6 +69,9 @@ const adding = ref(false)
 const favorited = ref(false)
 const needLogin = ref(false)
 let pendingCart = false
+function openShop(merchantId: string) {
+  uni.navigateTo({ url: `/pages/shop/index?merchantId=${merchantId}` })
+}
 const { busy, signedIn, error, reload, run } = useMemberPage(async current => {
   if (!productId.value) return
   const status = await miniappApi.favorite(productId.value)
@@ -269,5 +275,10 @@ onLoad((query) => {
   text-align: center;
   padding: 60rpx 0;
   color: #64748b;
+}
+.shop-entry {
+  padding-bottom: 12rpx;
+  font-size: 26rpx;
+  color: #0f766e;
 }
 </style>

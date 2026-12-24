@@ -19,6 +19,10 @@
       "style": { "navigationBarTitleText": "限时秒杀" }
     },
     {
+      "path": "pages/shop/index",
+      "style": { "navigationBarTitleText": "店铺" }
+    },
+    {
       "path": "pages/product/detail",
       "style": {
         "navigationBarTitleText": "商品详情"

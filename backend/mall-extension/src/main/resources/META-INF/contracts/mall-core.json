@@ -5660,6 +5660,83 @@
         }
       }
     },
+    "/api/v1/mall/shops/{merchantId}/home-layout" : {
+      "get" : {
+        "operationId" : "mallGetShopHomeLayout",
+        "x-extension" : true,
+        "security" : [ { } ],
+        "parameters" : [ {
+          "name" : "merchantId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/Id"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallLayoutView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/shops/{merchantId}/home-layout/preview" : {
+      "post" : {
+        "operationId" : "mallPreviewShopHomeLayout",
+        "x-extension" : true,
+        "security" : [ { } ],
+        "parameters" : [ {
+          "name" : "merchantId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/Id"
+          }
+        } ],
+        "requestBody" : {
+          "required" : true,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "type" : "object",
+                "additionalProperties" : false,
+                "required" : [ "ticket" ],
+                "properties" : {
+                  "ticket" : {
+                    "type" : "string",
+                    "minLength" : 32,
+                    "maxLength" : 64
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallLayoutView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/api/v1/mall/articles" : {
       "get" : {
         "operationId" : "mallListArticles",

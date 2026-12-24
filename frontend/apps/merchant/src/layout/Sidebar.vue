@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 import {
   LayoutDashboard,
   Package,
+  Paintbrush,
   ReceiptText,
   ShieldCheck,
   ShoppingBag,
@@ -41,6 +42,7 @@ const iconMap: Record<MerchantNavItem['icon'], unknown> = {
   afterSales: ShieldCheck,
   settlements: ReceiptText,
   withdrawals: Wallet,
+  opsConfig: Paintbrush,
 }
 
 function isActive(item: MerchantNavItem): boolean {

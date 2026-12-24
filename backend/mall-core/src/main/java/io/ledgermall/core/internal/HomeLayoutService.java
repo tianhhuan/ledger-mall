@@ -25,6 +25,21 @@ public final class HomeLayoutService {
     private static final Set<String> TARGETS = Set.of("PRODUCT", "ARTICLE", "CATEGORY", "COUPON", "SECKILL", "SEARCH");
     private final Pool pool;
 
+    /** Redis key of a short-lived draft preview ticket, shared by platform and shop editors. */
+    public static String previewKey(String layoutPrefix, String tenant, long shop, String ticket) {
+        return layoutPrefix + tenant + ":" + shop + ":preview:" + ticket;
+    }
+
+    /** Redis key of an immutable published revision cache entry, per tenant and shop. */
+    public static String liveKey(String layoutPrefix, String tenant, long shop, int version) {
+        return layoutPrefix + tenant + ":" + shop + ":live:" + version;
+    }
+
+    /** The "mall:layout:" namespace that preview/live keys are built on. */
+    public static String layoutPrefix(String redisPrefix) {
+        return (redisPrefix.endsWith(":") ? redisPrefix : redisPrefix + ":") + "mall:layout:";
+    }
+
     public HomeLayoutService(Pool pool) { this.pool = pool; }
 
     private static JsonObject snapshot(Row row, String field) {

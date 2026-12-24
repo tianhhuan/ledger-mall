@@ -1190,6 +1190,100 @@ paths:
         default:
           $ref: '#/components/responses/Error'
 
+  /api/v1/mall/merchant/home-layout:
+    get:
+      tags:
+        - MallMerchantOperations
+      operationId: mallMerchantGetHomeLayout
+      summary: 本店草稿与最近 50 次发布、回滚记录
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      responses:
+        '200':
+          description: 草稿与历史
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallLayoutState'
+        default:
+          $ref: '#/components/responses/Error'
+    put:
+      tags:
+        - MallMerchantOperations
+      operationId: mallMerchantSaveHomeLayout
+      summary: 保存本店草稿，首次 version 为 0
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallLayoutDraft'
+      responses:
+        '200':
+          description: 最新草稿
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallLayoutView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/merchant/home-layout/preview-ticket:
+    post:
+      tags:
+        - MallMerchantOperations
+      operationId: mallMerchantIssueLayoutTicket
+      summary: 签发本店草稿预览授权，有效期五分钟，草稿变更即失效
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [version]
+              properties:
+                version: { type: integer, minimum: 1 }
+      responses:
+        '200':
+          description: 限时授权
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallLayoutTicket'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/merchant/home-layout/publish:
+    post:
+      tags:
+        - MallMerchantOperations
+      operationId: mallMerchantPublishHomeLayout
+      summary: 原子发布本店草稿，传 restoreVersion 则以历史快照创建新发布版本
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallLayoutPublish'
+      responses:
+        '200':
+          description: 新发布版本
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallLayoutView'
+        default:
+          $ref: '#/components/responses/Error'
+
   /api/v1/mall/merchant/after-sales:
     get:
       tags:

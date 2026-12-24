@@ -15,7 +15,7 @@ import {
   setMoneyInput,
   type MountedAppContext,
 } from './harness'
-import { smokeDiscovery, smokeMemberCheckout } from './miniapp'
+import { smokeDiscovery, smokeMemberCheckout, smokeShopLayout } from './miniapp'
 
 async function submitOnboardingUi(
   harness: E2eHarness,
@@ -367,6 +367,12 @@ describe('Path B (mall-app-b2b2c) Full-Stack Zero-Balance Tri-Portal E2E', () =>
       stock: '10',
       shippingTemplateId: shipTplA,
     })
+    const spuAId = auditor.findLastResponse<{ spu: { id: string } }>(
+      'merchant',
+      'POST',
+      '/api/v1/mall/merchant/spus',
+    )?.spu?.id
+    expect(spuAId).toBeTruthy()
     await createMerchantProductUi(harness, merchant, {
       spuCode: 'SPU-A-CAT2',
       categoryId: cat2Id,
@@ -417,6 +423,79 @@ describe('Path B (mall-app-b2b2c) Full-Stack Zero-Balance Tri-Portal E2E', () =>
       () => adminProducts.wrapper.findAll('[data-testid^="audit-spu-"]').length === 0,
       'all 3 SPUs approved & ON_SALE',
     )
+
+    // =========================================================================
+    // Step 3b (G5): Merchant shop layout -> save, publish, verify shop page, rollback
+    // =========================================================================
+    // Create a shop category for the layout's category jump (B2B2C only)
+    const merchantApi = getMerchantApi()
+    const shopCategory = await merchantApi.createShopCategory({ name: '本店精选' })
+
+    const merchantLayout = await harness.mountMerchant('/shop-layout')
+    await harness.waitUntil(
+      () => merchantLayout.wrapper.findAll('[data-testid="layout-component"]').length === 2,
+      'shop layout editor default draft',
+    )
+    // Point the default NAV's first entry at the new shop category
+    await merchantLayout.wrapper.get('[aria-label="组件 1 项 1 跳转"]').setValue('CATEGORY')
+    await merchantLayout.wrapper.get('[aria-label="组件 1 项 1 名称"]').setValue('本店精选')
+    await merchantLayout.wrapper.get('[aria-label="组件 1 项 1 目标ID"]').setValue(shopCategory.id)
+    await merchantLayout.wrapper.get('[data-testid="layout-add-select"]').setValue('PRODUCT')
+    await merchantLayout.wrapper.get('[aria-label="组件 3 项 1 目标ID"]').setValue(spuAId)
+    await merchantLayout.wrapper.get('[data-testid="layout-save"]').trigger('click')
+    await harness.waitUntil(() => merchantLayout.wrapper.text().includes('草稿版本 1'), 'shop layout draft v1 saved')
+    await merchantLayout.wrapper.get('[data-testid="layout-publish"]').trigger('click')
+    await harness.waitUntil(
+      () => merchantLayout.wrapper.find('[data-testid="layout-notice"]').text().includes('已发布'),
+      'shop layout v1 published',
+    )
+
+    // Shop page renders the decorated layout with the live product (real-time stock)
+    const shopA = await harness.mountStorefront(`/shops/${merchantIdA}`)
+    await new Promise((r) => setTimeout(r, 2000))
+    // eslint-disable-next-line no-console
+    console.log('SHOPTEXT0 ' + JSON.stringify(shopA.wrapper.text()) + ' SHOPBLOCKS ' + shopA.wrapper.findAll('[data-testid="shop-layout-blocks"]').length + ' HEADER ' + shopA.wrapper.findAll('[data-testid="shop-header-card"]').length + ' LAYOUTRESP ' + JSON.stringify(auditor.findLastResponse('storefront', 'GET', '/api/v1/mall/shops/2/home-layout')).slice(0, 400))
+    await harness.waitUntil(
+      () => shopA.wrapper.find('[data-testid="shop-layout-product"]').exists(),
+      'shop layout product block',
+    )
+    expect(shopA.wrapper.text()).toContain('库存')
+    await smokeShopLayout(harness, String(merchantIdA), shopCategory.id)
+    shopA.unmount()
+
+    // Merchant publishes a v2 then rolls back to v1 (independent of the platform home)
+    const merchantLayout2 = await harness.mountMerchant('/shop-layout')
+    await harness.waitUntil(
+      () => merchantLayout2.wrapper.findAll('[data-testid="layout-component"]').length === 3,
+      'shop layout editor reloaded',
+    )
+    await merchantLayout2.wrapper.get('[aria-label="组件 3 标题"]').setValue('本店热卖2')
+    await merchantLayout2.wrapper.get('[data-testid="layout-save"]').trigger('click')
+    await harness.waitUntil(() => merchantLayout2.wrapper.text().includes('草稿版本 2'), 'shop layout draft v2 saved')
+    await merchantLayout2.wrapper.get('[data-testid="layout-publish"]').trigger('click')
+    await harness.waitUntil(
+      () => merchantLayout2.wrapper.find('[data-testid="layout-notice"]').text().includes('已发布'),
+      'shop layout v2 published',
+    )
+    const shopA2 = await harness.mountStorefront(`/shops/${merchantIdA}`)
+    await harness.waitUntil(() => shopA2.wrapper.text().includes('本店热卖2'), 'shop shows v2 layout title')
+    shopA2.unmount()
+    const merchantLayout3 = await harness.mountMerchant('/shop-layout')
+    await harness.waitUntil(
+      () => merchantLayout3.wrapper.find('[data-testid="layout-rollback-1"]').exists(),
+      'shop layout history loaded',
+    )
+    await merchantLayout3.wrapper.get('[data-testid="layout-rollback-1"]').trigger('click')
+    await harness.waitUntil(
+      () => merchantLayout3.wrapper.find('[data-testid="layout-notice"]').text().includes('回滚'),
+      'shop layout rolled back to v1',
+    )
+    const shopA3 = await harness.mountStorefront(`/shops/${merchantIdA}`)
+    await harness.waitUntil(
+      () => shopA3.wrapper.text().includes('商品推荐') && !shopA3.wrapper.text().includes('本店热卖2'),
+      'shop restored v1 layout after rollback',
+    )
+    shopA3.unmount()
 
     // =========================================================================
     // Step 4: Storefront cross-merchant cart (2 groups), split checkout (¥450.00) & single pay

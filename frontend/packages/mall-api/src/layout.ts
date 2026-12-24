@@ -140,6 +140,22 @@ export interface LayoutTarget {
   keyword?: string
 }
 
+/** Adapter that lets the shared visual editor drive the platform or a merchant shop. */
+export interface LayoutEditorApi {
+  getLayoutState(): Promise<MallLayoutState>
+  saveLayoutDraft(body: { version: number; document: MallLayoutDocument }): Promise<MallLayoutView>
+  issueLayoutTicket(version: number): Promise<{ ticket: string; expiresAt: string }>
+  publishLayout(body: {
+    version: number
+    liveVersion: number
+    restoreVersion?: number
+  }): Promise<MallLayoutView>
+  listMedia(query: { keyword?: string; category?: string; page: number }): Promise<{
+    items: { id: string; fileName: string; url: string }[]
+    hasMore: boolean
+  }>
+}
+
 export function layoutTargetOf(item: MallLayoutItem, fallbackKeyword?: string): LayoutTarget {
   const target = item.target ?? 'SEARCH'
   if (target === 'SEARCH') {

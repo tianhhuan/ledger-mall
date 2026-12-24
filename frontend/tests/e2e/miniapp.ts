@@ -3,6 +3,7 @@ import { miniappApi } from '../../apps/miniapp/src/api/uniClient'
 import { installUni, mountDiscovery, mountPage, type UniRequest } from '../miniappHarness'
 import Checkout from '../../apps/miniapp/src/pages/checkout/index.vue'
 import Index from '../../apps/miniapp/src/pages/index/index.vue'
+import ShopPage from '../../apps/miniapp/src/pages/shop/index.vue'
 import Articles from '../../apps/miniapp/src/pages/articles/index.vue'
 import Addresses from '../../apps/miniapp/src/pages/member/addresses.vue'
 import Coupons from '../../apps/miniapp/src/pages/member/coupons.vue'
@@ -105,6 +106,29 @@ export async function smokeHomeLayout(harness: E2eHarness, couponName: string) {
     expect(wrapper.text()).toContain(couponName)
     await wrapper.get('[data-testid="mini-layout-nav-0"]').trigger('tap')
     expect(uni.navigateTo).toHaveBeenCalledWith({ url: '/pages/member/coupons' })
+  } finally {
+    events.unload()
+    wrapper.unmount()
+    vi.unstubAllGlobals()
+  }
+}
+
+export async function smokeShopLayout(harness: E2eHarness, merchantId: string, shopCategoryId: string) {
+  const { uni } = installUni(transport(harness))
+  const token = harness.storage.getItem('lm_member_access_token')
+  if (token) miniappApi.tokenStore.setSession({ accessToken: token })
+  const { wrapper, events } = mountPage(ShopPage, { merchantId })
+  try {
+    await harness.waitUntil(
+      () => wrapper.find('[data-testid="mini-shop-nav-0"]').exists(),
+      'miniapp shop layout nav',
+    )
+    await harness.waitUntil(() => wrapper.text().includes('库存'), 'miniapp shop layout live stock')
+    // Category nav entry routes back into the shop page with the shop-category filter
+    await wrapper.get('[data-testid="mini-shop-nav-0"]').trigger('tap')
+    expect(uni.redirectTo).toHaveBeenCalledWith({
+      url: `/pages/shop/index?merchantId=${merchantId}&categoryId=${shopCategoryId}`,
+    })
   } finally {
     events.unload()
     wrapper.unmount()

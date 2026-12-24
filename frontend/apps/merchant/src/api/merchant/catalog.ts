@@ -1,4 +1,4 @@
-import { parseApiError, unwrapData, uploadLibraryImage, type MediaQuery } from '@ledgermall/api'
+import { parseApiError, unwrapData, uploadLibraryImage, type MallLayoutState, type MallLayoutView, type MediaQuery } from '@ledgermall/api'
 import type { MerchantApiContext, MerchantSchemas } from './shared'
 
 export type CategoryTreeNode = MerchantSchemas['MallCategoryTreeNode']
@@ -164,6 +164,20 @@ export function createMerchantCatalogApi({ client, tokenStore, fetchImpl, buildU
           params: { path: { skuId }, query },
         }),
       )
+    },
+
+    // Shop home layout (Phase G5)
+    async getShopHomeLayout(): Promise<MallLayoutState> {
+      return unwrapData(await client.GET('/api/v1/mall/merchant/home-layout'))
+    },
+    async saveShopHomeLayout(body: { version: number; document: MerchantSchemas['MallLayoutDocument'] }): Promise<MallLayoutView> {
+      return unwrapData(await client.PUT('/api/v1/mall/merchant/home-layout', { body }))
+    },
+    async issueShopLayoutTicket(version: number) {
+      return unwrapData(await client.POST('/api/v1/mall/merchant/home-layout/preview-ticket', { body: { version } }))
+    },
+    async publishShopHomeLayout(body: { version: number; liveVersion: number; restoreVersion?: number }): Promise<MallLayoutView> {
+      return unwrapData(await client.POST('/api/v1/mall/merchant/home-layout/publish', { body }))
     },
 
     // Media

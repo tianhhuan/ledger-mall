@@ -4414,6 +4414,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mall/shops/{merchantId}/home-layout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 店铺当前不可变首页，未发布时使用原布局 */
+        get: operations["mallGetShopHomeLayout"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/shops/{merchantId}/home-layout/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 凭商户签发的短时授权读取店铺草稿，令牌仅在请求体传递 */
+        post: operations["mallPreviewShopHomeLayout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mall/articles": {
         parameters: {
             query?: never;
@@ -5996,6 +6030,58 @@ export interface paths {
         put?: never;
         /** 商户端确认预签名直传完成并校验魔数/落库（OWNER/OPERATOR） */
         post: operations["mallMerchantConfirmMedia"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/merchant/home-layout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 本店草稿与最近 50 次发布、回滚记录 */
+        get: operations["mallMerchantGetHomeLayout"];
+        /** 保存本店草稿，首次 version 为 0 */
+        put: operations["mallMerchantSaveHomeLayout"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/merchant/home-layout/preview-ticket": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 签发本店草稿预览授权，有效期五分钟，草稿变更即失效 */
+        post: operations["mallMerchantIssueLayoutTicket"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/merchant/home-layout/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 原子发布本店草稿，传 restoreVersion 则以历史快照创建新发布版本 */
+        post: operations["mallMerchantPublishHomeLayout"];
         delete?: never;
         options?: never;
         head?: never;
@@ -20809,6 +20895,58 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    mallGetShopHomeLayout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                merchantId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 当前发布版本 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallLayoutView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallPreviewShopHomeLayout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                merchantId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    ticket: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 预览内容 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallLayoutView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     mallListArticles: {
         parameters: {
             query?: {
@@ -23543,6 +23681,104 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MallMediaAssetView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallMerchantGetHomeLayout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 草稿与历史 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallLayoutState"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallMerchantSaveHomeLayout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallLayoutDraft"];
+            };
+        };
+        responses: {
+            /** @description 最新草稿 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallLayoutView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallMerchantIssueLayoutTicket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version: number;
+                };
+            };
+        };
+        responses: {
+            /** @description 限时授权 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallLayoutTicket"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallMerchantPublishHomeLayout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallLayoutPublish"];
+            };
+        };
+        responses: {
+            /** @description 新发布版本 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallLayoutView"];
                 };
             };
             default: components["responses"]["Error"];

@@ -22,7 +22,9 @@ import type {
   SpuView,
   StoreShopView,
 } from '@/api/storefrontClient'
+import type { MallLayoutView } from '@ledgermall/api'
 import { getStorefrontApi, useMemberAuthStore } from '@/stores/auth'
+import ShopLayoutBlocks from './ShopLayoutBlocks.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -46,6 +48,7 @@ const activeKeyword = ref('')
 const sortOrder = ref<'NEWEST' | 'PRICE_ASC' | 'PRICE_DESC' | 'SALES_DESC'>('NEWEST')
 
 const shopCategories = shallowRef<B2b2cShopCategoryTreeNode[]>([])
+const shopLayout = shallowRef<MallLayoutView | null>(null)
 const selectedShopCatL1Id = ref('')
 const selectedShopCatL2Id = ref('')
 const activeShopCategoryId = computed(() => selectedShopCatL2Id.value || selectedShopCatL1Id.value)
@@ -81,7 +84,7 @@ async function loadShopCategories() {
   }
   try {
     const res = await api.listB2b2cShopCategories(merchantId.value)
-    shopCategories.value = res.items
+    shopCategories.value = res.items ?? []
   } catch {
     shopCategories.value = []
   }
@@ -162,6 +165,13 @@ onMounted(() => {
   void loadShop()
   void loadShopCategories()
   void loadSpus()
+  // Published shop layout (Phase G5) replaces the plain ops header; version 0 keeps the original
+  void api
+    .getShopHomeLayout(merchantId.value)
+    .then((layout) => {
+      if (layout.version > 0 && layout.document) shopLayout.value = layout
+    })
+    .catch(() => {})
 })
 </script>
 
@@ -176,6 +186,15 @@ onMounted(() => {
 
     <Skeleton v-if="shopLoading" class="h-36 w-full rounded-2xl" />
     <ErrorState v-else-if="shopError" :message="shopError" @retry="loadShop" />
+
+    <!-- Published shop layout (Phase G5): rendered in document order -->
+    <ShopLayoutBlocks
+      v-else-if="shop && shopLayout"
+      :layout="shopLayout"
+      :merchant-id="merchantId"
+      @category="selectShopCatL1"
+      @search="(kw: string) => { keywordInput = kw; applySearch() }"
+    />
 
     <section
       v-else-if="shop"

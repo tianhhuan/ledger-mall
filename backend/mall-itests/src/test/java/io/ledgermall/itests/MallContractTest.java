@@ -171,7 +171,8 @@ final class MallContractTest {
             "mallBindDistributorReferrer",
             "mallGetMyDistributionProfile",
             "mallListMyDistributionOrders",
-            "mallGetHomeLayout", "mallPreviewHomeLayout", "mallAdminGetHomeLayout", "mallAdminSaveHomeLayout",
+            "mallGetHomeLayout", "mallPreviewHomeLayout", "mallGetShopHomeLayout", "mallPreviewShopHomeLayout",
+            "mallAdminGetHomeLayout", "mallAdminSaveHomeLayout",
             "mallAdminIssueLayoutTicket", "mallAdminPublishHomeLayout",
             "mallListArticles", "mallGetArticle", "mallAdminListArticles", "mallAdminSaveArticle",
             "mallAdminChangeArticleStatus", "mallAdminSaveArticleCategory", "mallAdminDeleteArticleCategory",
@@ -333,6 +334,10 @@ final class MallContractTest {
             "mallMerchantPresignMedia",
             "mallMerchantConfirmMedia",
             "mallMerchantListMediaLibrary",
+            "mallMerchantGetHomeLayout",
+            "mallMerchantSaveHomeLayout",
+            "mallMerchantIssueLayoutTicket",
+            "mallMerchantPublishHomeLayout",
             "mallMerchantCategorizeMedia",
             "mallMerchantDeleteMedia",
             // Slice S2 merchant governance, deposit, shop categories, reviews, settlement cancel & exports (19 endpoints)
@@ -406,7 +411,7 @@ final class MallContractTest {
         List<Contract.Operation> mallOps = merged.operations().stream()
                 .filter(op -> op.extension() && op.path().startsWith("/api/v1/mall/"))
                 .toList();
-        assertEquals(232, mallOps.size());
+        assertEquals(234, mallOps.size());
         Set<String> expectedPathA = new java.util.HashSet<>(EXPECTED_OPERATIONS);
         expectedPathA.addAll(EXPECTED_B2C_OPERATIONS);
         assertEquals(expectedPathA, mallOps.stream().map(Contract.Operation::id).collect(Collectors.toSet()));
@@ -592,6 +597,8 @@ final class MallContractTest {
         assertSecured(byId.get("mallListMyDistributionOrders"), "mallBearerAuth", null);
         assertPublic(byId.get("mallGetHomeLayout"));
         assertPublic(byId.get("mallPreviewHomeLayout"));
+        assertPublic(byId.get("mallGetShopHomeLayout"));
+        assertPublic(byId.get("mallPreviewShopHomeLayout"));
         assertSecured(byId.get("mallAdminGetHomeLayout"), "bearerAuth", "mall:ops-config:read");
         for (String op : List.of("mallAdminSaveHomeLayout", "mallAdminIssueLayoutTicket", "mallAdminPublishHomeLayout")) {
             assertSecured(byId.get(op), "bearerAuth", "mall:ops-config:write");
@@ -773,7 +780,7 @@ final class MallContractTest {
         List<Contract.Operation> mallOps = mergedB2b2c.operations().stream()
                 .filter(op -> op.extension() && op.path().startsWith("/api/v1/mall/"))
                 .toList();
-        assertEquals(323, mallOps.size());
+        assertEquals(329, mallOps.size());
 
         Set<String> expectedAll = new java.util.HashSet<>(EXPECTED_OPERATIONS);
         expectedAll.addAll(EXPECTED_B2B2C_OPERATIONS);
@@ -848,6 +855,9 @@ final class MallContractTest {
         assertSecured(byId.get("mallMerchantPresignMedia"), "merchantBearerAuth", null);
         assertSecured(byId.get("mallMerchantConfirmMedia"), "merchantBearerAuth", null);
         assertSecured(byId.get("mallMerchantListMediaLibrary"), "merchantBearerAuth", null);
+        assertSecured(byId.get("mallMerchantGetHomeLayout"), "merchantBearerAuth", null);
+        for (String op : List.of("mallMerchantSaveHomeLayout", "mallMerchantIssueLayoutTicket",
+                "mallMerchantPublishHomeLayout")) assertSecured(byId.get(op), "merchantBearerAuth", null);
         assertSecured(byId.get("mallMerchantCategorizeMedia"), "merchantBearerAuth", null);
         assertSecured(byId.get("mallMerchantDeleteMedia"), "merchantBearerAuth", null);
 

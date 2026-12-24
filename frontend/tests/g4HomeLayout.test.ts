@@ -13,6 +13,7 @@ import {
 import { createAdminApi } from '../apps/admin/src/api/adminClient'
 import { configureAdminApi, useAuthStore } from '../apps/admin/src/stores/auth'
 import HomeLayoutView from '../apps/admin/src/views/ops/HomeLayoutView.vue'
+import { LayoutEditor } from '@ledgermall/ui'
 import { createStorefrontApi } from '@storefront/api/storefrontClient'
 import { configureStorefrontApi } from '@storefront/stores/auth'
 import HomeView from '@storefront/views/catalog/HomeView.vue'
@@ -189,8 +190,8 @@ describe('Admin 首页装修编辑器', () => {
       schemaVersion: 1,
       components: [{ type: 'IFRAME', title: 'x', items: [] }],
     } as unknown as MallLayoutDocument
-    // @ts-expect-error test mutation
-    wrapper.vm.document = invalidDoc
+    // @ts-expect-error test mutation on the shared editor child
+    wrapper.getComponent(LayoutEditor).vm.document = invalidDoc
     await flushPromises()
     expect(wrapper.find('[data-testid="layout-validation"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="layout-save"]').attributes('disabled')).toBeDefined()

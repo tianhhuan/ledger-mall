@@ -98,6 +98,13 @@ export function createStorefrontCatalogApi({ client, tokenStore, fetchImpl, buil
     async getHomeLayout(): Promise<MallLayoutView> {
       return unwrapData(await client.GET('/api/v1/mall/home-layout'))
     },
+    async getShopHomeLayout(merchantId: string): Promise<MallLayoutView> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/shops/{merchantId}/home-layout', {
+          params: { path: { merchantId } },
+        }),
+      )
+    },
     async getShop(merchantId: string): Promise<StoreShopView> {
       return unwrapData(
         await client.GET('/api/v1/mall/shops/{merchantId}', {

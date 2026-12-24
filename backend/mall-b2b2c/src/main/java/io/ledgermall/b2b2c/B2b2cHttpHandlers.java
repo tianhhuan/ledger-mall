@@ -21,6 +21,7 @@ import io.vertx.ext.web.RoutingContext;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Function;
+import java.util.Objects;
 import java.util.stream.Collectors;
 
 final class B2b2cHttpHandlers {
@@ -29,6 +30,7 @@ final class B2b2cHttpHandlers {
     private final B2b2cFinanceHandlers financeHandlers;
     private final B2b2cNotificationHandlers notificationHandlers;
     private final B2b2cInvoiceHandlers invoiceHandlers;
+    private final B2b2cLayoutHandlers layoutHandlers;
 
     B2b2cHttpHandlers(MerchantOnboardingService onboardingService,
                       MerchantPortalAuthService portalAuthService,
@@ -55,7 +57,8 @@ final class B2b2cHttpHandlers {
                       MallAnalyticsService analyticsService,
                       SeckillService seckillService,
                       NotificationService notificationService,
-                      InvoiceService invoiceService) {
+                      InvoiceService invoiceService,
+                      B2b2cLayoutHandlers layoutHandlers) {
         this.onboardingHandlers = new B2b2cMerchantOnboardingHandlers(
                 onboardingService,
                 portalAuthService,
@@ -85,6 +88,7 @@ final class B2b2cHttpHandlers {
                 analyticsService);
         this.notificationHandlers = new B2b2cNotificationHandlers(notificationService);
         this.invoiceHandlers = new B2b2cInvoiceHandlers(invoiceService);
+        this.layoutHandlers = Objects.requireNonNull(layoutHandlers, "layoutHandlers");
     }
 
     Map<String, Function<RoutingContext, Future<?>>> handlers() {
@@ -94,6 +98,7 @@ final class B2b2cHttpHandlers {
         operations.putAll(financeHandlers.handlers());
         operations.putAll(notificationHandlers.handlers());
         operations.putAll(invoiceHandlers.handlers());
+        operations.putAll(layoutHandlers.handlers());
         return operations.entrySet().stream().collect(Collectors.toUnmodifiableMap(
                 Map.Entry::getKey,
                 entry -> ctx -> Future.succeededFuture(ctx)

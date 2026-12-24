@@ -15,6 +15,7 @@ export interface MerchantNavItem {
     | 'afterSales'
     | 'settlements'
     | 'withdrawals'
+    | 'opsConfig'
   allowedRoles: readonly MerchantRole[]
 }
 
@@ -97,6 +98,14 @@ export const MERCHANT_NAVIGATION: MerchantNavGroup[] = [
         path: '/invoices',
         routeName: 'invoices',
         icon: 'orders',
+        allowedRoles: ['OWNER', 'OPERATOR'],
+      },
+      {
+        id: 'shop-layout',
+        title: '店铺首页装修',
+        path: '/shop-layout',
+        routeName: 'shop-layout',
+        icon: 'opsConfig',
         allowedRoles: ['OWNER', 'OPERATOR'],
       },
       {

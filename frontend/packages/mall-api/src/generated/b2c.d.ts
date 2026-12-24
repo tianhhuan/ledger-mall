@@ -4414,6 +4414,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mall/shops/{merchantId}/home-layout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 店铺当前不可变首页，未发布时使用原布局 */
+        get: operations["mallGetShopHomeLayout"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/shops/{merchantId}/home-layout/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 凭商户签发的短时授权读取店铺草稿，令牌仅在请求体传递 */
+        post: operations["mallPreviewShopHomeLayout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mall/articles": {
         parameters: {
             query?: never;
@@ -19110,6 +19144,58 @@ export interface operations {
         };
         responses: {
             /** @description 新发布版本 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallLayoutView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallGetShopHomeLayout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                merchantId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 当前发布版本 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallLayoutView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallPreviewShopHomeLayout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                merchantId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    ticket: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 预览内容 */
             200: {
                 headers: {
                     [name: string]: unknown;
