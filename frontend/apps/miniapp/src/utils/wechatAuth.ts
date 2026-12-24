@@ -1,4 +1,4 @@
-import { miniappApi } from '@/api/uniClient'
+import { miniappApi } from '../api/uniClient'
 
 export interface WechatLoginResult {
   bound: boolean

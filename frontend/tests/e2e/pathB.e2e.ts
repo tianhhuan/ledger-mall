@@ -14,6 +14,7 @@ import {
   setMoneyInput,
   type MountedAppContext,
 } from './harness'
+import { smokeDiscovery } from './miniapp'
 
 async function submitOnboardingUi(
   harness: E2eHarness,
@@ -427,6 +428,7 @@ describe('Path B (mall-app-b2b2c) Full-Stack Zero-Balance Tri-Portal E2E', () =>
       () => storefront.wrapper.findAll('[data-testid^="product-card-"]').length >= 3,
       '3 SPUs on storefront home',
     )
+    await smokeDiscovery(harness)
     const spuIds = storefront.wrapper
       .findAll('[data-testid^="product-card-"]')
       .map((el) => el.attributes('data-testid')!.replace('product-card-', ''))

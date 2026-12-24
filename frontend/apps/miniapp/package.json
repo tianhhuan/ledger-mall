@@ -15,7 +15,8 @@
     "@dcloudio/uni-app": "3.0.0-alpha-5030820261124002",
     "@dcloudio/uni-mp-weixin": "3.0.0-alpha-5030820261124002",
     "@ledgermall/api": "*",
-    "vue": "~3.5.0"
+    "vue": "~3.5.0",
+    "whatwg-fetch": "^3.6.20"
   },
   "devDependencies": {
     "@dcloudio/types": "3.4.31",

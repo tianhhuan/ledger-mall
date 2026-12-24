@@ -21,39 +21,44 @@
             v-for="sku in detail.skus"
             :key="sku.id"
             class="sku-chip"
-            :class="{ active: selectedSkuId === sku.id }"
-            @tap="selectedSkuId = sku.id"
+            :class="{ active: selectedSkuId === sku.id, disabled: !available(sku) }"
+            @tap="select(sku)"
           >
-            <text>{{ sku.skuName }} (¥{{ formatCents(sku.salePriceCents) }})</text>
+            <text>{{ sku.skuName }} (¥{{ formatCents(sku.salePriceCents) }}) {{ available(sku) ? '' : '缺货或停售' }}</text>
           </view>
         </view>
         <view class="qty-row">
           <text class="label">购买数量</text>
           <view class="stepper">
-            <button size="mini" @tap="quantity = Math.max(1, quantity - 1)">-</button>
+            <button size="mini" :disabled="adding || quantity <= 1" @tap="quantity--">-</button>
             <text class="qty-val">{{ quantity }}</text>
-            <button size="mini" @tap="quantity += 1">+</button>
+            <button size="mini" :disabled="adding || !selectedSku || quantity >= selectedSku.availableQty" @tap="quantity++">+</button>
           </view>
         </view>
       </view>
 
       <view class="footer-bar">
-        <button class="btn-secondary" @tap="addToCart">加入购物车</button>
-        <button class="btn-primary" @tap="buyNow">立即购买</button>
+        <button class="btn-secondary" :disabled="adding || !selectedSku" :loading="adding" @tap="addToCart">加入购物车</button>
+        <button class="btn-primary" :disabled="adding || !selectedSku" @tap="buyNow">立即购买</button>
       </view>
     </template>
+    <button v-else-if="productId" @tap="loadDetail(productId)">加载失败，点击重试</button>
+    <view v-else class="empty-tip">商品不存在</view>
   </view>
 </template>
 
 <script setup lang="ts">
 import { onLoad } from '@dcloudio/uni-app'
 import { computed, ref } from 'vue'
-import { formatCents } from '@ledgermall/api'
-import { miniappApi } from '@/api/uniClient'
+import { ApiError, formatCents } from '@ledgermall/api'
+import { miniappApi } from '../../api/uniClient'
+import { loginWithWechatMiniapp } from '../../utils/wechatAuth'
 
 type SpuDetail = Awaited<ReturnType<typeof miniappApi.getSpuDetail>>
 type SkuItem = SpuDetail['skus'][number]
 
+const productId = ref('')
+const adding = ref(false)
 const loading = ref(false)
 const detail = ref<SpuDetail | null>(null)
 const selectedSkuId = ref<string>('')
@@ -62,18 +67,25 @@ const quantity = ref(1)
 const selectedSku = computed<SkuItem | null>(
   () =>
     detail.value?.skus.find((sku) => sku.id === selectedSkuId.value) ??
-    detail.value?.skus[0] ??
     null,
 )
+
+function available(sku: SkuItem) {
+  return sku.status === 'ACTIVE' && sku.availableQty > 0
+}
+function select(sku: SkuItem) {
+  if (!adding.value && available(sku)) {
+    selectedSkuId.value = sku.id
+    quantity.value = 1
+  }
+}
 
 async function loadDetail(spuId: string) {
   loading.value = true
   try {
     const res = await miniappApi.getSpuDetail(spuId)
     detail.value = res
-    if (res.skus.length > 0) {
-      selectedSkuId.value = res.skus[0].id
-    }
+    selectedSkuId.value = res.skus.find(available)?.id ?? ''
   } catch (err) {
     uni.showToast({
       title: err instanceof Error ? err.message : '商品加载失败',
@@ -85,15 +97,29 @@ async function loadDetail(spuId: string) {
 }
 
 async function addToCart() {
-  if (!selectedSku.value) return
+  const sku = selectedSku.value
+  if (!sku || adding.value) return
+  adding.value = true
   try {
-    await miniappApi.upsertCartItem(selectedSku.value.id, quantity.value, true)
+    if (!miniappApi.tokenStore.getAccessToken()) {
+      const login = await loginWithWechatMiniapp()
+      if (!login.bound) throw new Error('请先绑定微信会员账号')
+    }
+    const token = miniappApi.tokenStore.getAccessToken()
+    const cart = await miniappApi.getCart()
+    if (!token || token !== miniappApi.tokenStore.getAccessToken()) throw new Error('账号变更，请重新加购')
+    const existing = cart.items.find(item => item.skuId === sku.id)
+    const next = (existing?.quantity ?? 0) + quantity.value
+    if (next > (existing?.availableQty ?? sku.availableQty)) throw new Error('含购物车商品已超过库存')
+    await miniappApi.upsertCartItem(sku.id, next, true)
     uni.showToast({ title: '已加入购物车', icon: 'success' })
   } catch (err) {
     uni.showToast({
-      title: err instanceof Error ? err.message : '加购失败',
+      title: err instanceof ApiError && err.status === 401 ? '登录过期，请重试加购以登录' : err instanceof Error ? err.message : '加购失败',
       icon: 'none',
     })
+  } finally {
+    adding.value = false
   }
 }
 
@@ -106,6 +132,7 @@ function buyNow() {
 
 onLoad((query) => {
   const id = typeof query?.id === 'string' ? query.id.trim() : ''
+  productId.value = id
   if (id) {
     void loadDetail(id)
   }
@@ -162,6 +189,7 @@ onLoad((query) => {
   border: 1px solid #cbd5e1;
   font-size: 24rpx;
 }
+.sku-chip.disabled { opacity: 0.45; }
 .sku-chip.active {
   border-color: #0f766e;
   background: #f0fdfa;

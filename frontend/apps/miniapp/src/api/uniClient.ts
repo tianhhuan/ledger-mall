@@ -1,3 +1,4 @@
+import 'whatwg-fetch'
 import {
   createIdempotencyKey,
   createRealmClient,
@@ -10,6 +11,17 @@ import {
 } from '@ledgermall/api'
 
 export type { B2b2cComponents, B2b2cPaths }
+export type SearchQuery = NonNullable<B2b2cPaths['/api/v1/mall/spus/search']['get']['parameters']['query']>
+
+// openapi-fetch checks `instanceof FormData` even for JSON PUTs in WeChat.
+if (typeof FormData === 'undefined') {
+  Object.defineProperty(globalThis, 'FormData', {
+    configurable: true,
+    value: class {
+      constructor() { throw new Error('请使用 uni.uploadFile 上传文件') }
+    },
+  })
+}
 
 function createUniStorage(): StorageLike {
   return {
@@ -78,7 +90,7 @@ function normalizeHeaders(raw: HeadersInit | undefined): Record<string, string> 
 }
 
 export async function uniFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  let url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+  let url = typeof input === 'string' ? input : 'url' in input ? input.url : input.toString()
   let method = init?.method ?? 'GET'
   let headers = normalizeHeaders(init?.headers)
   let body: string | undefined = typeof init?.body === 'string' ? init.body : undefined
@@ -88,11 +100,7 @@ export async function uniFetch(input: RequestInfo | URL, init?: RequestInit): Pr
     method = input.method
     headers = { ...normalizeHeaders(input.headers), ...headers }
     if (body === undefined && input.method !== 'GET' && input.method !== 'HEAD') {
-      try {
-        body = await input.clone().text()
-      } catch {
-        body = undefined
-      }
+      body = await input.clone().text()
     }
   }
 
@@ -208,11 +216,33 @@ export function createMiniappClient(options: CreateMiniappClientOptions = {}) {
       }
       return request
     },
+    // Response middleware runs in reverse order. A stale 401 must not evict a new account.
+    async onResponse({ request, response }) {
+      const token = tokenStore.getAccessToken()
+      if (response.status === 401 && token && request.headers.get('authorization') !== `Bearer ${token}`) {
+        throw new Error('账号已切换，请重试')
+      }
+    },
   })
 
   return {
     tokenStore,
+    tenantId,
     client,
+    async currentMember() {
+      return unwrapData(await client.GET('/api/v1/mall/members/me'))
+    },
+    async categories() {
+      return unwrapData(await client.GET('/api/v1/mall/categories'))
+    },
+    async searchSpus(query: SearchQuery) {
+      return unwrapData(await client.GET('/api/v1/mall/spus/search', { params: { query } }))
+    },
+    async suggestSpus(keyword: string) {
+      return unwrapData(await client.GET('/api/v1/mall/spus/suggest', {
+        params: { query: { keyword, limit: 6 } },
+      }))
+    },
     async loginWithWechatMiniapp(code: string) {
       return unwrapData(
         await client.POST('/api/v1/mall/auth/wechat/miniapp/login', {

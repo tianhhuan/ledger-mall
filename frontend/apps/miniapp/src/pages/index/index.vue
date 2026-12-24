@@ -2,13 +2,7 @@
   <view class="page">
     <view class="header">
       <text class="brand">LedgerMall</text>
-      <input
-        v-model="keyword"
-        class="search-input"
-        placeholder="搜索商品"
-        confirm-type="search"
-        @confirm="loadHome"
-      />
+      <view class="search-input" @tap="discover">浏览分类 · 搜索商品</view>
     </view>
 
     <view v-if="slots.length > 0" class="section">
@@ -51,7 +45,9 @@ import { miniappApi } from '@/api/uniClient'
 type OpsSlot = Awaited<ReturnType<typeof miniappApi.listOpsSlots>>['items'][number]
 type SpuItem = Awaited<ReturnType<typeof miniappApi.listSpus>>['items'][number]
 
-const keyword = ref('')
+function discover() {
+  uni.navigateTo({ url: '/pages/discover/index' })
+}
 const loading = ref(false)
 const slots = ref<OpsSlot[]>([])
 const spus = ref<SpuItem[]>([])
@@ -61,9 +57,9 @@ async function loadHome() {
   try {
     const [slotRes, spuRes] = await Promise.all([
       miniappApi.listOpsSlots().catch(() => ({ items: [] as OpsSlot[] })),
-      miniappApi.listSpus({ page: 1, pageSize: 20, keyword: keyword.value || undefined }),
+      miniappApi.listSpus({ page: 1, pageSize: 20 }),
     ])
-    slots.value = slotRes.items ?? []
+    slots.value = slotRes.items.filter(slot => slot.slotType !== 'HOT_SEARCH')
     spus.value = spuRes.items ?? []
   } catch (err) {
     uni.showToast({

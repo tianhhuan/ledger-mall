@@ -7,6 +7,10 @@
       }
     },
     {
+      "path": "pages/discover/index",
+      "style": { "navigationBarTitleText": "分类与搜索" }
+    },
+    {
       "path": "pages/product/detail",
       "style": {
         "navigationBarTitleText": "商品详情"

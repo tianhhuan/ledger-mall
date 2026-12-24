@@ -8,6 +8,7 @@ import {
   nodeHttpFetch,
   setMoneyInput,
 } from './harness'
+import { smokeDiscovery } from './miniapp'
 
 describe('Path A (mall-app-b2c) Full-Stack Tri-Portal E2E', () => {
   let harness: E2eHarness | null = null
@@ -180,6 +181,7 @@ describe('Path A (mall-app-b2c) Full-Stack Tri-Portal E2E', () => {
       () => storefront.wrapper.find(`[data-testid="product-card-${spuId}"]`).exists(),
       'product card on home',
     )
+    await smokeDiscovery(harness)
     await storefront.navigate(`/products/${spuId}`)
     await harness.waitUntil(
       () => storefront.wrapper.find(`[data-testid="sku-option-${sku100Id}"]`).exists(),
