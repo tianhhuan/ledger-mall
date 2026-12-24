@@ -16,6 +16,11 @@ export type B2cPointsLedgerView = B2cSchemas['MallB2cPointsLedgerView']
 export type B2cPointsLedgerPage = B2cSchemas['MallB2cPointsLedgerPage']
 export type B2cRedeemCouponRequest = B2cSchemas['MallB2cRedeemCouponRequest']
 export type B2cRedeemCouponResponse = B2cSchemas['MallB2cRedeemCouponResponse']
+export type B2cCheckinRuleView = B2cSchemas['MallB2cCheckinRuleView']
+export type B2cCheckinStatusView = B2cSchemas['MallB2cCheckinStatusView']
+export type B2cCheckinResultView = B2cSchemas['MallB2cCheckinResultView']
+export type B2cCheckinRecordView = B2cSchemas['MallB2cCheckinRecordView']
+export type B2cCheckinRecordPage = B2cSchemas['MallB2cCheckinRecordPage']
 
 export function createB2cLoyaltyApi(options?: CreateStorefrontApiOptions) {
   const resolved = options ?? getStorefrontApi().clientOptions
@@ -48,6 +53,19 @@ export function createB2cLoyaltyApi(options?: CreateStorefrontApiOptions) {
       return unwrapData(
         await client.POST('/api/v1/mall/b2c/loyalty/points/redeem-coupon', {
           body,
+        }),
+      )
+    },
+    async getCheckinStatus(): Promise<B2cCheckinStatusView> {
+      return unwrapData(await client.GET('/api/v1/mall/b2c/loyalty/checkin/status'))
+    },
+    async checkin(): Promise<B2cCheckinResultView> {
+      return unwrapData(await client.POST('/api/v1/mall/b2c/loyalty/checkin'))
+    },
+    async listCheckinHistory(query?: { page?: number; pageSize?: number }): Promise<B2cCheckinRecordPage> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/b2c/loyalty/checkin/history', {
+          params: { query },
         }),
       )
     },

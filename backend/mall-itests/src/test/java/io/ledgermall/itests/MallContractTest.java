@@ -238,7 +238,12 @@ final class MallContractTest {
             "mallB2cAdminAdjustMemberPoints",
             "mallB2cGetMyLoyalty",
             "mallB2cListMyPointsLedger",
-            "mallB2cRedeemCoupon");
+            "mallB2cRedeemCoupon",
+            "mallB2cAdminListCheckinRules",
+            "mallB2cAdminCreateCheckinRule",
+            "mallB2cGetMyCheckinStatus",
+            "mallB2cCheckin",
+            "mallB2cListMyCheckinHistory");
 
     private static final Set<String> EXPECTED_B2B2C_OPERATIONS = Set.of(
             "mallB2b2cSubmitOnboardingApplication",
@@ -379,7 +384,7 @@ final class MallContractTest {
         List<Contract.Operation> mallOps = merged.operations().stream()
                 .filter(op -> op.extension() && op.path().startsWith("/api/v1/mall/"))
                 .toList();
-        assertEquals(205, mallOps.size());
+        assertEquals(210, mallOps.size());
         Set<String> expectedPathA = new java.util.HashSet<>(EXPECTED_OPERATIONS);
         expectedPathA.addAll(EXPECTED_B2C_OPERATIONS);
         assertEquals(expectedPathA, mallOps.stream().map(Contract.Operation::id).collect(Collectors.toSet()));
@@ -574,6 +579,11 @@ final class MallContractTest {
 
         // Phase 2B Path A B2C loyalty routes (7 endpoints)
         assertSecured(byId.get("mallB2cAdminListTiers"), "bearerAuth", "mall:b2c-loyalty:read");
+        assertSecured(byId.get("mallB2cAdminCreateCheckinRule"), "bearerAuth", "mall:b2c-loyalty:write");
+        assertSecured(byId.get("mallB2cAdminListCheckinRules"), "bearerAuth", "mall:b2c-loyalty:read");
+        assertSecured(byId.get("mallB2cGetMyCheckinStatus"), "mallBearerAuth", null);
+        assertSecured(byId.get("mallB2cCheckin"), "mallBearerAuth", null);
+        assertSecured(byId.get("mallB2cListMyCheckinHistory"), "mallBearerAuth", null);
         assertSecured(byId.get("mallB2cAdminUpdateTier"), "bearerAuth", "mall:b2c-loyalty:write");
         assertSecured(byId.get("mallB2cAdminGetMemberLoyalty"), "bearerAuth", "mall:b2c-loyalty:read");
         assertSecured(byId.get("mallB2cAdminAdjustMemberPoints"), "bearerAuth", "mall:b2c-loyalty:write");

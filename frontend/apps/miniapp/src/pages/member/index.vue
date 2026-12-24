@@ -19,17 +19,23 @@ import { computed, ref } from 'vue'
 import MemberLogin from '../../components/MemberLogin.vue'
 import { miniappApi as api } from '../../api/uniClient'
 import { useMemberPage } from '../../utils/memberPage'
-const entries = [
+const baseEntries = [
   { label: '收货地址', path: 'addresses' }, { label: '我的收藏', path: 'favorites' },
   { label: '领券中心', path: 'coupons' }, { label: '我的优惠券', path: 'coupons?mine=1' },
   { label: '我的评价', path: 'reviews' },
 ]
+const checkinAvailable = ref(false)
+const entries = computed(() => checkinAvailable.value
+  ? [...baseEntries, { label: '每日签到', path: 'checkin' }]
+  : baseEntries)
 const member = ref<Awaited<ReturnType<typeof api.currentMember>>>()
 const masked = computed(() => member.value?.mobile.replace(/^(\d{3})\d+(\d{4})$/, '$1****$2'))
 const { signedIn, busy, error, reload, run } = useMemberPage(async current => {
   const result = await api.currentMember()
   if (current()) member.value = result
-}, () => { member.value = undefined })
+  api.checkinStatus().then(() => { if (current()) checkinAvailable.value = true })
+    .catch(() => { if (current()) checkinAvailable.value = false })
+}, () => { member.value = undefined; checkinAvailable.value = false })
 function open(path: string) { uni.navigateTo({ url: '/pages/member/' + path }) }
 function logout() {
   void run(async current => {

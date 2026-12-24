@@ -5192,6 +5192,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mall/admin/b2c/checkin/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** B 端查询签到规则及生效版本 */
+        get: operations["mallB2cAdminListCheckinRules"];
+        put?: never;
+        /** B 端创建签到周期奖励规则版本 */
+        post: operations["mallB2cAdminCreateCheckinRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/b2c/loyalty/checkin/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** C 端查询今日签到、连续天数、日历与奖励预览 */
+        get: operations["mallB2cGetMyCheckinStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/b2c/loyalty/checkin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** C 端每日签到并原子入账积分（同日幂等） */
+        post: operations["mallB2cCheckin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/b2c/loyalty/checkin/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** C 端分页查询签到历史 */
+        get: operations["mallB2cListMyCheckinHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -9549,7 +9618,7 @@ export interface components {
         /** @enum {string} */
         MallB2cTierStatus: "ACTIVE" | "DISABLED";
         /** @enum {string} */
-        MallB2cPointsChangeType: "ORDER_EARN" | "AFTERSALE_CLAWBACK" | "COUPON_REDEEM" | "ADMIN_ADJUST" | "ORDER_DEDUCT" | "ORDER_DEDUCT_REFUND";
+        MallB2cPointsChangeType: "ORDER_EARN" | "AFTERSALE_CLAWBACK" | "COUPON_REDEEM" | "ADMIN_ADJUST" | "ORDER_DEDUCT" | "ORDER_DEDUCT_REFUND" | "CHECKIN_REWARD";
         MallB2cTierView: {
             id: components["schemas"]["Id"];
             tierCode: string;
@@ -9642,6 +9711,77 @@ export interface components {
             ledgerEntry: components["schemas"]["MallB2cPointsLedgerView"];
             coupon?: components["schemas"]["MallB2cRedeemedCouponView"];
             idempotentReplay: boolean;
+        };
+        /** @enum {string} */
+        MallB2cCheckinRuleStatus: "ACTIVE" | "DISABLED";
+        MallB2cCheckinRuleView: {
+            id: components["schemas"]["Id"];
+            tenantId: string;
+            timezone: string;
+            basePoints: number;
+            cycleDays: number;
+            cycleBonusPoints: number;
+            effectiveFrom: components["schemas"]["UtcTimestamp"];
+            status: components["schemas"]["MallB2cCheckinRuleStatus"];
+            version: number;
+            createdBy?: string | null;
+            createdAt: components["schemas"]["UtcTimestamp"];
+            updatedAt: components["schemas"]["UtcTimestamp"];
+        };
+        MallB2cCheckinRuleListResponse: {
+            items: components["schemas"]["MallB2cCheckinRuleView"][];
+        };
+        MallB2cCreateCheckinRuleRequest: {
+            effectiveFrom: components["schemas"]["UtcTimestamp"];
+            timezone: string;
+            basePoints: number;
+            cycleDays: number;
+            cycleBonusPoints: number;
+            status?: components["schemas"]["MallB2cCheckinRuleStatus"];
+        };
+        MallB2cCheckinCalendarDayView: {
+            businessDate: string;
+            checkedIn: boolean;
+            points: number;
+            cycleDay: number;
+            isToday: boolean;
+        };
+        MallB2cCheckinStatusView: {
+            configured: boolean;
+            todayBusinessDate: string;
+            timezone: string;
+            checkedInToday: boolean;
+            currentStreakDays: number;
+            nextCycleDay: number;
+            todayBasePoints: number;
+            todayBonusPoints: number;
+            calendar: components["schemas"]["MallB2cCheckinCalendarDayView"][];
+            currentRule?: components["schemas"]["MallB2cCheckinRuleView"];
+        };
+        MallB2cCheckinRecordView: {
+            id: components["schemas"]["Id"];
+            businessDate: string;
+            timezone: string;
+            ruleId: components["schemas"]["Id"];
+            cycleDay: number;
+            streakDays: number;
+            basePoints: number;
+            bonusPoints: number;
+            totalPoints: number;
+            createdAt: components["schemas"]["UtcTimestamp"];
+        };
+        MallB2cCheckinRecordPage: {
+            items: components["schemas"]["MallB2cCheckinRecordView"][];
+            total: number;
+            page: components["schemas"]["PageNumber"];
+            pageSize: components["schemas"]["PageSize"];
+        };
+        MallB2cCheckinResultView: {
+            record: components["schemas"]["MallB2cCheckinRecordView"];
+            account: components["schemas"]["MallB2cMemberAccountView"];
+            ledgerEntry: components["schemas"]["MallB2cPointsLedgerView"];
+            idempotentReplay: boolean;
+            status: components["schemas"]["MallB2cCheckinStatusView"];
         };
     };
     responses: {
@@ -19781,6 +19921,120 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MallB2cRedeemCouponResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallB2cAdminListCheckinRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallB2cCheckinRuleListResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallB2cAdminCreateCheckinRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallB2cCreateCheckinRuleRequest"];
+            };
+        };
+        responses: {
+            /** @description 创建成功。 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallB2cCheckinRuleView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallB2cGetMyCheckinStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallB2cCheckinStatusView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallB2cCheckin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 签到成功或同日重放。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallB2cCheckinResultView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallB2cListMyCheckinHistory: {
+        parameters: {
+            query?: {
+                /** @description 页码，从 1 开始。 */
+                page?: components["parameters"]["Page"];
+                /** @description 每页条目数，默认 20。 */
+                pageSize?: components["parameters"]["PageSize"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallB2cCheckinRecordPage"];
                 };
             };
             default: components["responses"]["Error"];

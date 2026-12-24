@@ -23,14 +23,19 @@ final class B2cHttpHandlers {
     }
 
     Map<String, Function<RoutingContext, Future<?>>> handlers() {
-        Map<String, Function<RoutingContext, Future<?>>> ops = Map.of(
-                "mallB2cAdminListTiers", this::adminListTiers,
-                "mallB2cAdminUpdateTier", this::adminUpdateTier,
-                "mallB2cAdminGetMemberLoyalty", this::adminGetMemberLoyalty,
-                "mallB2cAdminAdjustMemberPoints", this::adminAdjustMemberPoints,
-                "mallB2cGetMyLoyalty", this::getMyLoyalty,
-                "mallB2cListMyPointsLedger", this::listMyPointsLedger,
-                "mallB2cRedeemCoupon", this::redeemCoupon);
+        Map<String, Function<RoutingContext, Future<?>>> ops = Map.ofEntries(
+                Map.entry("mallB2cAdminListTiers", this::adminListTiers),
+                Map.entry("mallB2cAdminUpdateTier", this::adminUpdateTier),
+                Map.entry("mallB2cAdminGetMemberLoyalty", this::adminGetMemberLoyalty),
+                Map.entry("mallB2cAdminAdjustMemberPoints", this::adminAdjustMemberPoints),
+                Map.entry("mallB2cGetMyLoyalty", this::getMyLoyalty),
+                Map.entry("mallB2cListMyPointsLedger", this::listMyPointsLedger),
+                Map.entry("mallB2cRedeemCoupon", this::redeemCoupon),
+                Map.entry("mallB2cAdminListCheckinRules", this::adminListCheckinRules),
+                Map.entry("mallB2cAdminCreateCheckinRule", this::adminCreateCheckinRule),
+                Map.entry("mallB2cGetMyCheckinStatus", this::getMyCheckinStatus),
+                Map.entry("mallB2cCheckin", this::checkin),
+                Map.entry("mallB2cListMyCheckinHistory", this::listMyCheckinHistory));
         return ops.entrySet().stream().collect(Collectors.toUnmodifiableMap(
                 Map.Entry::getKey,
                 entry -> ctx -> Future.succeededFuture(ctx)
@@ -109,6 +114,57 @@ final class B2cHttpHandlers {
                         templateId,
                         pointsCost)
                 .map(B2cJson::redeemResult);
+    }
+
+    private Future<JsonObject> adminListCheckinRules(RoutingContext ctx) {
+        AuthPrincipal admin = requireAdminPrincipal(ctx);
+        return loyaltyService.listCheckinRules(resolveTenant(ctx, admin)).map(B2cJson::checkinRuleList);
+    }
+
+    private Future<JsonObject> adminCreateCheckinRule(RoutingContext ctx) {
+        AuthPrincipal admin = requireAdminPrincipal(ctx);
+        JsonObject body = ctx.get("jsonBody");
+        String rawEffective = body.getString("effectiveFrom");
+        if (rawEffective == null || rawEffective.isBlank()) {
+            throw ApiException.invalid("effectiveFrom", "effectiveFrom is required");
+        }
+        java.time.Instant effectiveFrom;
+        try {
+            effectiveFrom = java.time.Instant.parse(rawEffective.strip());
+        } catch (RuntimeException bad) {
+            throw ApiException.invalid("effectiveFrom", "Invalid UTC timestamp: " + rawEffective);
+        }
+        Long basePoints = body.getLong("basePoints");
+        Integer cycleDays = body.getInteger("cycleDays");
+        Long bonus = body.getLong("cycleBonusPoints");
+        if (basePoints == null) throw ApiException.invalid("basePoints", "basePoints is required");
+        if (cycleDays == null) throw ApiException.invalid("cycleDays", "cycleDays is required");
+        if (bonus == null) throw ApiException.invalid("cycleBonusPoints", "cycleBonusPoints is required");
+        return loyaltyService.createCheckinRule(resolveTenant(ctx, admin), admin.id(), effectiveFrom,
+                        body.getString("timezone"), basePoints, cycleDays, bonus, body.getString("status"))
+                .map(B2cJson::checkinRule);
+    }
+
+    private Future<JsonObject> getMyCheckinStatus(RoutingContext ctx) {
+        AuthPrincipal member = requireMemberPrincipal(ctx);
+        MallScope scope = memberScope(ctx, member);
+        return loyaltyService.getCheckinStatus(scope, member.id()).map(B2cJson::checkinStatus);
+    }
+
+    private Future<JsonObject> checkin(RoutingContext ctx) {
+        AuthPrincipal member = requireMemberPrincipal(ctx);
+        MallScope scope = memberScope(ctx, member);
+        return loyaltyService.checkin(scope, member.id()).map(B2cJson::checkinResult);
+    }
+
+    private Future<JsonObject> listMyCheckinHistory(RoutingContext ctx) {
+        AuthPrincipal member = requireMemberPrincipal(ctx);
+        MallScope scope = memberScope(ctx, member);
+        Map<String, Object> params = ctx.get("parameters");
+        int page = ((Number) params.getOrDefault("page", 1)).intValue();
+        int pageSize = ((Number) params.getOrDefault("pageSize", 20)).intValue();
+        return loyaltyService.listCheckinHistory(scope, member.id(), page, pageSize)
+                .map(B2cJson::checkinRecordPage);
     }
 
     private static AuthPrincipal requireAdminPrincipal(RoutingContext ctx) {

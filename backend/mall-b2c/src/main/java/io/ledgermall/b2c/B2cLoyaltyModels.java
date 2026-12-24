@@ -2,6 +2,8 @@ package io.ledgermall.b2c;
 
 import io.ledgermall.core.model.UserCoupon;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -64,4 +66,63 @@ public final class B2cLoyaltyModels {
             MemberLoyaltyAccount account,
             PointsLedgerEntry ledgerEntry,
             boolean idempotentReplay) {}
+
+    public record CheckinRule(
+            long id,
+            String tenantId,
+            String timezone,
+            long basePoints,
+            int cycleDays,
+            long cycleBonusPoints,
+            Instant effectiveFrom,
+            String status,
+            Long createdBy,
+            long version,
+            Instant createdAt,
+            Instant updatedAt) {}
+
+    public record CheckinRecord(
+            long id,
+            String tenantId,
+            long memberId,
+            LocalDate businessDate,
+            String timezone,
+            long ruleId,
+            int cycleDay,
+            int streakDays,
+            long basePoints,
+            long bonusPoints,
+            long totalPoints,
+            Long ledgerEntryId,
+            Instant createdAt) {}
+
+    public record CheckinCalendarDay(
+            LocalDate businessDate,
+            boolean checkedIn,
+            long points,
+            int cycleDay,
+            boolean isToday) {}
+
+    public record CheckinStatusView(
+            boolean configured,
+            LocalDate todayBusinessDate,
+            String timezone,
+            boolean checkedInToday,
+            int currentStreakDays,
+            int nextCycleDay,
+            long todayBasePoints,
+            long todayBonusPoints,
+            List<CheckinCalendarDay> calendar,
+            CheckinRule currentRule) {
+        public CheckinStatusView {
+            calendar = calendar == null ? List.of() : List.copyOf(calendar);
+        }
+    }
+
+    public record CheckinResultView(
+            CheckinRecord record,
+            MemberLoyaltyAccount account,
+            PointsLedgerEntry ledgerEntry,
+            boolean idempotentReplay,
+            CheckinStatusView status) {}
 }

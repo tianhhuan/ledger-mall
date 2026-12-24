@@ -224,6 +224,136 @@
           }
         }
       }
+    },
+    "/api/v1/mall/admin/b2c/checkin/rules" : {
+      "get" : {
+        "operationId" : "mallB2cAdminListCheckinRules",
+        "x-extension" : true,
+        "x-permission" : "mall:b2c-loyalty:read",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallB2cCheckinRuleListResponse"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      },
+      "post" : {
+        "operationId" : "mallB2cAdminCreateCheckinRule",
+        "x-extension" : true,
+        "x-permission" : "mall:b2c-loyalty:write",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "requestBody" : {
+          "required" : true,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MallB2cCreateCheckinRuleRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallB2cCheckinRuleView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/b2c/loyalty/checkin/status" : {
+      "get" : {
+        "operationId" : "mallB2cGetMyCheckinStatus",
+        "x-extension" : true,
+        "security" : [ {
+          "mallBearerAuth" : [ ]
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallB2cCheckinStatusView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/b2c/loyalty/checkin" : {
+      "post" : {
+        "operationId" : "mallB2cCheckin",
+        "x-extension" : true,
+        "security" : [ {
+          "mallBearerAuth" : [ ]
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallB2cCheckinResultView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/b2c/loyalty/checkin/history" : {
+      "get" : {
+        "operationId" : "mallB2cListMyCheckinHistory",
+        "x-extension" : true,
+        "security" : [ {
+          "mallBearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "$ref" : "#/components/parameters/Page"
+        }, {
+          "$ref" : "#/components/parameters/PageSize"
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallB2cCheckinRecordPage"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
     }
   },
   "components" : {
@@ -234,7 +364,7 @@
       },
       "MallB2cPointsChangeType" : {
         "type" : "string",
-        "enum" : [ "ORDER_EARN", "AFTERSALE_CLAWBACK", "COUPON_REDEEM", "ADMIN_ADJUST", "ORDER_DEDUCT", "ORDER_DEDUCT_REFUND" ]
+        "enum" : [ "ORDER_EARN", "AFTERSALE_CLAWBACK", "COUPON_REDEEM", "ADMIN_ADJUST", "ORDER_DEDUCT", "ORDER_DEDUCT_REFUND", "CHECKIN_REWARD" ]
       },
       "MallB2cTierView" : {
         "type" : "object",
@@ -556,6 +686,256 @@
           },
           "idempotentReplay" : {
             "type" : "boolean"
+          }
+        }
+      },
+      "MallB2cCheckinRuleStatus" : {
+        "type" : "string",
+        "enum" : [ "ACTIVE", "DISABLED" ]
+      },
+      "MallB2cCheckinRuleView" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "id", "tenantId", "timezone", "basePoints", "cycleDays", "cycleBonusPoints", "effectiveFrom", "status", "version", "createdAt", "updatedAt" ],
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "tenantId" : {
+            "type" : "string"
+          },
+          "timezone" : {
+            "type" : "string"
+          },
+          "basePoints" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "cycleDays" : {
+            "type" : "integer",
+            "minimum" : 1
+          },
+          "cycleBonusPoints" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "effectiveFrom" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          },
+          "status" : {
+            "$ref" : "#/components/schemas/MallB2cCheckinRuleStatus"
+          },
+          "version" : {
+            "type" : "integer",
+            "minimum" : 1
+          },
+          "createdBy" : {
+            "type" : [ "string", "null" ]
+          },
+          "createdAt" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          },
+          "updatedAt" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          }
+        }
+      },
+      "MallB2cCheckinRuleListResponse" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "items" ],
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/MallB2cCheckinRuleView"
+            }
+          }
+        }
+      },
+      "MallB2cCreateCheckinRuleRequest" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "effectiveFrom", "timezone", "basePoints", "cycleDays", "cycleBonusPoints" ],
+        "properties" : {
+          "effectiveFrom" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          },
+          "timezone" : {
+            "type" : "string",
+            "minLength" : 1,
+            "maxLength" : 64
+          },
+          "basePoints" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "cycleDays" : {
+            "type" : "integer",
+            "minimum" : 1,
+            "maximum" : 365
+          },
+          "cycleBonusPoints" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "status" : {
+            "$ref" : "#/components/schemas/MallB2cCheckinRuleStatus"
+          }
+        }
+      },
+      "MallB2cCheckinCalendarDayView" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "businessDate", "checkedIn", "points", "cycleDay", "isToday" ],
+        "properties" : {
+          "businessDate" : {
+            "type" : "string"
+          },
+          "checkedIn" : {
+            "type" : "boolean"
+          },
+          "points" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "cycleDay" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "isToday" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "MallB2cCheckinStatusView" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "configured", "todayBusinessDate", "timezone", "checkedInToday", "currentStreakDays", "nextCycleDay", "todayBasePoints", "todayBonusPoints", "calendar" ],
+        "properties" : {
+          "configured" : {
+            "type" : "boolean"
+          },
+          "todayBusinessDate" : {
+            "type" : "string"
+          },
+          "timezone" : {
+            "type" : "string"
+          },
+          "checkedInToday" : {
+            "type" : "boolean"
+          },
+          "currentStreakDays" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "nextCycleDay" : {
+            "type" : "integer",
+            "minimum" : 1
+          },
+          "todayBasePoints" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "todayBonusPoints" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "calendar" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/MallB2cCheckinCalendarDayView"
+            }
+          },
+          "currentRule" : {
+            "$ref" : "#/components/schemas/MallB2cCheckinRuleView"
+          }
+        }
+      },
+      "MallB2cCheckinRecordView" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "id", "businessDate", "timezone", "ruleId", "cycleDay", "streakDays", "basePoints", "bonusPoints", "totalPoints", "createdAt" ],
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "businessDate" : {
+            "type" : "string"
+          },
+          "timezone" : {
+            "type" : "string"
+          },
+          "ruleId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "cycleDay" : {
+            "type" : "integer",
+            "minimum" : 1
+          },
+          "streakDays" : {
+            "type" : "integer",
+            "minimum" : 1
+          },
+          "basePoints" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "bonusPoints" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "totalPoints" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "createdAt" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          }
+        }
+      },
+      "MallB2cCheckinRecordPage" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "items", "total", "page", "pageSize" ],
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/MallB2cCheckinRecordView"
+            }
+          },
+          "total" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "page" : {
+            "$ref" : "#/components/schemas/PageNumber"
+          },
+          "pageSize" : {
+            "$ref" : "#/components/schemas/PageSize"
+          }
+        }
+      },
+      "MallB2cCheckinResultView" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "record", "account", "ledgerEntry", "idempotentReplay", "status" ],
+        "properties" : {
+          "record" : {
+            "$ref" : "#/components/schemas/MallB2cCheckinRecordView"
+          },
+          "account" : {
+            "$ref" : "#/components/schemas/MallB2cMemberAccountView"
+          },
+          "ledgerEntry" : {
+            "$ref" : "#/components/schemas/MallB2cPointsLedgerView"
+          },
+          "idempotentReplay" : {
+            "type" : "boolean"
+          },
+          "status" : {
+            "$ref" : "#/components/schemas/MallB2cCheckinStatusView"
           }
         }
       }

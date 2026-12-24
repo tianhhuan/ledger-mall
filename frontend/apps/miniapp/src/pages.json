@@ -43,6 +43,10 @@
       "style": { "navigationBarTitleText": "我的评价" }
     },
     {
+      "path": "pages/member/checkin",
+      "style": { "navigationBarTitleText": "每日签到" }
+    },
+    {
       "path": "pages/checkout/index",
       "style": {
         "navigationBarTitleText": "确认订单"

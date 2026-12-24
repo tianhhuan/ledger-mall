@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { getAdminApi } from '@admin/stores/auth'
+import { createB2cAdminApi } from '@/api/b2cApi'
 import { getStorefrontApi } from '@storefront/stores/auth'
 import {
   clickEnabled,
@@ -384,6 +385,34 @@ describe('Path A (mall-app-b2c) Full-Stack Tri-Portal E2E', () => {
     expect(pointsAfterClawback).toBeLessThan(180)
     expect(pointsAfterClawback).toBeGreaterThanOrEqual(0)
     expect(pointsAfterClawback).toBe(85)
+
+    // B2C daily check-in full-stack smoke: admin rule, storefront calendar/streak, idempotent same-day credit
+    const b2cAdminApi = createB2cAdminApi()
+    await b2cAdminApi.createCheckinRule({
+      effectiveFrom: new Date(Date.now() - 60_000).toISOString(),
+      timezone: 'Asia/Shanghai',
+      basePoints: 10,
+      cycleDays: 7,
+      cycleBonusPoints: 70,
+      status: 'ACTIVE',
+    })
+    await storefrontLoyalty.navigate('/')
+    await storefrontLoyalty.navigate('/loyalty')
+    await harness.waitUntil(
+      () => storefrontLoyalty.wrapper.find('[data-testid="checkin-card"]').exists() &&
+        storefrontLoyalty.wrapper.find('[data-testid="checkin-calendar"]').exists() &&
+        !storefrontLoyalty.wrapper.get('[data-testid="checkin-btn"]').attributes('disabled'),
+      'storefront checkin card visible',
+    )
+    expect(storefrontLoyalty.wrapper.get('[data-testid="checkin-calendar"]').text()).toContain('今日')
+    await storefrontLoyalty.wrapper.get('[data-testid="checkin-btn"]').trigger('click')
+    await harness.waitUntil(
+      () => storefrontLoyalty.wrapper.get('[data-testid="checkin-btn"]').text().includes('今日已签到') &&
+        storefrontLoyalty.wrapper.find('[data-testid="checkin-history-list"], [data-testid^="checkin-history-"]').exists() &&
+        storefrontLoyalty.wrapper.get('[data-testid="loyalty-points-balance"]').text().trim() === '95',
+      'storefront checkin credited once',
+    )
+    expect(storefrontLoyalty.wrapper.get('[data-testid="checkin-streak"]').text()).toBe('1')
 
     // =========================================================================
     // Step 6: Platform double-entry ledger reconciliation

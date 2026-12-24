@@ -15,6 +15,8 @@ export type B2cLoyaltyProfileView = B2cSchemas['MallB2cLoyaltyProfileView']
 export type B2cAdjustPointsRequest = B2cSchemas['MallB2cAdjustPointsRequest']
 export type B2cAdjustPointsResponse = B2cSchemas['MallB2cAdjustPointsResponse']
 export type B2cPointsLedgerView = B2cSchemas['MallB2cPointsLedgerView']
+export type B2cCheckinRuleView = B2cSchemas['MallB2cCheckinRuleView']
+export type B2cCreateCheckinRuleRequest = B2cSchemas['MallB2cCreateCheckinRuleRequest']
 
 export function createB2cAdminApi(options?: CreateAdminApiOptions) {
   const resolved = options ?? getAdminApi().clientOptions
@@ -59,6 +61,13 @@ export function createB2cAdminApi(options?: CreateAdminApiOptions) {
           body,
         }),
       )
+    },
+    async listCheckinRules(): Promise<B2cCheckinRuleView[]> {
+      const res = unwrapData(await client.GET('/api/v1/mall/admin/b2c/checkin/rules'))
+      return res.items
+    },
+    async createCheckinRule(body: B2cCreateCheckinRuleRequest): Promise<B2cCheckinRuleView> {
+      return unwrapData(await client.POST('/api/v1/mall/admin/b2c/checkin/rules', { body }))
     },
   }
 }

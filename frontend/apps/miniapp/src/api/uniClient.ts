@@ -12,6 +12,53 @@ import {
 
 export type { B2b2cComponents, B2b2cPaths }
 export type SearchQuery = NonNullable<B2b2cPaths['/api/v1/mall/spus/search']['get']['parameters']['query']>
+export interface MiniappCheckinCalendarDay {
+  businessDate: string
+  checkedIn: boolean
+  points: number
+  cycleDay: number
+  isToday: boolean
+}
+export interface MiniappCheckinRule {
+  id: string
+  timezone: string
+  basePoints: number
+  cycleDays: number
+  cycleBonusPoints: number
+  effectiveFrom: string
+  status: 'ACTIVE' | 'DISABLED'
+}
+export interface MiniappCheckinStatus {
+  configured: boolean
+  todayBusinessDate: string
+  timezone: string
+  checkedInToday: boolean
+  currentStreakDays: number
+  nextCycleDay: number
+  todayBasePoints: number
+  todayBonusPoints: number
+  calendar: MiniappCheckinCalendarDay[]
+  currentRule?: MiniappCheckinRule
+}
+export interface MiniappCheckinRecord {
+  id: string
+  businessDate: string
+  timezone: string
+  ruleId: string
+  cycleDay: number
+  streakDays: number
+  basePoints: number
+  bonusPoints: number
+  totalPoints: number
+  createdAt: string
+}
+export interface MiniappCheckinResult {
+  record: MiniappCheckinRecord
+  status: MiniappCheckinStatus
+  idempotentReplay: boolean
+  account: { pointsBalance: number; lifetimePointsEarned: number; lifetimePointsSpent: number }
+  ledgerEntry: { id: string; changeType: string; deltaPoints: number; balanceAfter: number }
+}
 
 // openapi-fetch checks `instanceof FormData` even for JSON PUTs in WeChat.
 if (typeof FormData === 'undefined') {
@@ -245,6 +292,23 @@ export function createMiniappClient(options: CreateMiniappClientOptions = {}) {
     },
   })
 
+  async function memberB2cRequest<T>(path: string, method: 'GET' | 'POST' = 'GET'): Promise<T> {
+    const token = tokenStore.getAccessToken()
+    const headers: Record<string, string> = {
+      Accept: 'application/json',
+      'X-Tenant-Id': tenantId,
+    }
+    if (token) headers.Authorization = `Bearer ${token}`
+    const res = await uniFetch(`${baseUrl.replace(/\/+$/, '')}${path}`, { method, headers })
+    const text = await res.text()
+    let parsed: unknown = null
+    if (text) {
+      try { parsed = JSON.parse(text) } catch { parsed = { message: text } }
+    }
+    if (!res.ok) throw parseApiError(res.status, parsed)
+    return parsed as T
+  }
+
   return {
     tokenStore,
     tenantId,
@@ -350,6 +414,16 @@ export function createMiniappClient(options: CreateMiniappClientOptions = {}) {
     },
     async logout() {
       return unwrapData(await client.POST('/api/v1/mall/auth/logout'))
+    },
+    async checkinStatus(): Promise<MiniappCheckinStatus> {
+      return memberB2cRequest<MiniappCheckinStatus>('/api/v1/mall/b2c/loyalty/checkin/status')
+    },
+    async checkin(): Promise<MiniappCheckinResult> {
+      return memberB2cRequest<MiniappCheckinResult>('/api/v1/mall/b2c/loyalty/checkin', 'POST')
+    },
+    async checkinHistory(page = 1, pageSize = 10): Promise<{ items: MiniappCheckinRecord[]; total: number }> {
+      return memberB2cRequest<{ items: MiniappCheckinRecord[]; total: number }>(
+        `/api/v1/mall/b2c/loyalty/checkin/history?page=${page}&pageSize=${pageSize}`)
     },
     async bindings() {
       return unwrapData(await client.GET('/api/v1/mall/members/me/oauth-bindings'))

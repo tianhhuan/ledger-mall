@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, shallowRef, watch } from 'vue'
-import { Award, Coins, Gift, RefreshCw, Sparkles, TrendingUp } from '@lucide/vue'
+import { Award, CalendarCheck, CheckCircle2, Coins, Gift, RefreshCw, Sparkles, TrendingUp } from '@lucide/vue'
 import { ApiError, createIdempotencyKey } from '@ledgermall/api'
 import {
   Badge,
@@ -32,6 +32,8 @@ import {
   type B2cPointsChangeType,
   type B2cPointsLedgerView,
   type B2cRedeemCouponResponse,
+  type B2cCheckinRecordView,
+  type B2cCheckinStatusView,
 } from '@/api/b2cLoyaltyApi'
 
 const loyaltyApi = createB2cLoyaltyApi()
@@ -53,6 +55,11 @@ const redeemError = ref('')
 const redeemReplayNotice = ref('')
 const redeeming = ref(false)
 const redeemResult = shallowRef<B2cRedeemCouponResponse | null>(null)
+const checkinAvailable = ref(false)
+const checkinStatus = shallowRef<B2cCheckinStatusView | null>(null)
+const checkinHistory = shallowRef<B2cCheckinRecordView[]>([])
+const checkingIn = ref(false)
+const checkinError = ref('')
 
 const tierBadgeVariant = computed(() => {
   const code = profile.value?.account.tierCode.toUpperCase()
@@ -97,6 +104,8 @@ function changeTypeLabel(type: B2cPointsChangeType): {
       return { label: '积分兑换优惠券', variant: 'info' }
     case 'ADMIN_ADJUST':
       return { label: '平台人工调账', variant: 'warning' }
+    case 'CHECKIN_REWARD':
+      return { label: '每日签到奖励', variant: 'success' }
     default:
       return { label: type, variant: 'neutral' }
   }
@@ -123,6 +132,53 @@ async function fetchLoyaltyData() {
   } finally {
     loading.value = false
   }
+}
+
+async function fetchCheckinData() {
+  checkinError.value = ''
+  try {
+    const [statusRes, historyRes] = await Promise.all([
+      loyaltyApi.getCheckinStatus(),
+      loyaltyApi.listCheckinHistory({ page: 1, pageSize: 10 }),
+    ])
+    checkinStatus.value = statusRes
+    checkinHistory.value = historyRes.items
+    checkinAvailable.value = true
+  } catch {
+    checkinAvailable.value = false
+    checkinStatus.value = null
+    checkinHistory.value = []
+  }
+}
+
+async function handleCheckin() {
+  if (checkingIn.value || !checkinStatus.value || checkinStatus.value.checkedInToday) return
+  checkingIn.value = true
+  checkinError.value = ''
+  try {
+    const res = await loyaltyApi.checkin()
+    checkinStatus.value = res.status
+    profile.value = profile.value ? { ...profile.value, account: res.account } : profile.value
+    if (res.idempotentReplay) {
+      toast.info('今日已签到，未重复发放积分')
+    } else {
+      toast.success(`签到成功，获得 ${res.record.totalPoints} 积分`)
+    }
+    await Promise.all([fetchLoyaltyData(), fetchCheckinData()])
+  } catch (error) {
+    if (error instanceof ApiError) {
+      checkinError.value = `${error.errorCode ? `[${error.errorCode}] ` : ''}${error.message}`
+      return
+    }
+    checkinError.value = error instanceof Error ? error.message : '签到失败'
+  } finally {
+    checkingIn.value = false
+  }
+}
+
+function refreshAll() {
+  void fetchLoyaltyData()
+  void fetchCheckinData()
 }
 
 async function handleRedeemCoupon() {
@@ -185,6 +241,7 @@ watch(page, () => {
 
 onMounted(() => {
   void fetchLoyaltyData()
+  void fetchCheckinData()
 })
 </script>
 
@@ -202,7 +259,7 @@ onMounted(() => {
         </p>
       </div>
 
-      <Button type="button" variant="outline" size="sm" @click="fetchLoyaltyData">
+      <Button type="button" variant="outline" size="sm" @click="refreshAll">
         <RefreshCw class="size-3.5" />
         刷新账户
       </Button>
@@ -291,6 +348,65 @@ onMounted(() => {
           </CardContent>
         </Card>
       </div>
+
+      <Card v-if="checkinAvailable && checkinStatus" class="rounded-2xl border border-border shadow-panel" data-testid="checkin-card">
+        <CardHeader class="flex flex-row items-start justify-between gap-4">
+          <div class="space-y-1">
+            <CardTitle class="flex items-center gap-2 text-base">
+              <CalendarCheck class="size-4 text-primary" />
+              <span>每日签到</span>
+            </CardTitle>
+            <CardDescription v-if="checkinStatus.configured">
+              业务日 {{ checkinStatus.todayBusinessDate }}（{{ checkinStatus.timezone }}）· 连续签到
+              <strong class="text-foreground" data-testid="checkin-streak">{{ checkinStatus.currentStreakDays }}</strong> 天 ·
+              周期第 {{ checkinStatus.nextCycleDay }} 天
+            </CardDescription>
+            <CardDescription v-else>当前租户尚未配置签到规则</CardDescription>
+          </div>
+          <Button
+            type="button"
+            data-testid="checkin-btn"
+            :disabled="checkingIn || checkinStatus.checkedInToday"
+            @click="handleCheckin"
+          >
+            <CheckCircle2 class="size-4" />
+            {{ !checkinStatus.configured ? '签到规则未配置' : checkinStatus.checkedInToday ? '今日已签到' : `立即签到 +${checkinStatus.todayBasePoints + checkinStatus.todayBonusPoints}` }}
+          </Button>
+        </CardHeader>
+        <CardContent class="space-y-4">
+          <div v-if="checkinStatus.configured" class="grid grid-cols-7 gap-2" data-testid="checkin-calendar">
+            <div
+              v-for="day in checkinStatus.calendar"
+              :key="day.businessDate"
+              :data-testid="`checkin-day-${day.businessDate}`"
+              class="rounded-lg border px-2 py-2 text-center text-[11px] tabular-nums"
+              :class="day.checkedIn ? 'border-success/40 bg-success/10 text-success' : 'border-border bg-muted/20 text-muted-foreground'"
+            >
+              <div>{{ day.businessDate.slice(5) }}</div>
+              <div class="font-semibold">{{ day.checkedIn ? `+${day.points}` : '—' }}</div>
+              <div v-if="day.isToday" class="text-[10px] text-primary">今日</div>
+            </div>
+          </div>
+          <p class="text-xs text-muted-foreground">
+            基础 {{ checkinStatus.todayBasePoints }} 积分 · 今日周期奖励 {{ checkinStatus.todayBonusPoints }} 积分
+            <span v-if="checkinStatus.currentRule">· 周期 {{ checkinStatus.currentRule.cycleDays }} 天</span>
+          </p>
+          <p v-if="checkinError" role="alert" data-testid="checkin-error" class="text-xs text-danger">{{ checkinError }}</p>
+          <div class="space-y-1.5" data-testid="checkin-history">
+            <div class="text-xs font-semibold text-foreground">最近签到历史</div>
+            <div v-if="checkinHistory.length === 0" class="text-xs text-muted-foreground">暂无签到记录</div>
+            <div
+              v-for="item in checkinHistory"
+              :key="item.id"
+              :data-testid="`checkin-history-${item.businessDate}`"
+              class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border px-3 py-1.5 text-xs"
+            >
+              <span>{{ item.businessDate }} · 连续 {{ item.streakDays }} 天（第 {{ item.cycleDay }} 天）</span>
+              <span class="font-semibold text-success">+{{ item.totalPoints }} 积分</span>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
 
       <!-- Points Redeem Self-Operated Coupon -->
       <Card class="rounded-2xl border border-border shadow-panel">

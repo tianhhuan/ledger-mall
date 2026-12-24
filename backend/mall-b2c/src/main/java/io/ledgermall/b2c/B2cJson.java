@@ -1,6 +1,11 @@
 package io.ledgermall.b2c;
 
 import io.ledgermall.b2c.B2cLoyaltyModels.AdjustPointsResult;
+import io.ledgermall.b2c.B2cLoyaltyModels.CheckinCalendarDay;
+import io.ledgermall.b2c.B2cLoyaltyModels.CheckinRecord;
+import io.ledgermall.b2c.B2cLoyaltyModels.CheckinResultView;
+import io.ledgermall.b2c.B2cLoyaltyModels.CheckinRule;
+import io.ledgermall.b2c.B2cLoyaltyModels.CheckinStatusView;
 import io.ledgermall.b2c.B2cLoyaltyModels.LoyaltyProfileView;
 import io.ledgermall.b2c.B2cLoyaltyModels.MemberLoyaltyAccount;
 import io.ledgermall.b2c.B2cLoyaltyModels.MemberTier;
@@ -130,6 +135,82 @@ final class B2cJson {
                 .put("account", account(result.account()))
                 .put("ledgerEntry", pointsLedger(result.ledgerEntry()))
                 .put("idempotentReplay", result.idempotentReplay());
+    }
+
+    static JsonObject checkinRule(CheckinRule rule) {
+        var json = new JsonObject()
+                .put("id", Long.toUnsignedString(rule.id()))
+                .put("tenantId", rule.tenantId())
+                .put("timezone", rule.timezone())
+                .put("basePoints", rule.basePoints())
+                .put("cycleDays", rule.cycleDays())
+                .put("cycleBonusPoints", rule.cycleBonusPoints())
+                .put("effectiveFrom", utc(rule.effectiveFrom()))
+                .put("status", rule.status())
+                .put("version", rule.version())
+                .put("createdBy", rule.createdBy() == null ? null : Long.toUnsignedString(rule.createdBy()))
+                .put("createdAt", utc(rule.createdAt()))
+                .put("updatedAt", utc(rule.updatedAt()));
+        return json;
+    }
+
+    static JsonObject checkinRuleList(List<CheckinRule> rules) {
+        var items = new JsonArray();
+        for (CheckinRule r : rules) items.add(checkinRule(r));
+        return new JsonObject().put("items", items);
+    }
+
+    static JsonObject checkinRecord(CheckinRecord record) {
+        return new JsonObject()
+                .put("id", Long.toUnsignedString(record.id()))
+                .put("businessDate", record.businessDate().toString())
+                .put("timezone", record.timezone())
+                .put("ruleId", Long.toUnsignedString(record.ruleId()))
+                .put("cycleDay", record.cycleDay())
+                .put("streakDays", record.streakDays())
+                .put("basePoints", record.basePoints())
+                .put("bonusPoints", record.bonusPoints())
+                .put("totalPoints", record.totalPoints())
+                .put("createdAt", utc(record.createdAt()));
+    }
+
+    static JsonObject checkinRecordPage(PageResult<CheckinRecord> page) {
+        return page(page, B2cJson::checkinRecord);
+    }
+
+    static JsonObject checkinCalendarDay(CheckinCalendarDay day) {
+        return new JsonObject()
+                .put("businessDate", day.businessDate().toString())
+                .put("checkedIn", day.checkedIn())
+                .put("points", day.points())
+                .put("cycleDay", day.cycleDay())
+                .put("isToday", day.isToday());
+    }
+
+    static JsonObject checkinStatus(CheckinStatusView view) {
+        var calendar = new JsonArray();
+        for (CheckinCalendarDay day : view.calendar()) calendar.add(checkinCalendarDay(day));
+        var json = new JsonObject()
+                .put("configured", view.configured())
+                .put("todayBusinessDate", view.todayBusinessDate().toString())
+                .put("timezone", view.timezone())
+                .put("checkedInToday", view.checkedInToday())
+                .put("currentStreakDays", view.currentStreakDays())
+                .put("nextCycleDay", view.nextCycleDay())
+                .put("todayBasePoints", view.todayBasePoints())
+                .put("todayBonusPoints", view.todayBonusPoints())
+                .put("calendar", calendar);
+        if (view.currentRule() != null) json.put("currentRule", checkinRule(view.currentRule()));
+        return json;
+    }
+
+    static JsonObject checkinResult(CheckinResultView result) {
+        return new JsonObject()
+                .put("record", checkinRecord(result.record()))
+                .put("account", account(result.account()))
+                .put("ledgerEntry", pointsLedger(result.ledgerEntry()))
+                .put("idempotentReplay", result.idempotentReplay())
+                .put("status", checkinStatus(result.status()));
     }
 
     private static <T> JsonObject page(PageResult<T> page, Function<T, JsonObject> mapper) {

@@ -39,6 +39,7 @@ import {
   type B2cPointsLedgerView,
 } from '@/api/b2cApi'
 import type { MemberView } from '@/api/adminClient'
+import CheckinRulesPanel from './CheckinRulesPanel.vue'
 
 const auth = useAuthStore()
 const coreApi = getAdminApi()
@@ -460,5 +461,6 @@ onMounted(async () => {
         </DialogFooter>
       </DialogContent>
     </Dialog>
+    <CheckinRulesPanel />
   </div>
 </template>
