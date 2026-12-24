@@ -168,15 +168,10 @@ public final class B2cLoyaltyOrderHook implements OrderLifecycleHook {
                 WHERE tenant_id = ? AND member_id = ?
                 FOR UPDATE
                 """;
-        return first(conn, selectSql, tenantId, memberId).compose(existing -> {
-            if (existing != null) {
-                return Future.succeededFuture(existing);
-            }
-            return query(conn,
-                            "INSERT IGNORE INTO mall_b2c_member_account (tenant_id, member_id) VALUES (?, ?)",
-                            tenantId, memberId)
-                    .compose(ignored -> first(conn, selectSql, tenantId, memberId));
-        });
+        return query(conn,
+                        "INSERT IGNORE INTO mall_b2c_member_account (tenant_id, member_id) VALUES (?, ?)",
+                        tenantId, memberId)
+                .compose(ignored -> first(conn, selectSql, tenantId, memberId));
     }
 
     static Future<Integer> resolveTierPointsRate(SqlConnection conn, String tenantId, String tierCode) {

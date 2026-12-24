@@ -509,12 +509,38 @@ public final class B2cLoyaltyService {
                         LocalDate today = LocalDate.now(zone);
                         String idemKey = "CHECKIN:" + memberId + ":" + today;
                         return pool.withTransaction(conn ->
-                                executeCheckinTx(conn, tenantId, memberId, rule, today, idemKey));
+                                executeCheckinTx(conn, tenantId, memberId, rule, today, idemKey))
+                                .recover(cause -> {
+                                    if (duplicateConstraint(cause, "uk_mall_b2c_checkin_member_date")
+                                            || duplicateConstraint(cause, "uk_b2c_points_idem")) {
+                                        return replayCheckin(tenantId, memberId, today, idemKey);
+                                    }
+                                    return Future.failedFuture(cause);
+                                });
                     })
                     .compose(core -> buildCheckinStatus(tenantId, memberId)
                             .map(status -> new CheckinResultView(core.record(), core.account(),
                                     core.ledgerEntry(), core.idempotentReplay(), status)));
         });
+    }
+
+    private Future<CheckinCore> replayCheckin(String tenantId, long memberId, LocalDate today, String idemKey) {
+        return first(pool, """
+                        SELECT id, tenant_id, member_id, business_date, timezone, rule_id,
+                               cycle_day, streak_days, base_points, bonus_points, total_points,
+                               ledger_entry_id, created_at
+                        FROM mall_b2c_checkin_record
+                        WHERE tenant_id = ? AND member_id = ? AND business_date = ?
+                        """, tenantId, memberId, java.sql.Date.valueOf(today))
+                .compose(row -> {
+                    if (row == null) {
+                        return Future.failedFuture(new ApiException(409, "MALL_CONFLICT",
+                                "Concurrent check-in replay conflict"));
+                    }
+                    return findLedgerByIdemKey(pool, tenantId, idemKey)
+                            .compose(ledger -> loadAccountOrDefault(pool, tenantId, memberId)
+                                    .map(acc -> new CheckinCore(mapCheckinRecord(row), acc, ledger, true)));
+                });
     }
 
     private Future<CheckinCore> executeCheckinTx(SqlConnection conn, String tenantId, long memberId,
