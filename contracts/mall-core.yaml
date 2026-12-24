@@ -600,6 +600,7 @@ paths:
           enum:
           - TAG
           - GROUP
+          - COUPON_GRANT
       - name: targetId
         in: query
         required: false
@@ -703,6 +704,114 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MallMemberCouponListResponse'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/member-coupon-grants/preview:
+    post:
+      operationId: mallAdminPreviewMemberCouponGrant
+      x-extension: true
+      x-permission: mall:coupon:write
+      security:
+      - bearerAuth: [
+          ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallMemberCouponGrantPreviewRequest'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallMemberCouponGrantPreviewView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/member-coupon-grants:
+    get:
+      operationId: mallAdminListMemberCouponGrants
+      x-extension: true
+      x-permission: mall:coupon:read
+      security:
+      - bearerAuth: [
+          ]
+      parameters:
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallMemberCouponGrantBatchPage'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      operationId: mallAdminCreateMemberCouponGrant
+      x-extension: true
+      x-permission: mall:coupon:write
+      security:
+      - bearerAuth: [
+          ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallMemberCouponGrantCreateRequest'
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallMemberCouponGrantBatchDetailView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/member-coupon-grants/{batchNo}:
+    get:
+      operationId: mallAdminGetMemberCouponGrant
+      x-extension: true
+      x-permission: mall:coupon:read
+      security:
+      - bearerAuth: [
+          ]
+      parameters:
+      - name: batchNo
+        in: path
+        required: true
+        schema:
+          type: string
+          maxLength: 64
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallMemberCouponGrantBatchDetailView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/member-coupon-grants/{batchNo}/retry:
+    post:
+      operationId: mallAdminRetryMemberCouponGrant
+      x-extension: true
+      x-permission: mall:coupon:write
+      security:
+      - bearerAuth: [
+          ]
+      parameters:
+      - name: batchNo
+        in: path
+        required: true
+        schema:
+          type: string
+          maxLength: 64
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallMemberCouponGrantBatchDetailView'
         default:
           $ref: '#/components/responses/Error'
   /api/v1/mall/categories:
@@ -5892,6 +6001,240 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/MallMemberCouponBriefView'
+    MallMemberCouponTargetType:
+      type: string
+      enum:
+      - MEMBERS
+      - TAG
+      - GROUP
+      - ALL
+    MallMemberCouponGrantPreviewRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - templateId
+      - targetType
+      properties:
+        templateId:
+          $ref: '#/components/schemas/Id'
+        targetType:
+          $ref: '#/components/schemas/MallMemberCouponTargetType'
+        targetIds:
+          type: array
+          maxItems: 200
+          items:
+            $ref: '#/components/schemas/Id'
+    MallMemberCouponGrantPreviewView:
+      type: object
+      additionalProperties: false
+      required:
+      - templateId
+      - templateName
+      - templateStatus
+      - targetType
+      - requestedMemberCount
+      - dedupedMemberCount
+      - memberIds
+      properties:
+        templateId:
+          $ref: '#/components/schemas/Id'
+        templateName:
+          type: string
+        templateStatus:
+          $ref: '#/components/schemas/MallCouponTemplateStatus'
+        targetType:
+          $ref: '#/components/schemas/MallMemberCouponTargetType'
+        requestedMemberCount:
+          type: integer
+          minimum: 0
+        dedupedMemberCount:
+          type: integer
+          minimum: 0
+        memberIds:
+          type: array
+          items:
+            $ref: '#/components/schemas/Id'
+    MallMemberCouponGrantCreateRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - idempotencyKey
+      - templateId
+      - targetType
+      properties:
+        idempotencyKey:
+          type: string
+          minLength: 1
+          maxLength: 128
+        templateId:
+          $ref: '#/components/schemas/Id'
+        targetType:
+          $ref: '#/components/schemas/MallMemberCouponTargetType'
+        targetIds:
+          type: array
+          maxItems: 200
+          items:
+            $ref: '#/components/schemas/Id'
+        remark:
+          type:
+          - string
+          - 'null'
+          maxLength: 255
+    MallMemberCouponGrantItemStatus:
+      type: string
+      enum:
+      - PENDING
+      - PROCESSING
+      - SUCCESS
+      - SKIPPED
+      - FAILED
+    MallMemberCouponGrantBatchStatus:
+      type: string
+      enum:
+      - PENDING
+      - PROCESSING
+      - COMPLETED
+      - PARTIAL_FAILED
+      - FAILED
+    MallMemberCouponGrantItemView:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - memberId
+      - status
+      - attempts
+      - createdAt
+      - updatedAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        memberId:
+          $ref: '#/components/schemas/Id'
+        status:
+          $ref: '#/components/schemas/MallMemberCouponGrantItemStatus'
+        couponNo:
+          type:
+          - string
+          - 'null'
+        reasonCode:
+          type:
+          - string
+          - 'null'
+        reasonMessage:
+          type:
+          - string
+          - 'null'
+        attempts:
+          type: integer
+          minimum: 0
+        createdAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+        updatedAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+    MallMemberCouponGrantBatchView:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - batchNo
+      - tenantId
+      - templateId
+      - templateName
+      - targetType
+      - totalCount
+      - successCount
+      - skippedCount
+      - failedCount
+      - pendingCount
+      - status
+      - createdBy
+      - version
+      - createdAt
+      - updatedAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        batchNo:
+          type: string
+        tenantId:
+          type: string
+        templateId:
+          $ref: '#/components/schemas/Id'
+        templateName:
+          type: string
+        targetType:
+          $ref: '#/components/schemas/MallMemberCouponTargetType'
+        totalCount:
+          type: integer
+          minimum: 0
+        successCount:
+          type: integer
+          minimum: 0
+        skippedCount:
+          type: integer
+          minimum: 0
+        failedCount:
+          type: integer
+          minimum: 0
+        pendingCount:
+          type: integer
+          minimum: 0
+        status:
+          $ref: '#/components/schemas/MallMemberCouponGrantBatchStatus'
+        remark:
+          type:
+          - string
+          - 'null'
+        createdBy:
+          $ref: '#/components/schemas/Id'
+        auditId:
+          type:
+          - string
+          - 'null'
+          pattern: ^[1-9][0-9]{0,19}$
+        idempotentReplay:
+          type: boolean
+        version:
+          type: integer
+          minimum: 1
+        createdAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+        updatedAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+    MallMemberCouponGrantBatchDetailView:
+      type: object
+      additionalProperties: false
+      required:
+      - batch
+      - items
+      properties:
+        batch:
+          $ref: '#/components/schemas/MallMemberCouponGrantBatchView'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallMemberCouponGrantItemView'
+    MallMemberCouponGrantBatchPage:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - total
+      - page
+      - pageSize
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallMemberCouponGrantBatchView'
+        total:
+          type: integer
+          minimum: 0
+        page:
+          $ref: '#/components/schemas/PageNumber'
+        pageSize:
+          $ref: '#/components/schemas/PageSize'
     MallMemberPage:
       type: object
       additionalProperties: false

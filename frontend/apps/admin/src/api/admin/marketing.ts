@@ -8,6 +8,14 @@ export type CouponTemplateStatus = AdminSchemas['MallCouponTemplateStatus']
 export type CouponTemplateView = AdminSchemas['MallCouponTemplateView']
 export type CouponTemplatePage = AdminSchemas['MallCouponTemplatePage']
 export type CreateCouponTemplateRequest = AdminSchemas['MallCreateCouponTemplateRequest']
+export type MemberCouponTargetType = AdminSchemas['MallMemberCouponTargetType']
+export type MemberCouponGrantPreviewRequest = AdminSchemas['MallMemberCouponGrantPreviewRequest']
+export type MemberCouponGrantPreviewView = AdminSchemas['MallMemberCouponGrantPreviewView']
+export type MemberCouponGrantCreateRequest = AdminSchemas['MallMemberCouponGrantCreateRequest']
+export type MemberCouponGrantBatchView = AdminSchemas['MallMemberCouponGrantBatchView']
+export type MemberCouponGrantBatchPage = AdminSchemas['MallMemberCouponGrantBatchPage']
+export type MemberCouponGrantBatchDetailView = AdminSchemas['MallMemberCouponGrantBatchDetailView']
+export type MemberCouponGrantItemView = AdminSchemas['MallMemberCouponGrantItemView']
 
 // Seckill
 export type SeckillActivityStatus = AdminSchemas['MallSeckillActivityStatus']
@@ -48,6 +56,37 @@ export function createAdminMarketingApi({ client }: AdminApiContext) {
     async createCouponTemplate(body: CreateCouponTemplateRequest): Promise<CouponTemplateView> {
       return unwrapData(
         await client.POST('/api/v1/mall/admin/coupon-templates', { body }),
+      )
+    },
+    async previewMemberCouponGrant(body: MemberCouponGrantPreviewRequest): Promise<MemberCouponGrantPreviewView> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/admin/member-coupon-grants/preview', { body }),
+      )
+    },
+    async listMemberCouponGrants(query?: { page?: number; pageSize?: number }): Promise<MemberCouponGrantBatchPage> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/admin/member-coupon-grants', {
+          params: { query },
+        }),
+      )
+    },
+    async createMemberCouponGrant(body: MemberCouponGrantCreateRequest): Promise<MemberCouponGrantBatchDetailView> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/admin/member-coupon-grants', { body }),
+      )
+    },
+    async getMemberCouponGrant(batchNo: string): Promise<MemberCouponGrantBatchDetailView> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/admin/member-coupon-grants/{batchNo}', {
+          params: { path: { batchNo } },
+        }),
+      )
+    },
+    async retryMemberCouponGrant(batchNo: string): Promise<MemberCouponGrantBatchDetailView> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/admin/member-coupon-grants/{batchNo}/retry', {
+          params: { path: { batchNo } },
+        }),
       )
     },
 

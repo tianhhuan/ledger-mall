@@ -43,6 +43,7 @@ import type {
   FundingParty,
 } from '@/api/adminClient'
 import { getAdminApi, useAuthStore } from '@/stores/auth'
+import MemberCouponGrantsPanel from './MemberCouponGrantsPanel.vue'
 
 const api = getAdminApi()
 const auth = useAuthStore()
@@ -464,5 +465,6 @@ onMounted(() => {
         </DialogFooter>
       </DialogContent>
     </Dialog>
+    <MemberCouponGrantsPanel />
   </div>
 </template>

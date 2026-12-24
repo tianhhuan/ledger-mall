@@ -272,7 +272,7 @@ export function createAdminOpsApi({ client, tokenStore, fetchImpl, buildUrl }: A
     async listMemberAuditLogs(query?: {
       page?: number
       pageSize?: number
-      targetType?: 'TAG' | 'GROUP'
+      targetType?: 'TAG' | 'GROUP' | 'COUPON_GRANT'
       targetId?: string
     }): Promise<MemberAuditPage> {
       return unwrapData(

@@ -2622,6 +2622,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mall/admin/member-coupon-grants/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["mallAdminPreviewMemberCouponGrant"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/member-coupon-grants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["mallAdminListMemberCouponGrants"];
+        put?: never;
+        post: operations["mallAdminCreateMemberCouponGrant"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/member-coupon-grants/{batchNo}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["mallAdminGetMemberCouponGrant"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/member-coupon-grants/{batchNo}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["mallAdminRetryMemberCouponGrant"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mall/categories": {
         parameters: {
             query?: never;
@@ -7385,6 +7449,75 @@ export interface components {
         };
         MallMemberCouponListResponse: {
             items: components["schemas"]["MallMemberCouponBriefView"][];
+        };
+        /** @enum {string} */
+        MallMemberCouponTargetType: "MEMBERS" | "TAG" | "GROUP" | "ALL";
+        MallMemberCouponGrantPreviewRequest: {
+            templateId: components["schemas"]["Id"];
+            targetType: components["schemas"]["MallMemberCouponTargetType"];
+            targetIds?: components["schemas"]["Id"][];
+        };
+        MallMemberCouponGrantPreviewView: {
+            templateId: components["schemas"]["Id"];
+            templateName: string;
+            templateStatus: components["schemas"]["MallCouponTemplateStatus"];
+            targetType: components["schemas"]["MallMemberCouponTargetType"];
+            requestedMemberCount: number;
+            dedupedMemberCount: number;
+            memberIds: components["schemas"]["Id"][];
+        };
+        MallMemberCouponGrantCreateRequest: {
+            idempotencyKey: string;
+            templateId: components["schemas"]["Id"];
+            targetType: components["schemas"]["MallMemberCouponTargetType"];
+            targetIds?: components["schemas"]["Id"][];
+            remark?: string | null;
+        };
+        /** @enum {string} */
+        MallMemberCouponGrantItemStatus: "PENDING" | "PROCESSING" | "SUCCESS" | "SKIPPED" | "FAILED";
+        /** @enum {string} */
+        MallMemberCouponGrantBatchStatus: "PENDING" | "PROCESSING" | "COMPLETED" | "PARTIAL_FAILED" | "FAILED";
+        MallMemberCouponGrantItemView: {
+            id: components["schemas"]["Id"];
+            memberId: components["schemas"]["Id"];
+            status: components["schemas"]["MallMemberCouponGrantItemStatus"];
+            couponNo?: string | null;
+            reasonCode?: string | null;
+            reasonMessage?: string | null;
+            attempts: number;
+            createdAt: components["schemas"]["UtcTimestamp"];
+            updatedAt: components["schemas"]["UtcTimestamp"];
+        };
+        MallMemberCouponGrantBatchView: {
+            id: components["schemas"]["Id"];
+            batchNo: string;
+            tenantId: string;
+            templateId: components["schemas"]["Id"];
+            templateName: string;
+            targetType: components["schemas"]["MallMemberCouponTargetType"];
+            totalCount: number;
+            successCount: number;
+            skippedCount: number;
+            failedCount: number;
+            pendingCount: number;
+            status: components["schemas"]["MallMemberCouponGrantBatchStatus"];
+            remark?: string | null;
+            createdBy: components["schemas"]["Id"];
+            auditId?: string | null;
+            idempotentReplay?: boolean;
+            version: number;
+            createdAt: components["schemas"]["UtcTimestamp"];
+            updatedAt: components["schemas"]["UtcTimestamp"];
+        };
+        MallMemberCouponGrantBatchDetailView: {
+            batch: components["schemas"]["MallMemberCouponGrantBatchView"];
+            items: components["schemas"]["MallMemberCouponGrantItemView"][];
+        };
+        MallMemberCouponGrantBatchPage: {
+            items: components["schemas"]["MallMemberCouponGrantBatchView"][];
+            total: number;
+            page: components["schemas"]["PageNumber"];
+            pageSize: components["schemas"]["PageSize"];
         };
         MallMemberPage: {
             items: components["schemas"]["MallMemberView"][];
@@ -15197,7 +15330,7 @@ export interface operations {
                 page?: components["parameters"]["Page"];
                 /** @description 每页条目数，默认 20。 */
                 pageSize?: components["parameters"]["PageSize"];
-                targetType?: "TAG" | "GROUP";
+                targetType?: "TAG" | "GROUP" | "COUPON_GRANT";
                 targetId?: components["schemas"]["Id"];
             };
             header?: never;
@@ -15310,6 +15443,123 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MallMemberCouponListResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminPreviewMemberCouponGrant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallMemberCouponGrantPreviewRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallMemberCouponGrantPreviewView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminListMemberCouponGrants: {
+        parameters: {
+            query?: {
+                /** @description 页码，从 1 开始。 */
+                page?: components["parameters"]["Page"];
+                /** @description 每页条目数，默认 20。 */
+                pageSize?: components["parameters"]["PageSize"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallMemberCouponGrantBatchPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminCreateMemberCouponGrant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallMemberCouponGrantCreateRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallMemberCouponGrantBatchDetailView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminGetMemberCouponGrant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batchNo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallMemberCouponGrantBatchDetailView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminRetryMemberCouponGrant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batchNo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallMemberCouponGrantBatchDetailView"];
                 };
             };
             default: components["responses"]["Error"];

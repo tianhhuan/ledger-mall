@@ -39,6 +39,11 @@ final class MallContractTest {
             "mallAdminListMemberOrders",
             "mallAdminListMemberAfterSales",
             "mallAdminListMemberCoupons",
+            "mallAdminPreviewMemberCouponGrant",
+            "mallAdminListMemberCouponGrants",
+            "mallAdminCreateMemberCouponGrant",
+            "mallAdminGetMemberCouponGrant",
+            "mallAdminRetryMemberCouponGrant",
             "mallListStoreCategories",
             "mallListStoreSpus",
             "mallGetStoreSpuDetail",
@@ -374,7 +379,7 @@ final class MallContractTest {
         List<Contract.Operation> mallOps = merged.operations().stream()
                 .filter(op -> op.extension() && op.path().startsWith("/api/v1/mall/"))
                 .toList();
-        assertEquals(200, mallOps.size());
+        assertEquals(205, mallOps.size());
         Set<String> expectedPathA = new java.util.HashSet<>(EXPECTED_OPERATIONS);
         expectedPathA.addAll(EXPECTED_B2C_OPERATIONS);
         assertEquals(expectedPathA, mallOps.stream().map(Contract.Operation::id).collect(Collectors.toSet()));
@@ -408,6 +413,11 @@ final class MallContractTest {
         assertSecured(byId.get("mallAdminListMemberOrders"), "bearerAuth", "mall:member:read");
         assertSecured(byId.get("mallAdminListMemberAfterSales"), "bearerAuth", "mall:member:read");
         assertSecured(byId.get("mallAdminListMemberCoupons"), "bearerAuth", "mall:member:read");
+        assertSecured(byId.get("mallAdminPreviewMemberCouponGrant"), "bearerAuth", "mall:coupon:write");
+        assertSecured(byId.get("mallAdminListMemberCouponGrants"), "bearerAuth", "mall:coupon:read");
+        assertSecured(byId.get("mallAdminCreateMemberCouponGrant"), "bearerAuth", "mall:coupon:write");
+        assertSecured(byId.get("mallAdminGetMemberCouponGrant"), "bearerAuth", "mall:coupon:read");
+        assertSecured(byId.get("mallAdminRetryMemberCouponGrant"), "bearerAuth", "mall:coupon:write");
 
         // Slice 1.2 C-end public catalog routes
         assertPublic(byId.get("mallListStoreCategories"));
@@ -711,7 +721,7 @@ final class MallContractTest {
         List<Contract.Operation> mallOps = mergedB2b2c.operations().stream()
                 .filter(op -> op.extension() && op.path().startsWith("/api/v1/mall/"))
                 .toList();
-        assertEquals(287, mallOps.size());
+        assertEquals(292, mallOps.size());
 
         Set<String> expectedAll = new java.util.HashSet<>(EXPECTED_OPERATIONS);
         expectedAll.addAll(EXPECTED_B2B2C_OPERATIONS);

@@ -28,6 +28,7 @@ import io.ledgermall.core.service.SeckillService;
 import io.ledgermall.core.service.ShipmentService;
 import io.ledgermall.core.service.ShippingTemplateService;
 import io.vertx.core.Future;
+import io.vertx.core.Vertx;
 import io.vertx.core.json.JsonObject;
 import io.vertx.sqlclient.Pool;
 import io.vertx.ext.web.RoutingContext;
@@ -39,6 +40,7 @@ import java.util.stream.Collectors;
 final class MallHttpHandlers {
     private final MallMemberProfileHandlers memberProfileHandlers;
     private final MallMemberSegmentHandlers memberSegmentHandlers;
+    private final MallMemberCouponGrantHandlers memberCouponGrantHandlers;
     private final MallMemberCatalogHandlers memberCatalogHandlers;
     private final MallTradeHandlers tradeHandlers;
     private final MallMarketingOpsHandlers marketingOpsHandlers;
@@ -90,7 +92,8 @@ final class MallHttpHandlers {
                      WechatOAuthClient wechatOAuthClient,
                      io.vertx.redis.client.Redis redis,
                      String redisPrefix,
-                     Pool pool) {
+                     Pool pool,
+                     Vertx vertx) {
         this.metricsService = metricsService;
         this.rateLimiter = rateLimiter;
         this.riskService = riskService;
@@ -139,12 +142,14 @@ final class MallHttpHandlers {
         this.memberOAuthHandlers = new MallMemberOAuthHandlers(
                 memberOAuthService, wechatOAuthClient, authenticator, redis, redisPrefix);
         this.memberSegmentHandlers = new MallMemberSegmentHandlers(pool);
+        this.memberCouponGrantHandlers = new MallMemberCouponGrantHandlers(pool, vertx, couponService);
     }
 
     Map<String, Function<RoutingContext, Future<?>>> handlers() {
         Map<String, Function<RoutingContext, Future<?>>> operations = new LinkedHashMap<>();
         operations.putAll(memberProfileHandlers.handlers());
         operations.putAll(memberSegmentHandlers.handlers());
+        operations.putAll(memberCouponGrantHandlers.handlers());
         operations.putAll(memberCatalogHandlers.handlers());
         operations.putAll(tradeHandlers.handlers());
         operations.putAll(marketingOpsHandlers.handlers());
