@@ -6,6 +6,8 @@ import io.ledgermall.core.model.MallScope;
 import io.ledgermall.core.model.MediaOwnerType;
 import io.ledgermall.core.model.ReviewStatus;
 import io.ledgermall.core.model.SpuSortOrder;
+import io.ledgermall.core.error.MallErrorCode;
+import io.ledgermall.core.error.MallException;
 import io.ledgermall.core.service.GuaranteeCatalogService;
 import io.ledgermall.core.service.MallCoreJson;
 import io.ledgermall.core.service.MediaService;
@@ -288,14 +290,45 @@ final class B2b2cMerchantOnboardingHandlers {
     private Future<JsonObject> merchantListReviews(RoutingContext ctx) {
         MerchantPrincipal principal = B2b2cHttpSupport.requireMerchantPrincipal(ctx, B2b2cHttpSupport.ALL_ROLES);
         Map<String, Object> params = B2b2cHttpSupport.parameters(ctx);
-        Long spuId = B2b2cHttpSupport.parseOptionalId((String) params.get("spuId"), "spuId");
+        Object spuRaw = params.get("spuId");
+        Long spuId = spuRaw == null ? null : (spuRaw instanceof Number n ? n.longValue()
+                : B2b2cHttpSupport.parseOptionalId(String.valueOf(spuRaw), "spuId"));
+        Object statusRaw = params.get("status");
         ReviewStatus status = B2b2cHttpSupport.parseEnum(
-                (String) params.get("status"), ReviewStatus.class, "status", null);
+                statusRaw == null ? null : String.valueOf(statusRaw), ReviewStatus.class, "status", null);
+        Integer rating = params.get("rating") == null ? null : ((Number) params.get("rating")).intValue();
+        Boolean replied = parseOptionalBooleanValue(params.get("replied"), "replied");
+        java.time.Instant from = parseOptionalQueryInstantValue(params.get("from"), "from");
+        java.time.Instant to = parseOptionalQueryInstantValue(params.get("to"), "to");
         int page = ((Number) params.getOrDefault("page", 1)).intValue();
         int pageSize = ((Number) params.getOrDefault("pageSize", 20)).intValue();
         return productReviewService.listAdminReviews(
-                        B2b2cHttpSupport.merchantScope(principal), spuId, principal.merchantId(), status, page, pageSize)
+                        B2b2cHttpSupport.merchantScope(principal), spuId, principal.merchantId(), status,
+                        rating, replied, from, to, page, pageSize)
                 .map(MallCoreJson::productReviewPage);
+    }
+
+    private static Boolean parseOptionalBooleanValue(Object raw, String field) {
+        if (raw == null) return null;
+        if (raw instanceof Boolean b) return b;
+        String text = String.valueOf(raw).strip();
+        if (text.isEmpty()) return null;
+        if ("true".equalsIgnoreCase(text)) return Boolean.TRUE;
+        if ("false".equalsIgnoreCase(text)) return Boolean.FALSE;
+        throw new MallException(MallErrorCode.INVALID_ARGUMENT, field, "Invalid boolean for " + field + ": " + raw);
+    }
+
+    private static java.time.Instant parseOptionalQueryInstantValue(Object raw, String field) {
+        if (raw == null) return null;
+        if (raw instanceof java.time.Instant inst) return inst;
+        String text = String.valueOf(raw).strip();
+        if (text.isEmpty()) return null;
+        try {
+            return java.time.Instant.parse(text);
+        } catch (RuntimeException bad) {
+            throw new MallException(MallErrorCode.INVALID_ARGUMENT, field,
+                    "Invalid UTC timestamp for " + field + ": " + raw);
+        }
     }
 
     private Future<JsonObject> merchantReplyReview(RoutingContext ctx) {

@@ -277,6 +277,10 @@ export function createAdminCatalogApi({ client, tokenStore, fetchImpl, buildUrl 
       spuId?: string
       merchantId?: string
       status?: ReviewStatus
+      rating?: number
+      replied?: boolean
+      from?: string
+      to?: string
     }): Promise<ProductReviewPage> {
       return unwrapData(
         await client.GET('/api/v1/mall/admin/reviews', {

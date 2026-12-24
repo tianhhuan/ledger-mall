@@ -255,6 +255,10 @@ export function createMerchantCatalogApi({ client, tokenStore, fetchImpl, buildU
       pageSize?: number
       spuId?: string
       status?: ReviewStatus
+      rating?: number
+      replied?: boolean
+      from?: string
+      to?: string
     }): Promise<ProductReviewPage> {
       return unwrapData(
         await client.GET('/api/v1/mall/merchant/reviews', {

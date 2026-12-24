@@ -132,6 +132,15 @@ export const merchantRoutes: RouteRecordRaw[] = [
         },
       },
       {
+        path: 'reviews',
+        name: 'reviews',
+        component: () => import('@/views/reviews/ReviewsView.vue'),
+        meta: {
+          title: '评价管理',
+          allowedRoles: ['OWNER', 'OPERATOR'],
+        },
+      },
+      {
         path: 'settlements',
         name: 'settlements',
         component: () => import('@/views/settlements/SettlementsView.vue'),

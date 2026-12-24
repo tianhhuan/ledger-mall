@@ -11,14 +11,16 @@ export interface ProductReviewPanelItem {
   status?: string
   content?: string | null
   merchantReply?: string | null
+  images?: string[]
 }
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     title?: string
     reviews: readonly ProductReviewPanelItem[]
     canReply?: boolean
     canModerate?: boolean
+    busyReviews?: readonly string[]
     showSkuName?: boolean
     showStatus?: boolean
     replyPlaceholder?: string
@@ -43,6 +45,14 @@ const emit = defineEmits<{
 }>()
 
 const replyDrafts = reactive<Record<string, string>>({})
+const failedImages = reactive<Record<string, boolean>>({})
+
+function imageKey(reviewNo: string, url: string) {
+  return `${reviewNo}|${url}`
+}
+function isBusy(reviewNo: string) {
+  return props.busyReviews?.includes(reviewNo) ?? false
+}
 
 function submitReply(reviewNo: string) {
   emit('reply', reviewNo, replyDrafts[reviewNo] ?? '')
@@ -60,6 +70,7 @@ function submitReply(reviewNo: string) {
       <div
         v-for="rev in reviews"
         :key="rev.reviewNo"
+        :data-testid="`review-item-${rev.reviewNo}`"
         class="space-y-2 rounded-lg border border-border p-3"
       >
         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -77,12 +88,26 @@ function submitReply(reviewNo: string) {
             type="button"
             size="sm"
             variant="ghost"
+            :disabled="isBusy(rev.reviewNo)"
+            :data-testid="`review-status-btn-${rev.reviewNo}`"
             @click="emit('toggle-status', rev)"
           >
             {{ rev.status === 'PUBLISHED' ? '隐藏评价' : '恢复展示' }}
           </Button>
         </div>
         <p class="text-foreground">{{ rev.content || '（未填写文字内容）' }}</p>
+        <div v-if="rev.images && rev.images.length > 0" class="flex flex-wrap gap-2" data-testid="review-images">
+          <template v-for="url in rev.images" :key="url">
+            <img
+              v-if="!failedImages[imageKey(rev.reviewNo, url)]"
+              :src="url"
+              alt="评价图片"
+              class="h-14 w-14 rounded object-cover"
+              @error="failedImages[imageKey(rev.reviewNo, url)] = true"
+            />
+            <span v-else class="rounded bg-muted px-2 py-1 text-[11px] text-muted-foreground" data-testid="review-image-failed">图片加载失败</span>
+          </template>
+        </div>
         <p v-if="rev.merchantReply" class="rounded bg-muted/50 px-2.5 py-1.5 text-muted-foreground">
           {{ replyPrefix }}{{ rev.merchantReply }}
         </p>
@@ -91,8 +116,17 @@ function submitReply(reviewNo: string) {
             v-model="replyDrafts[rev.reviewNo]"
             :placeholder="replyPlaceholder"
             class="h-8 text-xs"
+            :data-testid="`review-reply-input-${rev.reviewNo}`"
           />
-          <Button type="button" size="sm" @click="submitReply(rev.reviewNo)">回复</Button>
+          <Button
+            type="button"
+            size="sm"
+            :disabled="isBusy(rev.reviewNo)"
+            :data-testid="`review-reply-btn-${rev.reviewNo}`"
+            @click="submitReply(rev.reviewNo)"
+          >
+            {{ isBusy(rev.reviewNo) ? '回复中…' : '回复' }}
+          </Button>
         </div>
       </div>
     </div>

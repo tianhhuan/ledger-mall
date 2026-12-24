@@ -142,6 +142,14 @@ final class ProductReviewRepository {
     Future<PageResult<ProductReview>> listAdmin(SqlClient client, String tenantId, SqlFilterClause merchantFilter,
                                                 Long spuId, Long merchantId, ReviewStatus status,
                                                 int page, int pageSize) {
+        return listAdmin(client, tenantId, merchantFilter, spuId, merchantId, status,
+                null, null, null, null, page, pageSize);
+    }
+
+    Future<PageResult<ProductReview>> listAdmin(SqlClient client, String tenantId, SqlFilterClause merchantFilter,
+                                                Long spuId, Long merchantId, ReviewStatus status,
+                                                Integer rating, Boolean replied, Instant from, Instant to,
+                                                int page, int pageSize) {
         var where = new StringBuilder(" WHERE r.tenant_id = ?");
         var args = new ArrayList<Object>();
         args.add(tenantId);
@@ -158,6 +166,23 @@ final class ProductReviewRepository {
         if (status != null) {
             where.append(" AND r.status = ?");
             args.add(status.name());
+        }
+        if (rating != null) {
+            where.append(" AND r.rating = ?");
+            args.add(rating);
+        }
+        if (replied != null) {
+            where.append(replied
+                    ? " AND r.merchant_reply IS NOT NULL AND TRIM(r.merchant_reply) <> ''"
+                    : " AND (r.merchant_reply IS NULL OR TRIM(r.merchant_reply) = '')");
+        }
+        if (from != null) {
+            where.append(" AND r.created_at >= ?");
+            args.add(utc(from));
+        }
+        if (to != null) {
+            where.append(" AND r.created_at <= ?");
+            args.add(utc(to));
         }
         return queryPage(client, where.toString(), args, page, pageSize, false);
     }

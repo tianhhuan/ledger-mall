@@ -99,6 +99,14 @@ export const MERCHANT_NAVIGATION: MerchantNavGroup[] = [
         icon: 'orders',
         allowedRoles: ['OWNER', 'OPERATOR'],
       },
+      {
+        id: 'reviews',
+        title: '评价管理',
+        path: '/reviews',
+        routeName: 'reviews',
+        icon: 'products',
+        allowedRoles: ['OWNER', 'OPERATOR'],
+      },
     ],
   },
   {

@@ -169,6 +169,15 @@ export const ADMIN_NAVIGATION: AdminNavGroup[] = [
         requiredPermission: 'mall:invoice:read',
       },
       {
+        id: 'reviews',
+        title: '评价管理中心',
+        path: '/reviews',
+        routeName: 'reviews',
+        icon: 'products',
+        requiredModule: 'mall',
+        requiredPermission: 'mall:review:read',
+      },
+      {
         id: 'marketing-coupons',
         title: '优惠券管理',
         path: '/marketing/coupons',

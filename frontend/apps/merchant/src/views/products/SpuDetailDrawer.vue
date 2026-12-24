@@ -16,7 +16,7 @@ import {
   Input,
   MoneyInput,
   MoneyText,
-  ProductReviewsPanel,
+  ReviewManagementCenter,
   Skeleton,
   StatusBadge,
   toast,
@@ -102,7 +102,7 @@ watch(
     selectedShopCategoryIds.value = []
     spuReviews.value = []
     emit('refresh-support')
-    await Promise.all([refreshDetail(spu.id), loadSpuReviews(spu.id)])
+    await refreshDetail(spu.id)
   },
 )
 
@@ -448,15 +448,17 @@ async function handleReplyReview(reviewNo: string, replyText: string) {
           </div>
         </div>
 
-        <ProductReviewsPanel
+        <ReviewManagementCenter
+          v-if="detailSpu"
           title="买家评价与商家回复"
-          :reviews="spuReviews"
-          show-sku-name
-          :show-status="false"
-          reply-placeholder="输入商家回复"
-          reply-prefix="商家回复："
           variant="merchant"
-          @reply="handleReplyReview"
+          :list-reviews="api.listReviews"
+          :reply-review="api.replyReview"
+          :can-reply="true"
+          :can-moderate="false"
+          :show-filters="false"
+          :fixed-spu-id="detailSpu.id"
+          :page-size="20"
         />
       </DrawerBody>
     </DrawerContent>

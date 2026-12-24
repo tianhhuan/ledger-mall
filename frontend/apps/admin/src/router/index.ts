@@ -120,6 +120,16 @@ export const adminRoutes: RouteRecordRaw[] = [
         },
       },
       {
+        path: 'reviews',
+        name: 'reviews',
+        component: () => import('@/views/reviews/ReviewsView.vue'),
+        meta: {
+          title: '评价管理中心',
+          requiredModule: 'mall',
+          requiredPermission: 'mall:review:read',
+        },
+      },
+      {
         path: 'members',
         name: 'members',
         component: () => import('@/views/members/MembersView.vue'),

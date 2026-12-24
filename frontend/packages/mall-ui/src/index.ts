@@ -27,6 +27,8 @@ export { default as GuaranteeSelectorPanel } from './components/domain/Guarantee
 export type { GuaranteeOptionItem } from './components/domain/GuaranteeSelectorPanel.vue'
 export { default as ProductReviewsPanel } from './components/domain/ProductReviewsPanel.vue'
 export type { ProductReviewPanelItem } from './components/domain/ProductReviewsPanel.vue'
+export { default as ReviewManagementCenter } from './components/domain/ReviewManagementCenter.vue'
+export type { ReviewCenterItem, ReviewCenterQuery } from './components/domain/ReviewManagementCenter.vue'
 export { default as SkuDraftListEditor } from './components/domain/SkuDraftListEditor.vue'
 export { default as SpecMatrixBuilder } from './components/domain/SpecMatrixBuilder.vue'
 export type { SkuDraftItem } from './components/domain/SkuDraftListEditor.vue'

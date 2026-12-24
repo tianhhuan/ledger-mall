@@ -519,15 +519,51 @@ final class MallMemberCatalogHandlers {
     private Future<JsonObject> adminListReviews(RoutingContext ctx) {
         AuthPrincipal principal = MallHttpSupport.requireAdminPrincipal(ctx);
         Map<String, Object> params = MallHttpSupport.parameters(ctx);
-        Long spuId = MallHttpSupport.parseOptionalId((String) params.get("spuId"), "spuId");
-        Long merchantId = MallHttpSupport.parseOptionalId((String) params.get("merchantId"), "merchantId");
+        Long spuId = parseOptionalIdValue(params.get("spuId"), "spuId", true);
+        Long merchantId = parseOptionalIdValue(params.get("merchantId"), "merchantId", true);
+        Object statusRaw = params.get("status");
         ReviewStatus status = MallHttpSupport.parseEnum(
-                (String) params.get("status"), ReviewStatus.class, "status", null);
+                statusRaw == null ? null : String.valueOf(statusRaw), ReviewStatus.class, "status", null);
+        Integer rating = params.get("rating") == null ? null : ((Number) params.get("rating")).intValue();
+        Boolean replied = parseOptionalBooleanValue(params.get("replied"), "replied");
+        java.time.Instant from = parseOptionalQueryInstantValue(params.get("from"), "from");
+        java.time.Instant to = parseOptionalQueryInstantValue(params.get("to"), "to");
         int page = ((Number) params.getOrDefault("page", 1)).intValue();
         int pageSize = ((Number) params.getOrDefault("pageSize", 20)).intValue();
         return productReviewService.listAdminReviews(
-                        MallHttpSupport.adminScope(principal), spuId, merchantId, status, page, pageSize)
+                        MallHttpSupport.adminScope(principal), spuId, merchantId, status,
+                        rating, replied, from, to, page, pageSize)
                 .map(MallCoreJson::productReviewPage);
+    }
+
+    private static Long parseOptionalIdValue(Object raw, String field, boolean allowZero) {
+        if (raw == null) return null;
+        if (raw instanceof Number n) return n.longValue();
+        String s = String.valueOf(raw).strip();
+        return allowZero ? MallHttpSupport.parseOptionalId(s, field)
+                : Long.parseLong(MallHttpSupport.parsePositiveIdFromField(s, field) + "");
+    }
+
+    private static Boolean parseOptionalBooleanValue(Object raw, String field) {
+        if (raw == null) return null;
+        if (raw instanceof Boolean b) return b;
+        String text = String.valueOf(raw).strip();
+        if (text.isEmpty()) return null;
+        if ("true".equalsIgnoreCase(text)) return Boolean.TRUE;
+        if ("false".equalsIgnoreCase(text)) return Boolean.FALSE;
+        throw io.adminplatform.api.ApiException.invalid(field, "Invalid boolean for " + field + ": " + raw);
+    }
+
+    private static java.time.Instant parseOptionalQueryInstantValue(Object raw, String field) {
+        if (raw == null) return null;
+        if (raw instanceof java.time.Instant inst) return inst;
+        String text = String.valueOf(raw).strip();
+        if (text.isEmpty()) return null;
+        try {
+            return java.time.Instant.parse(text);
+        } catch (RuntimeException bad) {
+            throw io.adminplatform.api.ApiException.invalid(field, "Invalid UTC timestamp for " + field + ": " + raw);
+        }
     }
 
     private Future<JsonObject> adminReplyReview(RoutingContext ctx) {

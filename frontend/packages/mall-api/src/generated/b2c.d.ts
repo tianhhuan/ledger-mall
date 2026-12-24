@@ -18151,6 +18151,10 @@ export interface operations {
                 spuId?: components["schemas"]["Id"];
                 merchantId?: components["schemas"]["Id"];
                 status?: components["schemas"]["MallReviewStatus"];
+                rating?: number;
+                replied?: boolean;
+                from?: string;
+                to?: string;
                 /** @description 页码，从 1 开始。 */
                 page?: components["parameters"]["Page"];
                 /** @description 每页条目数，默认 20。 */

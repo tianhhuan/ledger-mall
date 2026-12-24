@@ -11,6 +11,7 @@ import io.ledgermall.core.model.StoreReviewPage;
 import io.ledgermall.core.spi.MallOutboxPort;
 import io.ledgermall.core.spi.MerchantScopePolicy;
 import io.vertx.core.Future;
+import java.time.Instant;
 import io.vertx.sqlclient.Pool;
 
 /**
@@ -27,6 +28,10 @@ public interface ProductReviewService {
 
     Future<PageResult<ProductReview>> listAdminReviews(MallScope scope, Long spuId, Long merchantId,
                                                        ReviewStatus status, int page, int pageSize);
+
+    Future<PageResult<ProductReview>> listAdminReviews(MallScope scope, Long spuId, Long merchantId,
+                                                       ReviewStatus status, Integer rating, Boolean replied,
+                                                       Instant from, Instant to, int page, int pageSize);
 
     Future<ProductReview> replyReview(MallScope scope, String reviewNo, String reply);
 

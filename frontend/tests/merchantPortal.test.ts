@@ -110,6 +110,7 @@ describe('Merchant Portal role guards, B2C isolation, 401 eviction, onboarding &
       '/orders',
       '/after-sales',
       '/invoices',
+      '/reviews',
       '/settlements',
       '/payout-accounts',
       '/withdrawals',
@@ -117,7 +118,7 @@ describe('Merchant Portal role guards, B2C isolation, 401 eviction, onboarding &
 
     expect(
       filterMerchantNavigation(MERCHANT_NAVIGATION, 'OPERATOR').flatMap((g) => g.items.map((i) => i.path)),
-    ).toEqual(['/', '/products', '/shipping-templates', '/coupons', '/orders', '/after-sales', '/invoices'])
+    ).toEqual(['/', '/products', '/shipping-templates', '/coupons', '/orders', '/after-sales', '/invoices', '/reviews'])
 
     expect(
       filterMerchantNavigation(MERCHANT_NAVIGATION, 'FINANCE').flatMap((g) => g.items.map((i) => i.path)),
@@ -139,6 +140,7 @@ describe('Merchant Portal role guards, B2C isolation, 401 eviction, onboarding &
           '/orders',
           '/after-sales',
           '/invoices',
+          '/reviews',
           '/settlements',
           '/payout-accounts',
           '/withdrawals',
@@ -147,7 +149,7 @@ describe('Merchant Portal role guards, B2C isolation, 401 eviction, onboarding &
       },
       {
         role: 'OPERATOR',
-        allowed: ['/', '/products', '/shipping-templates', '/coupons', '/orders', '/after-sales', '/invoices'],
+        allowed: ['/', '/products', '/shipping-templates', '/coupons', '/orders', '/after-sales', '/invoices', '/reviews'],
         forbidden: ['/operators', '/settlements', '/payout-accounts', '/withdrawals'],
       },
       {
@@ -1174,6 +1176,9 @@ describe('Merchant Portal role guards, B2C isolation, 401 eviction, onboarding &
           items: [],
           logs: [],
         })
+      }
+      if (url.includes('/api/v1/mall/merchant/reviews') && method === 'GET') {
+        return jsonOk({ items: [], total: 0, page: 1, pageSize: 20 })
       }
       if (url.includes('/api/v1/mall/merchant/after-sales') && method === 'GET') {
         return jsonOk({

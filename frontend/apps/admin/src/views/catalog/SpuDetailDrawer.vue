@@ -17,7 +17,7 @@ import {
   MoneyInput,
   MoneyText,
   Pagination,
-  ProductReviewsPanel,
+  ReviewManagementCenter,
   Skeleton,
   StatusBadge,
   Table,
@@ -115,7 +115,7 @@ watch(
     inventoryLogs.value = []
     spuReviews.value = []
     addSkuOpen.value = false
-    await Promise.all([loadGuaranteeOptions(), loadSpuDetail(spuId), loadSpuReviews(spuId)])
+    await Promise.all([loadGuaranteeOptions(), loadSpuDetail(spuId)])
   },
 )
 
@@ -516,17 +516,18 @@ async function handleToggleReviewStatus(review: ProductReviewPanelItem) {
             @save="handleBindGuarantees"
           />
 
-          <ProductReviewsPanel
+          <ReviewManagementCenter
             v-if="canReadReviews"
             title="商品评价管理"
-            :reviews="spuReviews"
+            variant="admin"
+            :list-reviews="api.listReviews"
+            :reply-review="api.replyReview"
+            :update-review-status="api.updateReviewStatus"
             :can-reply="canWriteReviews"
             :can-moderate="canWriteReviews"
-            reply-placeholder="输入平台/商家回复"
-            reply-prefix="回复："
-            variant="admin"
-            @reply="handleReplyReview"
-            @toggle-status="handleToggleReviewStatus"
+            :show-filters="false"
+            :fixed-spu-id="spuDetail.spu.id"
+            :page-size="20"
           />
         </template>
       </DrawerBody>

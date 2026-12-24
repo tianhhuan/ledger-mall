@@ -145,8 +145,22 @@ public final class DefaultProductReviewService implements ProductReviewService {
     @Override
     public Future<PageResult<ProductReview>> listAdminReviews(MallScope scope, Long spuId, Long merchantId,
                                                               ReviewStatus status, int page, int pageSize) {
+        return listAdminReviews(scope, spuId, merchantId, status, null, null, null, null, page, pageSize);
+    }
+
+    @Override
+    public Future<PageResult<ProductReview>> listAdminReviews(MallScope scope, Long spuId, Long merchantId,
+                                                              ReviewStatus status, Integer rating, Boolean replied,
+                                                              java.time.Instant from, java.time.Instant to,
+                                                              int page, int pageSize) {
         return checked(() -> {
             require(scope != null, "scope", "scope is required");
+            if (rating != null) {
+                require(rating >= 1 && rating <= 5, "rating", "rating must be between 1 and 5");
+            }
+            if (from != null && to != null && from.isAfter(to)) {
+                require(false, "from", "from must not be after to");
+            }
             require(page >= 1, "page", "page must be >= 1");
             require(pageSize >= 1 && pageSize <= 100, "pageSize", "pageSize must be between 1 and 100");
             return merchantGuard.merchantFilter(scope, "r.merchant_id").compose(filter -> {
@@ -158,7 +172,8 @@ public final class DefaultProductReviewService implements ProductReviewService {
                                 "Cannot query reviews for another merchant: " + merchantId));
                     }
                 }
-                return repository.listAdmin(pool, scope.tenantId(), filter, spuId, merchantId, status, page, pageSize);
+                return repository.listAdmin(pool, scope.tenantId(), filter, spuId, merchantId, status,
+                        rating, replied, from, to, page, pageSize);
             });
         });
     }
