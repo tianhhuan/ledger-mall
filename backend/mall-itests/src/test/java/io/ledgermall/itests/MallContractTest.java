@@ -24,6 +24,21 @@ final class MallContractTest {
             "mallGetCurrentMember",
             "mallListMembers",
             "mallUpdateMemberStatus",
+            "mallAdminListMemberTags",
+            "mallAdminCreateMemberTag",
+            "mallAdminUpdateMemberTag",
+            "mallAdminDeleteMemberTag",
+            "mallAdminListMemberGroups",
+            "mallAdminCreateMemberGroup",
+            "mallAdminUpdateMemberGroup",
+            "mallAdminDeleteMemberGroup",
+            "mallAdminBatchBindMemberTag",
+            "mallAdminBatchBindMemberGroup",
+            "mallAdminListMemberAuditLogs",
+            "mallAdminGetMemberDetail",
+            "mallAdminListMemberOrders",
+            "mallAdminListMemberAfterSales",
+            "mallAdminListMemberCoupons",
             "mallListStoreCategories",
             "mallListStoreSpus",
             "mallGetStoreSpuDetail",
@@ -359,7 +374,7 @@ final class MallContractTest {
         List<Contract.Operation> mallOps = merged.operations().stream()
                 .filter(op -> op.extension() && op.path().startsWith("/api/v1/mall/"))
                 .toList();
-        assertEquals(185, mallOps.size());
+        assertEquals(200, mallOps.size());
         Set<String> expectedPathA = new java.util.HashSet<>(EXPECTED_OPERATIONS);
         expectedPathA.addAll(EXPECTED_B2C_OPERATIONS);
         assertEquals(expectedPathA, mallOps.stream().map(Contract.Operation::id).collect(Collectors.toSet()));
@@ -378,6 +393,21 @@ final class MallContractTest {
         assertSecured(byId.get("mallUnbindMemberWechat"), "mallBearerAuth", null);
         assertSecured(byId.get("mallListMembers"), "bearerAuth", "mall:member:read");
         assertSecured(byId.get("mallUpdateMemberStatus"), "bearerAuth", "mall:member:write");
+        assertSecured(byId.get("mallAdminListMemberTags"), "bearerAuth", "mall:member:read");
+        assertSecured(byId.get("mallAdminCreateMemberTag"), "bearerAuth", "mall:member:write");
+        assertSecured(byId.get("mallAdminUpdateMemberTag"), "bearerAuth", "mall:member:write");
+        assertSecured(byId.get("mallAdminDeleteMemberTag"), "bearerAuth", "mall:member:write");
+        assertSecured(byId.get("mallAdminListMemberGroups"), "bearerAuth", "mall:member:read");
+        assertSecured(byId.get("mallAdminCreateMemberGroup"), "bearerAuth", "mall:member:write");
+        assertSecured(byId.get("mallAdminUpdateMemberGroup"), "bearerAuth", "mall:member:write");
+        assertSecured(byId.get("mallAdminDeleteMemberGroup"), "bearerAuth", "mall:member:write");
+        assertSecured(byId.get("mallAdminBatchBindMemberTag"), "bearerAuth", "mall:member:write");
+        assertSecured(byId.get("mallAdminBatchBindMemberGroup"), "bearerAuth", "mall:member:write");
+        assertSecured(byId.get("mallAdminListMemberAuditLogs"), "bearerAuth", "mall:member:read");
+        assertSecured(byId.get("mallAdminGetMemberDetail"), "bearerAuth", "mall:member:read");
+        assertSecured(byId.get("mallAdminListMemberOrders"), "bearerAuth", "mall:member:read");
+        assertSecured(byId.get("mallAdminListMemberAfterSales"), "bearerAuth", "mall:member:read");
+        assertSecured(byId.get("mallAdminListMemberCoupons"), "bearerAuth", "mall:member:read");
 
         // Slice 1.2 C-end public catalog routes
         assertPublic(byId.get("mallListStoreCategories"));
@@ -681,7 +711,7 @@ final class MallContractTest {
         List<Contract.Operation> mallOps = mergedB2b2c.operations().stream()
                 .filter(op -> op.extension() && op.path().startsWith("/api/v1/mall/"))
                 .toList();
-        assertEquals(272, mallOps.size());
+        assertEquals(287, mallOps.size());
 
         Set<String> expectedAll = new java.util.HashSet<>(EXPECTED_OPERATIONS);
         expectedAll.addAll(EXPECTED_B2B2C_OPERATIONS);

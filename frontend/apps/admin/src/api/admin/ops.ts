@@ -25,6 +25,22 @@ export type MemberStatus = AdminSchemas['MallMemberStatus']
 export type MemberStatusUpdateRequest = AdminSchemas['MallMemberStatusUpdateRequest']
 export type MemberView = AdminSchemas['MallMemberView']
 export type MemberPage = AdminSchemas['MallMemberPage']
+export type MemberTagView = AdminSchemas['MallMemberTagView']
+export type MemberTagSaveRequest = AdminSchemas['MallMemberTagSaveRequest']
+export type MemberGroupView = AdminSchemas['MallMemberGroupView']
+export type MemberGroupSaveRequest = AdminSchemas['MallMemberGroupSaveRequest']
+export type MemberBindingBatchRequest = AdminSchemas['MallMemberBindingBatchRequest']
+export type MemberBindingBatchResponse = AdminSchemas['MallMemberBindingBatchResponse']
+export type MemberAuditView = AdminSchemas['MallMemberAuditView']
+export type MemberAuditPage = AdminSchemas['MallMemberAuditPage']
+export type AdminMemberDetailView = AdminSchemas['MallAdminMemberDetailView']
+export type MemberOrderBriefView = AdminSchemas['MallMemberOrderBriefView']
+export type MemberOrderBriefPage = AdminSchemas['MallMemberOrderBriefPage']
+export type MemberAfterSaleBriefView = AdminSchemas['MallMemberAfterSaleBriefView']
+export type MemberAfterSaleBriefPage = AdminSchemas['MallMemberAfterSaleBriefPage']
+export type MemberCouponBriefView = AdminSchemas['MallMemberCouponBriefView']
+export type MemberCouponListResponse = AdminSchemas['MallMemberCouponListResponse']
+export type MemberDeleteResponse = AdminSchemas['MallMemberDeleteResponse']
 
 // Analytics
 export type FinancialOverviewTrendPoint = AdminSchemas['MallFinancialOverviewTrendPoint']
@@ -173,6 +189,8 @@ export function createAdminOpsApi({ client, tokenStore, fetchImpl, buildUrl }: A
       pageSize?: number
       status?: MemberStatus
       mobile?: string
+      tagId?: string
+      groupId?: string
     }): Promise<MemberPage> {
       return unwrapData(
         await client.GET('/api/v1/mall/admin/members', {
@@ -190,6 +208,110 @@ export function createAdminOpsApi({ client, tokenStore, fetchImpl, buildUrl }: A
           body,
         }),
       )
+    },
+    async listMemberTags(): Promise<MemberTagView[]> {
+      const res = unwrapData(await client.GET('/api/v1/mall/admin/member-tags'))
+      return res.items
+    },
+    async createMemberTag(body: MemberTagSaveRequest): Promise<MemberTagView> {
+      return unwrapData(await client.POST('/api/v1/mall/admin/member-tags', { body }))
+    },
+    async updateMemberTag(id: string, body: MemberTagSaveRequest): Promise<MemberTagView> {
+      return unwrapData(
+        await client.PUT('/api/v1/mall/admin/member-tags/{id}', {
+          params: { path: { id } },
+          body,
+        }),
+      )
+    },
+    async deleteMemberTag(id: string): Promise<MemberDeleteResponse> {
+      return unwrapData(
+        await client.DELETE('/api/v1/mall/admin/member-tags/{id}', {
+          params: { path: { id } },
+        }),
+      )
+    },
+    async listMemberGroups(): Promise<MemberGroupView[]> {
+      const res = unwrapData(await client.GET('/api/v1/mall/admin/member-groups'))
+      return res.items
+    },
+    async createMemberGroup(body: MemberGroupSaveRequest): Promise<MemberGroupView> {
+      return unwrapData(await client.POST('/api/v1/mall/admin/member-groups', { body }))
+    },
+    async updateMemberGroup(id: string, body: MemberGroupSaveRequest): Promise<MemberGroupView> {
+      return unwrapData(
+        await client.PUT('/api/v1/mall/admin/member-groups/{id}', {
+          params: { path: { id } },
+          body,
+        }),
+      )
+    },
+    async deleteMemberGroup(id: string): Promise<MemberDeleteResponse> {
+      return unwrapData(
+        await client.DELETE('/api/v1/mall/admin/member-groups/{id}', {
+          params: { path: { id } },
+        }),
+      )
+    },
+    async batchBindMemberTag(id: string, body: MemberBindingBatchRequest): Promise<MemberBindingBatchResponse> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/admin/member-tags/{id}/bindings', {
+          params: { path: { id } },
+          body,
+        }),
+      )
+    },
+    async batchBindMemberGroup(id: string, body: MemberBindingBatchRequest): Promise<MemberBindingBatchResponse> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/admin/member-groups/{id}/bindings', {
+          params: { path: { id } },
+          body,
+        }),
+      )
+    },
+    async listMemberAuditLogs(query?: {
+      page?: number
+      pageSize?: number
+      targetType?: 'TAG' | 'GROUP'
+      targetId?: string
+    }): Promise<MemberAuditPage> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/admin/member-audit-logs', {
+          params: { query },
+        }),
+      )
+    },
+    async getMemberDetail(id: string): Promise<AdminMemberDetailView> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/admin/members/{id}', {
+          params: { path: { id } },
+        }),
+      )
+    },
+    async listMemberOrders(id: string, query?: { page?: number; pageSize?: number }): Promise<MemberOrderBriefPage> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/admin/members/{id}/orders', {
+          params: { path: { id }, query },
+        }),
+      )
+    },
+    async listMemberAfterSales(
+      id: string,
+      query?: { page?: number; pageSize?: number },
+    ): Promise<MemberAfterSaleBriefPage> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/admin/members/{id}/after-sales', {
+          params: { path: { id }, query },
+        }),
+      )
+    },
+    async listMemberCoupons(id: string): Promise<MemberCouponBriefView[]> {
+      const res = unwrapData(
+        await client.GET('/api/v1/mall/admin/members/{id}/coupons', {
+          params: { path: { id } },
+        }),
+      )
+      return res.items
     },
 
     // Financial Overview & Streaming CSV Exports

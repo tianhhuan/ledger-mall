@@ -573,7 +573,7 @@ public final class MallExtension implements AdminExtension {
                 metricsService, outboxOpsService, notificationService,
                 notificationTemplateService, notificationDeliveryOpsService,
                 authenticator, rateLimiter, captchaService, riskService, searchRebuildService,
-                invoiceService, memberOAuthService, wechatOAuthClient, redis, redisPrefix);
+                invoiceService, memberOAuthService, wechatOAuthClient, redis, redisPrefix, pool);
         LOG.info("MallExtension initialized with scopePolicy={} and {} contract handlers",
                 scopePolicy.getClass().getSimpleName(), httpHandlers.handlers().size());
     }

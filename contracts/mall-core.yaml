@@ -307,6 +307,16 @@ paths:
         schema:
           type: string
           maxLength: 32
+      - name: tagId
+        in: query
+        required: false
+        schema:
+          $ref: '#/components/schemas/Id'
+      - name: groupId
+        in: query
+        required: false
+        schema:
+          $ref: '#/components/schemas/Id'
       responses:
         '200':
           content:
@@ -341,6 +351,358 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MallMemberView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/member-tags:
+    get:
+      operationId: mallAdminListMemberTags
+      x-extension: true
+      x-permission: mall:member:read
+      security:
+      - bearerAuth: [
+          ]
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallMemberTagListResponse'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      operationId: mallAdminCreateMemberTag
+      x-extension: true
+      x-permission: mall:member:write
+      security:
+      - bearerAuth: [
+          ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallMemberTagSaveRequest'
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallMemberTagView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/member-tags/{id}:
+    put:
+      operationId: mallAdminUpdateMemberTag
+      x-extension: true
+      x-permission: mall:member:write
+      security:
+      - bearerAuth: [
+          ]
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallMemberTagSaveRequest'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallMemberTagView'
+        default:
+          $ref: '#/components/responses/Error'
+    delete:
+      operationId: mallAdminDeleteMemberTag
+      x-extension: true
+      x-permission: mall:member:write
+      security:
+      - bearerAuth: [
+          ]
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallMemberDeleteResponse'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/member-tags/{id}/bindings:
+    post:
+      operationId: mallAdminBatchBindMemberTag
+      x-extension: true
+      x-permission: mall:member:write
+      security:
+      - bearerAuth: [
+          ]
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallMemberBindingBatchRequest'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallMemberBindingBatchResponse'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/member-groups:
+    get:
+      operationId: mallAdminListMemberGroups
+      x-extension: true
+      x-permission: mall:member:read
+      security:
+      - bearerAuth: [
+          ]
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallMemberGroupListResponse'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      operationId: mallAdminCreateMemberGroup
+      x-extension: true
+      x-permission: mall:member:write
+      security:
+      - bearerAuth: [
+          ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallMemberGroupSaveRequest'
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallMemberGroupView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/member-groups/{id}:
+    put:
+      operationId: mallAdminUpdateMemberGroup
+      x-extension: true
+      x-permission: mall:member:write
+      security:
+      - bearerAuth: [
+          ]
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallMemberGroupSaveRequest'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallMemberGroupView'
+        default:
+          $ref: '#/components/responses/Error'
+    delete:
+      operationId: mallAdminDeleteMemberGroup
+      x-extension: true
+      x-permission: mall:member:write
+      security:
+      - bearerAuth: [
+          ]
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallMemberDeleteResponse'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/member-groups/{id}/bindings:
+    post:
+      operationId: mallAdminBatchBindMemberGroup
+      x-extension: true
+      x-permission: mall:member:write
+      security:
+      - bearerAuth: [
+          ]
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallMemberBindingBatchRequest'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallMemberBindingBatchResponse'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/member-audit-logs:
+    get:
+      operationId: mallAdminListMemberAuditLogs
+      x-extension: true
+      x-permission: mall:member:read
+      security:
+      - bearerAuth: [
+          ]
+      parameters:
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/PageSize'
+      - name: targetType
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - TAG
+          - GROUP
+      - name: targetId
+        in: query
+        required: false
+        schema:
+          $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallMemberAuditPage'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/members/{id}:
+    get:
+      operationId: mallAdminGetMemberDetail
+      x-extension: true
+      x-permission: mall:member:read
+      security:
+      - bearerAuth: [
+          ]
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallAdminMemberDetailView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/members/{id}/orders:
+    get:
+      operationId: mallAdminListMemberOrders
+      x-extension: true
+      x-permission: mall:member:read
+      security:
+      - bearerAuth: [
+          ]
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallMemberOrderBriefPage'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/members/{id}/after-sales:
+    get:
+      operationId: mallAdminListMemberAfterSales
+      x-extension: true
+      x-permission: mall:member:read
+      security:
+      - bearerAuth: [
+          ]
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallMemberAfterSaleBriefPage'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/members/{id}/coupons:
+    get:
+      operationId: mallAdminListMemberCoupons
+      x-extension: true
+      x-permission: mall:member:read
+      security:
+      - bearerAuth: [
+          ]
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallMemberCouponListResponse'
         default:
           $ref: '#/components/responses/Error'
   /api/v1/mall/categories:
@@ -5073,6 +5435,463 @@ components:
         loggedOut:
           type: boolean
           const: true
+    MallMemberTagView:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - tenantId
+      - name
+      - memberCount
+      - version
+      - createdAt
+      - updatedAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        tenantId:
+          type: string
+        name:
+          type: string
+        color:
+          type:
+          - string
+          - 'null'
+        description:
+          type:
+          - string
+          - 'null'
+        memberCount:
+          type: integer
+          minimum: 0
+        version:
+          type: integer
+          minimum: 1
+        createdAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+        updatedAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+    MallMemberTagListResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallMemberTagView'
+    MallMemberTagSaveRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - name
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+        color:
+          type:
+          - string
+          - 'null'
+          maxLength: 16
+        description:
+          type:
+          - string
+          - 'null'
+          maxLength: 255
+    MallMemberGroupView:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - tenantId
+      - name
+      - memberCount
+      - version
+      - createdAt
+      - updatedAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        tenantId:
+          type: string
+        name:
+          type: string
+        description:
+          type:
+          - string
+          - 'null'
+        memberCount:
+          type: integer
+          minimum: 0
+        version:
+          type: integer
+          minimum: 1
+        createdAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+        updatedAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+    MallMemberGroupListResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallMemberGroupView'
+    MallMemberGroupSaveRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - name
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+        description:
+          type:
+          - string
+          - 'null'
+          maxLength: 255
+    MallMemberBindingBatchRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - memberIds
+      - action
+      properties:
+        memberIds:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items:
+            $ref: '#/components/schemas/Id'
+        action:
+          type: string
+          enum:
+          - ADD
+          - REMOVE
+    MallMemberBindingBatchResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - requestedCount
+      - addedCount
+      - removedCount
+      - skippedCount
+      - memberIds
+      - auditId
+      properties:
+        requestedCount:
+          type: integer
+          minimum: 0
+        addedCount:
+          type: integer
+          minimum: 0
+        removedCount:
+          type: integer
+          minimum: 0
+        skippedCount:
+          type: integer
+          minimum: 0
+        memberIds:
+          type: array
+          items:
+            $ref: '#/components/schemas/Id'
+        auditId:
+          $ref: '#/components/schemas/Id'
+    MallMemberDeleteResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - deleted
+      - id
+      properties:
+        deleted:
+          type: boolean
+        id:
+          $ref: '#/components/schemas/Id'
+    MallMemberAuditView:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - tenantId
+      - actorId
+      - action
+      - targetType
+      - targetId
+      - memberIds
+      - addedCount
+      - removedCount
+      - skippedCount
+      - createdAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        tenantId:
+          type: string
+        actorId:
+          $ref: '#/components/schemas/Id'
+        action:
+          type: string
+        targetType:
+          type: string
+        targetId:
+          $ref: '#/components/schemas/Id'
+        targetName:
+          type:
+          - string
+          - 'null'
+        memberIds:
+          type: array
+          items:
+            $ref: '#/components/schemas/Id'
+        addedCount:
+          type: integer
+          minimum: 0
+        removedCount:
+          type: integer
+          minimum: 0
+        skippedCount:
+          type: integer
+          minimum: 0
+        remark:
+          type:
+          - string
+          - 'null'
+        createdAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+    MallMemberAuditPage:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - total
+      - page
+      - pageSize
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallMemberAuditView'
+        total:
+          type: integer
+          minimum: 0
+        page:
+          $ref: '#/components/schemas/PageNumber'
+        pageSize:
+          $ref: '#/components/schemas/PageSize'
+    MallMemberConsumptionSummaryView:
+      type: object
+      additionalProperties: false
+      required:
+      - orderCount
+      - paidOrderCount
+      - paidAmountCents
+      - refundedAmountCents
+      - netPaidAmountCents
+      - afterSaleCount
+      - couponCount
+      - availableCouponCount
+      properties:
+        orderCount:
+          type: integer
+          minimum: 0
+        paidOrderCount:
+          type: integer
+          minimum: 0
+        paidAmountCents:
+          type: integer
+          minimum: 0
+        refundedAmountCents:
+          type: integer
+          minimum: 0
+        netPaidAmountCents:
+          type: integer
+          minimum: 0
+        afterSaleCount:
+          type: integer
+          minimum: 0
+        couponCount:
+          type: integer
+          minimum: 0
+        availableCouponCount:
+          type: integer
+          minimum: 0
+    MallAdminMemberDetailView:
+      type: object
+      additionalProperties: false
+      required:
+      - member
+      - tags
+      - groups
+      - summary
+      properties:
+        member:
+          $ref: '#/components/schemas/MallMemberView'
+        tags:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallMemberTagView'
+        groups:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallMemberGroupView'
+        summary:
+          $ref: '#/components/schemas/MallMemberConsumptionSummaryView'
+    MallMemberOrderBriefView:
+      type: object
+      additionalProperties: false
+      required:
+      - orderNo
+      - status
+      - goodsAmountCents
+      - shippingAmountCents
+      - payableAmountCents
+      - refundedAmountCents
+      - netPaidAmountCents
+      - createdAt
+      properties:
+        orderNo:
+          type: string
+        status:
+          $ref: '#/components/schemas/MallOrderStatus'
+        goodsAmountCents:
+          type: integer
+          minimum: 0
+        shippingAmountCents:
+          type: integer
+          minimum: 0
+        payableAmountCents:
+          type: integer
+          minimum: 0
+        refundedAmountCents:
+          type: integer
+          minimum: 0
+        netPaidAmountCents:
+          type: integer
+          minimum: 0
+        paidAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
+        createdAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+    MallMemberOrderBriefPage:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - total
+      - page
+      - pageSize
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallMemberOrderBriefView'
+        total:
+          type: integer
+          minimum: 0
+        page:
+          $ref: '#/components/schemas/PageNumber'
+        pageSize:
+          $ref: '#/components/schemas/PageSize'
+    MallMemberAfterSaleBriefView:
+      type: object
+      additionalProperties: false
+      required:
+      - afterSaleNo
+      - orderNo
+      - afterSaleType
+      - status
+      - refundBuyerCents
+      - createdAt
+      properties:
+        afterSaleNo:
+          type: string
+        orderNo:
+          type: string
+        afterSaleType:
+          $ref: '#/components/schemas/MallAfterSaleType'
+        status:
+          $ref: '#/components/schemas/MallAfterSaleStatus'
+        refundBuyerCents:
+          type: integer
+          minimum: 0
+        createdAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+    MallMemberAfterSaleBriefPage:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - total
+      - page
+      - pageSize
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallMemberAfterSaleBriefView'
+        total:
+          type: integer
+          minimum: 0
+        page:
+          $ref: '#/components/schemas/PageNumber'
+        pageSize:
+          $ref: '#/components/schemas/PageSize'
+    MallMemberCouponBriefView:
+      type: object
+      additionalProperties: false
+      required:
+      - couponNo
+      - templateName
+      - discountType
+      - thresholdCents
+      - discountValue
+      - status
+      - validFrom
+      - validTo
+      - createdAt
+      properties:
+        couponNo:
+          type: string
+        templateName:
+          type: string
+        discountType:
+          $ref: '#/components/schemas/MallCouponDiscountType'
+        thresholdCents:
+          type: integer
+          minimum: 0
+        discountValue:
+          type: integer
+          minimum: 0
+        status:
+          $ref: '#/components/schemas/MallUserCouponStatus'
+        validFrom:
+          $ref: '#/components/schemas/UtcTimestamp'
+        validTo:
+          $ref: '#/components/schemas/UtcTimestamp'
+        createdAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+    MallMemberCouponListResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallMemberCouponBriefView'
     MallMemberPage:
       type: object
       additionalProperties: false

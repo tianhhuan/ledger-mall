@@ -795,6 +795,46 @@ describe('Path A (mall-app-b2c) Full-Stack Tri-Portal E2E', () => {
       () => adminOverview.wrapper.find('[data-testid="admin-overview-paid-gmv"]').exists(),
       'admin overview paid gmv',
     )
+
+    // Admin members segmentation real full-stack smoke: tag create, batch bind, detail summary & B2C loyalty
+    await adminOverview.navigate('/members')
+    await harness.waitUntil(
+      () => adminOverview.wrapper.find('[data-testid^="member-row-"]').exists(),
+      'admin members table',
+    )
+    await adminOverview.wrapper.get('[data-testid="tag-name-input"]').setValue('E2E高价值')
+    await adminOverview.wrapper.get('[data-testid="create-tag-btn"]').trigger('click')
+    await harness.waitUntil(
+      () => Boolean(auditor.findLastResponse<{ id: string }>('admin', 'POST', '/api/v1/mall/admin/member-tags')),
+      'admin tag response',
+    )
+    const tagResp = auditor.findLastResponse<{ id: string }>(
+      'admin',
+      'POST',
+      '/api/v1/mall/admin/member-tags',
+    )!
+    expect(tagResp.id).toBeTruthy()
+    await harness.waitUntil(
+      () => adminOverview.wrapper.find(`[data-testid="tag-row-${tagResp.id}"]`).exists() &&
+        adminOverview.wrapper.get('[data-testid="batch-target-select"]').findAll('option')
+          .some((o) => o.element.value === `tag:${tagResp.id}`),
+      'admin tag row and target option ready',
+    )
+    await adminOverview.wrapper.get('[data-testid^="select-member-"]').setValue(true)
+    await adminOverview.wrapper.get('[data-testid="batch-target-select"]').setValue(`tag:${tagResp.id}`)
+    await adminOverview.wrapper.get('[data-testid="batch-add-btn"]').trigger('click')
+    await harness.waitUntil(
+      () => adminOverview.wrapper.get(`[data-testid="tag-row-${tagResp.id}"]`).text().includes('1 人'),
+      'admin tag member count updated',
+    )
+    await adminOverview.wrapper.get('[data-testid^="view-member-"]').trigger('click')
+    await harness.waitUntil(
+      () => adminOverview.wrapper.find('[data-testid="member-detail"]').exists() &&
+        adminOverview.wrapper.text().includes('消费净额') &&
+        adminOverview.wrapper.find('[data-testid="member-loyalty"]').exists(),
+      'admin member detail summary and B2C loyalty',
+    )
+    expect(adminOverview.wrapper.get('[data-testid="member-detail"]').text()).toContain('****')
     const ordersCsvRes = await adminApi.exportOrdersCsv()
     expect(ordersCsvRes.text).toContain('order_no')
 

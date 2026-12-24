@@ -2446,6 +2446,182 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mall/admin/member-tags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["mallAdminListMemberTags"];
+        put?: never;
+        post: operations["mallAdminCreateMemberTag"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/member-tags/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["mallAdminUpdateMemberTag"];
+        post?: never;
+        delete: operations["mallAdminDeleteMemberTag"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/member-tags/{id}/bindings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["mallAdminBatchBindMemberTag"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/member-groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["mallAdminListMemberGroups"];
+        put?: never;
+        post: operations["mallAdminCreateMemberGroup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/member-groups/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["mallAdminUpdateMemberGroup"];
+        post?: never;
+        delete: operations["mallAdminDeleteMemberGroup"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/member-groups/{id}/bindings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["mallAdminBatchBindMemberGroup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/member-audit-logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["mallAdminListMemberAuditLogs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/members/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["mallAdminGetMemberDetail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/members/{id}/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["mallAdminListMemberOrders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/members/{id}/after-sales": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["mallAdminListMemberAfterSales"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/members/{id}/coupons": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["mallAdminListMemberCoupons"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mall/categories": {
         parameters: {
             query?: never;
@@ -8375,6 +8551,142 @@ export interface components {
         MallLogoutResponse: {
             /** @constant */
             loggedOut: true;
+        };
+        MallMemberTagView: {
+            id: components["schemas"]["Id"];
+            tenantId: string;
+            name: string;
+            color?: string | null;
+            description?: string | null;
+            memberCount: number;
+            version: number;
+            createdAt: components["schemas"]["UtcTimestamp"];
+            updatedAt: components["schemas"]["UtcTimestamp"];
+        };
+        MallMemberTagListResponse: {
+            items: components["schemas"]["MallMemberTagView"][];
+        };
+        MallMemberTagSaveRequest: {
+            name: string;
+            color?: string | null;
+            description?: string | null;
+        };
+        MallMemberGroupView: {
+            id: components["schemas"]["Id"];
+            tenantId: string;
+            name: string;
+            description?: string | null;
+            memberCount: number;
+            version: number;
+            createdAt: components["schemas"]["UtcTimestamp"];
+            updatedAt: components["schemas"]["UtcTimestamp"];
+        };
+        MallMemberGroupListResponse: {
+            items: components["schemas"]["MallMemberGroupView"][];
+        };
+        MallMemberGroupSaveRequest: {
+            name: string;
+            description?: string | null;
+        };
+        MallMemberBindingBatchRequest: {
+            memberIds: components["schemas"]["Id"][];
+            /** @enum {string} */
+            action: "ADD" | "REMOVE";
+        };
+        MallMemberBindingBatchResponse: {
+            requestedCount: number;
+            addedCount: number;
+            removedCount: number;
+            skippedCount: number;
+            memberIds: components["schemas"]["Id"][];
+            auditId: components["schemas"]["Id"];
+        };
+        MallMemberDeleteResponse: {
+            deleted: boolean;
+            id: components["schemas"]["Id"];
+        };
+        MallMemberAuditView: {
+            id: components["schemas"]["Id"];
+            tenantId: string;
+            actorId: components["schemas"]["Id"];
+            action: string;
+            targetType: string;
+            targetId: components["schemas"]["Id"];
+            targetName?: string | null;
+            memberIds: components["schemas"]["Id"][];
+            addedCount: number;
+            removedCount: number;
+            skippedCount: number;
+            remark?: string | null;
+            createdAt: components["schemas"]["UtcTimestamp"];
+        };
+        MallMemberAuditPage: {
+            items: components["schemas"]["MallMemberAuditView"][];
+            total: number;
+            page: components["schemas"]["PageNumber"];
+            pageSize: components["schemas"]["PageSize"];
+        };
+        MallMemberConsumptionSummaryView: {
+            orderCount: number;
+            paidOrderCount: number;
+            paidAmountCents: number;
+            refundedAmountCents: number;
+            netPaidAmountCents: number;
+            afterSaleCount: number;
+            couponCount: number;
+            availableCouponCount: number;
+        };
+        MallAdminMemberDetailView: {
+            member: components["schemas"]["MallMemberView"];
+            tags: components["schemas"]["MallMemberTagView"][];
+            groups: components["schemas"]["MallMemberGroupView"][];
+            summary: components["schemas"]["MallMemberConsumptionSummaryView"];
+        };
+        MallMemberOrderBriefView: {
+            orderNo: string;
+            status: components["schemas"]["MallOrderStatus"];
+            goodsAmountCents: number;
+            shippingAmountCents: number;
+            payableAmountCents: number;
+            refundedAmountCents: number;
+            netPaidAmountCents: number;
+            /** Format: date-time */
+            paidAt?: string | null;
+            createdAt: components["schemas"]["UtcTimestamp"];
+        };
+        MallMemberOrderBriefPage: {
+            items: components["schemas"]["MallMemberOrderBriefView"][];
+            total: number;
+            page: components["schemas"]["PageNumber"];
+            pageSize: components["schemas"]["PageSize"];
+        };
+        MallMemberAfterSaleBriefView: {
+            afterSaleNo: string;
+            orderNo: string;
+            afterSaleType: components["schemas"]["MallAfterSaleType"];
+            status: components["schemas"]["MallAfterSaleStatus"];
+            refundBuyerCents: number;
+            createdAt: components["schemas"]["UtcTimestamp"];
+        };
+        MallMemberAfterSaleBriefPage: {
+            items: components["schemas"]["MallMemberAfterSaleBriefView"][];
+            total: number;
+            page: components["schemas"]["PageNumber"];
+            pageSize: components["schemas"]["PageSize"];
+        };
+        MallMemberCouponBriefView: {
+            couponNo: string;
+            templateName: string;
+            discountType: components["schemas"]["MallCouponDiscountType"];
+            thresholdCents: number;
+            discountValue: number;
+            status: components["schemas"]["MallUserCouponStatus"];
+            validFrom: components["schemas"]["UtcTimestamp"];
+            validTo: components["schemas"]["UtcTimestamp"];
+            createdAt: components["schemas"]["UtcTimestamp"];
+        };
+        MallMemberCouponListResponse: {
+            items: components["schemas"]["MallMemberCouponBriefView"][];
         };
         MallMemberPage: {
             items: components["schemas"]["MallMemberView"][];
@@ -16309,6 +16621,8 @@ export interface operations {
                 pageSize?: components["parameters"]["PageSize"];
                 status?: components["schemas"]["MallMemberStatus"];
                 mobile?: string;
+                tagId?: components["schemas"]["Id"];
+                groupId?: components["schemas"]["Id"];
             };
             header?: never;
             path?: never;
@@ -16348,6 +16662,367 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MallMemberView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminListMemberTags: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallMemberTagListResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminCreateMemberTag: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallMemberTagSaveRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallMemberTagView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminUpdateMemberTag: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallMemberTagSaveRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallMemberTagView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminDeleteMemberTag: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallMemberDeleteResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminBatchBindMemberTag: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallMemberBindingBatchRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallMemberBindingBatchResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminListMemberGroups: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallMemberGroupListResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminCreateMemberGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallMemberGroupSaveRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallMemberGroupView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminUpdateMemberGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallMemberGroupSaveRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallMemberGroupView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminDeleteMemberGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallMemberDeleteResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminBatchBindMemberGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallMemberBindingBatchRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallMemberBindingBatchResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminListMemberAuditLogs: {
+        parameters: {
+            query?: {
+                /** @description 页码，从 1 开始。 */
+                page?: components["parameters"]["Page"];
+                /** @description 每页条目数，默认 20。 */
+                pageSize?: components["parameters"]["PageSize"];
+                targetType?: "TAG" | "GROUP";
+                targetId?: components["schemas"]["Id"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallMemberAuditPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminGetMemberDetail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallAdminMemberDetailView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminListMemberOrders: {
+        parameters: {
+            query?: {
+                /** @description 页码，从 1 开始。 */
+                page?: components["parameters"]["Page"];
+                /** @description 每页条目数，默认 20。 */
+                pageSize?: components["parameters"]["PageSize"];
+            };
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallMemberOrderBriefPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminListMemberAfterSales: {
+        parameters: {
+            query?: {
+                /** @description 页码，从 1 开始。 */
+                page?: components["parameters"]["Page"];
+                /** @description 每页条目数，默认 20。 */
+                pageSize?: components["parameters"]["PageSize"];
+            };
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallMemberAfterSaleBriefPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminListMemberCoupons: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallMemberCouponListResponse"];
                 };
             };
             default: components["responses"]["Error"];
