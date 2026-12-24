@@ -1,6 +1,8 @@
 <template>
   <view class="page">
-    <view v-if="loading" class="empty-tip">加载中...</view>
+    <MemberLogin v-if="!signedIn" @ready="reload" />
+    <view v-else-if="loading" class="empty-tip">加载中...</view>
+    <view v-else-if="error" class="empty-tip" @tap="reload">{{ error }} · 重试</view>
     <view v-else-if="orders.length === 0" class="empty-tip">暂无订单</view>
     <view v-else class="list">
       <view
@@ -15,7 +17,7 @@
         </view>
         <view class="row-mid">
           <text class="time">{{ formatUtcDateTime(order.createdAt) }}</text>
-          <text class="price">¥{{ formatCents(order.payableAmountCents) }}</text>
+          <text class="price">{{ formatCents(order.payableAmountCents) }}</text>
         </view>
         <view v-if="order.status === 'SHIPPED'" class="row-actions" @tap.stop>
           <button size="mini" class="btn-primary" @tap="confirmReceipt(order.orderNo)">
@@ -28,52 +30,33 @@
 </template>
 
 <script setup lang="ts">
-import { onShow } from '@dcloudio/uni-app'
+import MemberLogin from '../../components/MemberLogin.vue'
+import { useMemberPage } from '../../utils/memberPage'
 import { ref } from 'vue'
 import { formatCents, formatUtcDateTime } from '@ledgermall/api'
 import { miniappApi } from '@/api/uniClient'
 
 type OrderSummary = Awaited<ReturnType<typeof miniappApi.listOrders>>['items'][number]
 
-const loading = ref(false)
 const orders = ref<OrderSummary[]>([])
-
-async function loadOrders() {
-  if (!miniappApi.tokenStore.getAccessToken()) {
-    orders.value = []
-    return
-  }
-  loading.value = true
-  try {
-    const res = await miniappApi.listOrders({ page: 1, pageSize: 20 })
-    orders.value = res.items ?? []
-  } catch {
-    orders.value = []
-  } finally {
-    loading.value = false
-  }
+async function loadOrders(current: () => boolean) {
+  const res = await miniappApi.listOrders({ page: 1, pageSize: 20 })
+  if (current()) orders.value = res.items
 }
+const { signedIn, busy: loading, error, reload, run } = useMemberPage(loadOrders, () => { orders.value = [] })
 
 function openDetail(orderNo: string) {
   uni.navigateTo({ url: `/pages/orders/detail?orderNo=${encodeURIComponent(orderNo)}` })
 }
 
-async function confirmReceipt(orderNo: string) {
-  try {
+function confirmReceipt(orderNo: string) {
+  void run(async current => {
     await miniappApi.completeOrder(orderNo)
+    if (!current()) return
     uni.showToast({ title: '已确认收货', icon: 'success' })
-    await loadOrders()
-  } catch (err) {
-    uni.showToast({
-      title: err instanceof Error ? err.message : '操作失败',
-      icon: 'none',
-    })
-  }
+    await loadOrders(current)
+  })
 }
-
-onShow(() => {
-  void loadOrders()
-})
 </script>
 
 <style scoped>

@@ -1,0 +1,9 @@
+.page { padding: 24rpx; }
+.box { background: #fff; padding: 24rpx; margin-bottom: 20rpx; border-radius: 20rpx; line-height: 1.7; }
+.heading { font-size: 34rpx; font-weight: 600; }
+.note { color: #64748b; padding: 20rpx 0; font-size: 26rpx; }
+.row { display: flex; align-items: center; gap: 14rpx; flex-wrap: wrap; }
+.row button { margin: 0; }
+.primary { background: #0f766e; color: white; }
+.field { padding: 20rpx 0; border-bottom: 1px solid #e2e8f0; margin-bottom: 16rpx; }
+.error { padding: 20rpx 0; color: #b91c1c; }

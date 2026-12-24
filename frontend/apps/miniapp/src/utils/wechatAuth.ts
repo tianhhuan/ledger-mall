@@ -2,8 +2,7 @@ import { miniappApi } from '../api/uniClient'
 
 export interface WechatLoginResult {
   bound: boolean
-  code: string
-  openId?: string
+  bindTicket?: string
 }
 
 export function wxLoginCode(): Promise<string> {
@@ -47,9 +46,9 @@ export async function loginWithWechatMiniapp(): Promise<WechatLoginResult> {
       accessToken: res.accessToken,
       expiresAt: res.expiresIn ? Date.now() + res.expiresIn * 1000 : undefined,
     })
-    return { bound: true, code, openId: res.oauth.openId }
+    return { bound: true }
   }
-  return { bound: false, code, openId: res.oauth.openId }
+  return { bound: false, bindTicket: res.bindTicket ?? undefined }
 }
 
 export interface JsapiPayParams {

@@ -8,7 +8,7 @@ import {
   nodeHttpFetch,
   setMoneyInput,
 } from './harness'
-import { smokeDiscovery } from './miniapp'
+import { smokeDiscovery, smokeMemberCheckout } from './miniapp'
 
 describe('Path A (mall-app-b2c) Full-Stack Tri-Portal E2E', () => {
   let harness: E2eHarness | null = null
@@ -619,6 +619,7 @@ describe('Path A (mall-app-b2c) Full-Stack Tri-Portal E2E', () => {
     await harness.waitUntil(() => sfA.wrapper.find('[data-testid="cart-badge"]').text() === '1', 'cart badge 1')
 
     // Claim coupon & checkout using saved address + payment channel query
+    await smokeMemberCheckout(harness, s3SkuId, s3Coupon.id, 1000)
     const claimedS3 = await sfAApi.claimCoupon(s3Coupon.id)
     const channelsResp = await sfAApi.listPaymentChannels()
     expect(channelsResp.some((c) => c.channelCode === 'MOCK_GATEWAY')).toBe(true)

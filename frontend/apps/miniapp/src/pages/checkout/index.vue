@@ -1,240 +1,134 @@
 <template>
   <view class="page">
-    <view v-if="!isLoggedIn" class="card auth-card">
-      <text class="title">请先完成微信授权登录</text>
-      <text class="desc">登录后即可同步收货地址并发起微信 JSAPI 支付</text>
-      <button class="btn-primary" :loading="loggingIn" @tap="handleWxLogin">
-        微信一键登录 (wx.login)
-      </button>
-    </view>
-
+    <MemberLogin v-if="!signedIn" @ready="reload" />
     <template v-else>
-      <view class="card">
-        <text class="section-title">收货信息</text>
-        <input v-model="receiverName" class="field" placeholder="收件人姓名" />
-        <input v-model="receiverMobile" class="field" placeholder="收件人手机号" />
-        <input v-model="receiverAddress" class="field" placeholder="详细收货地址" />
+      <view v-if="placed" class="box">
+        订单已提交，请在订单页查看支付状态
+        <button @tap="orders">查看订单</button>
       </view>
-
-      <view v-if="preview" class="card">
-        <text class="section-title">费用明细</text>
-        <view class="row">
-          <text>商品总额</text>
-          <text>¥{{ formatCents(preview.goodsAmountCents) }}</text>
+      <template v-else>
+        <view class="box">
+          <view class="heading">收货地址</view>
+          <view v-if="address" class="note">{{ address.receiverName }} · {{ address.receiverMobile }} · {{ address.provinceName }}{{ address.cityName }}{{ address.districtName }}{{ address.detailAddress }}</view>
+          <button class="addresses" :disabled="busy" @tap="open('addresses')">{{ address ? '更换地址' : '选择或新增地址' }}</button>
         </view>
-        <view class="row">
-          <text>运费</text>
-          <text>¥{{ formatCents(preview.shippingAmountCents) }}</text>
+        <view class="box">
+          <view class="heading">优惠券</view>
+          <view class="note">{{ coupon?.templateName || '未选择' }}</view>
+          <view class="row">
+            <button class="coupons" size="mini" :disabled="busy" @tap="open('coupons')">领券或选券</button>
+            <button v-if="couponNo" size="mini" :disabled="busy" @tap="clearCoupon">不使用</button>
+          </view>
         </view>
-        <view class="row total">
-          <text>应付金额</text>
-          <text class="price">¥{{ formatCents(preview.payAmountCents) }}</text>
+        <view v-if="preview" class="box">
+          <view v-for="group in preview.groups" :key="group.merchantId">
+            <view v-for="line in group.lines" :key="line.skuId">{{ line.spuTitle }} · {{ line.skuName }} × {{ line.quantity }}</view>
+          </view>
+          <view>商品 {{ formatCents(preview.goodsAmountCents) }}</view>
+          <view class="shipping">运费 {{ formatCents(preview.shippingAmountCents) }}</view>
+          <view class="discount">优惠 {{ formatCents(preview.totalDiscountCents) }}</view>
+          <view class="heading">应付 {{ formatCents(preview.payAmountCents) }}</view>
         </view>
-      </view>
-
-      <view class="footer-bar">
-        <text class="total-price">
-          合计：¥{{ formatCents(preview?.payAmountCents ?? 0) }}
-        </text>
-        <button class="btn-primary" :loading="submitting" @tap="submitAndPay">
-          提交订单并微信支付
-        </button>
-      </view>
+        <button class="primary" :disabled="busy || !preview || !address" @tap="submit">提交订单并微信支付</button>
+      </template>
+      <view v-if="busy" class="note">处理中…</view>
+      <view v-if="error" class="error" @tap="retry">{{ error }} {{ placed ? '' : '· 刷新预览' }}</view>
     </template>
   </view>
 </template>
-
 <script setup lang="ts">
-import { onLoad } from '@dcloudio/uni-app'
+import { onLoad, onUnload } from '@dcloudio/uni-app'
 import { ref } from 'vue'
 import { createIdempotencyKey, formatCents } from '@ledgermall/api'
-import { miniappApi } from '@/api/uniClient'
-import { invokeWechatJsapiPay, loginWithWechatMiniapp, type JsapiPayParams } from '@/utils/wechatAuth'
+import MemberLogin from '../../components/MemberLogin.vue'
+import { miniappApi as api } from '../../api/uniClient'
+import { useMemberPage } from '../../utils/memberPage'
+import { invokeWechatJsapiPay } from '../../utils/wechatAuth'
+import { takeSelection } from '../member/selection'
 
-type OrderPreview = Awaited<ReturnType<typeof miniappApi.previewOrder>>
-type PreviewBody = Parameters<typeof miniappApi.previewOrder>[0]
-type CreateOrderBody = Parameters<typeof miniappApi.createOrder>[0]
-
-const directSkuId = ref<string>('')
-const directQuantity = ref<number>(1)
-const isLoggedIn = ref(Boolean(miniappApi.tokenStore.getAccessToken()))
-const loggingIn = ref(false)
-const submitting = ref(false)
-const preview = ref<OrderPreview | null>(null)
-
-const receiverName = ref('')
-const receiverMobile = ref('')
-const receiverAddress = ref('')
-
-async function loadCheckoutData() {
-  if (!isLoggedIn.value) return
-  try {
-    const addrRes = await miniappApi.listAddresses().catch(() => ({ items: [] }))
-    const defaultAddr = addrRes.items?.find((a) => a.isDefault) ?? addrRes.items?.[0]
-    if (defaultAddr) {
-      receiverName.value = defaultAddr.receiverName
-      receiverMobile.value = defaultAddr.receiverMobile
-      receiverAddress.value = `${defaultAddr.provinceName}${defaultAddr.cityName}${defaultAddr.districtName}${defaultAddr.detailAddress}`
-    }
-
-    const reqBody: PreviewBody = directSkuId.value
-      ? {
-          items: [{ skuId: directSkuId.value, quantity: directQuantity.value }],
-        }
-      : { fromCart: true }
-
-    preview.value = await miniappApi.previewOrder(reqBody)
-  } catch (err) {
-    uni.showToast({
-      title: err instanceof Error ? err.message : '订单预览失败',
-      icon: 'none',
-    })
-  }
-}
-
-async function handleWxLogin() {
-  loggingIn.value = true
-  try {
-    const res = await loginWithWechatMiniapp()
-    if (res.bound) {
-      isLoggedIn.value = true
-      await loadCheckoutData()
-      uni.showToast({ title: '登录成功', icon: 'success' })
-    } else {
-      uni.showToast({ title: '当前微信未绑定会员账号，请先完成绑定', icon: 'none' })
-    }
-  } catch (err) {
-    uni.showToast({
-      title: err instanceof Error ? err.message : '微信登录失败',
-      icon: 'none',
-    })
-  } finally {
-    loggingIn.value = false
-  }
-}
-
-async function submitAndPay() {
-  if (!receiverName.value.trim() || !receiverMobile.value.trim() || !receiverAddress.value.trim()) {
-    uni.showToast({ title: '请填写完整收货信息', icon: 'none' })
-    return
-  }
-  submitting.value = true
-  try {
-    const idempotencyKey = createIdempotencyKey('wxord')
-    const reqBody: CreateOrderBody = directSkuId.value
-      ? {
-          idempotencyKey,
-          items: [{ skuId: directSkuId.value, quantity: directQuantity.value }],
-          payChannel: 'WECHAT_PAY',
-          tradeType: 'JSAPI',
-          receiverName: receiverName.value.trim(),
-          receiverMobile: receiverMobile.value.trim(),
-          receiverAddress: receiverAddress.value.trim(),
-        }
-      : {
-          idempotencyKey,
-          fromCart: true,
-          payChannel: 'WECHAT_PAY',
-          tradeType: 'JSAPI',
-          receiverName: receiverName.value.trim(),
-          receiverMobile: receiverMobile.value.trim(),
-          receiverAddress: receiverAddress.value.trim(),
-        }
-
-    const orderRes = await miniappApi.createOrder(reqBody)
-    const payOrder = await miniappApi.getPayOrder(orderRes.payOrder.payOrderNo)
-    const extraParams =
-      orderRes.paymentInitiation?.extraParams ?? payOrder.paymentInitiation?.extraParams
-    if (extraParams && typeof extraParams.paySign === 'string') {
-      await invokeWechatJsapiPay(extraParams as unknown as JsapiPayParams)
-    }
-    uni.showToast({ title: '支付成功', icon: 'success' })
-    uni.switchTab({ url: '/pages/orders/index' })
-  } catch (err) {
-    uni.showToast({
-      title: err instanceof Error ? err.message : '下单或支付失败',
-      icon: 'none',
-    })
-  } finally {
-    submitting.value = false
-  }
-}
-
-onLoad((query) => {
-  const skuId = typeof query?.skuId === 'string' ? query.skuId.trim() : ''
-  const qty = Number(query?.quantity ?? 1)
-  if (skuId) {
-    directSkuId.value = skuId
-    directQuantity.value = Number.isFinite(qty) && qty > 0 ? qty : 1
-  }
-  void loadCheckoutData()
+const preview = ref<Awaited<ReturnType<typeof api.previewOrder>>>()
+const address = ref<Awaited<ReturnType<typeof api.listAddresses>>['items'][number]>()
+const coupon = ref<Awaited<ReturnType<typeof api.coupons>>['items'][number]>()
+const couponNo = ref('')
+const placed = ref(false)
+let addressId = ''
+let direct: { skuId: string; quantity: number } | undefined
+let key = ''
+let fingerprint = ''
+let submitting = false
+onLoad(q => {
+  if (q?.skuId) direct = { skuId: q.skuId, quantity: Number(q.quantity ?? 1) }
 })
+onUnload(() => { takeSelection() })
+function reset() {
+  address.value = coupon.value = preview.value = undefined
+  addressId = couponNo.value = key = fingerprint = ''
+  placed.value = false
+}
+function payload() {
+  return {
+    ...(direct ? { items: [direct] } : { fromCart: true }),
+    addressId, couponNo: couponNo.value || undefined,
+  }
+}
+async function load(current: () => boolean) {
+  if (placed.value || submitting) return
+  preview.value = address.value = coupon.value = undefined
+  const selection = takeSelection()
+  if (selection && 'addressId' in selection) addressId = selection.addressId
+  if (selection && 'couponNo' in selection) couponNo.value = selection.couponNo
+  if (direct && (!Number.isSafeInteger(direct.quantity) || direct.quantity < 1)) throw new Error('商品数量无效')
+  const [book, wallet] = await Promise.all([api.listAddresses(), api.coupons()])
+  if (!current()) return
+  const selected = addressId ? book.items.find(a => a.id === addressId) : book.items.find(a => a.isDefault) ?? book.items[0]
+  if (!selected && addressId) throw new Error('地址已失效，请重新选择')
+  address.value = selected
+  coupon.value = wallet.items.find(c => c.couponNo === couponNo.value && c.status === 'AVAILABLE')
+  if (couponNo.value && !coupon.value) throw new Error('优惠券不可用，请重新选择或取消')
+  if (!selected) return
+  addressId = selected.id
+  const result = await api.previewOrder(payload())
+  if (current()) preview.value = result
+}
+const { signedIn, busy, error, reload, run } = useMemberPage(load, reset, () => submitting)
+function open(page: string) {
+  takeSelection()
+  uni.navigateTo({ url: `/pages/member/${page}?select=1` })
+}
+function retry() { if (!placed.value && !busy.value) void reload() }
+function clearCoupon() { couponNo.value = ''; void reload() }
+function orders() { uni.switchTab({ url: '/pages/orders/index' }) }
+function submit() {
+  if (busy.value || submitting || placed.value || !preview.value || !address.value) return
+  void run(async current => {
+    if (!preview.value || !address.value) return
+    submitting = true
+    try {
+      const bindings = await api.bindings()
+      if (!current()) return
+      const openId = bindings.items.find(b => b.provider === 'WECHAT_MINIAPP')?.openId
+      if (!openId) throw new Error('请先绑定小程序微信账号')
+      const request = payload()
+      const signature = JSON.stringify(request)
+      if (signature !== fingerprint) {
+        key = createIdempotencyKey('wxord')
+        fingerprint = signature
+      }
+      const order = await api.createOrder({ ...request, idempotencyKey: key, payChannel: 'WECHAT_PAY', tradeType: 'JSAPI', openId })
+      if (!current()) return
+      placed.value = true
+      const params = order.paymentInitiation?.extraParams ?? (await api.getPayOrder(order.payOrder.payOrderNo)).paymentInitiation?.extraParams
+      if (!current()) return
+      const { timeStamp, nonceStr, package: pkg, signType, paySign } = params ?? {}
+      if (typeof timeStamp !== 'string' || typeof nonceStr !== 'string' || typeof pkg !== 'string' || typeof paySign !== 'string' ||
+          (signType !== 'RSA' && signType !== 'MD5' && signType !== 'HMAC-SHA256')) throw new Error('未取得微信支付参数')
+      await invokeWechatJsapiPay({ timeStamp, nonceStr, package: pkg, signType, paySign })
+      if (current()) orders()
+    } catch (e) {
+      if (current()) preview.value = undefined
+      throw e
+    } finally { submitting = false }
+  })
+}
 </script>
-
-<style scoped>
-.page {
-  padding: 24rpx 24rpx 140rpx;
-}
-.card {
-  background: #ffffff;
-  border-radius: 16rpx;
-  padding: 24rpx;
-  margin-bottom: 20rpx;
-}
-.auth-card {
-  text-align: center;
-}
-.title {
-  display: block;
-  font-size: 32rpx;
-  font-weight: 600;
-  margin-bottom: 12rpx;
-}
-.desc {
-  display: block;
-  color: #64748b;
-  margin-bottom: 24rpx;
-}
-.section-title {
-  display: block;
-  font-weight: 600;
-  margin-bottom: 16rpx;
-}
-.field {
-  border: 1px solid #e2e8f0;
-  border-radius: 12rpx;
-  padding: 14rpx 18rpx;
-  margin-bottom: 14rpx;
-}
-.row {
-  display: flex;
-  justify-content: space-between;
-  margin-bottom: 12rpx;
-}
-.row.total {
-  border-top: 1px solid #e2e8f0;
-  padding-top: 12rpx;
-  font-weight: 700;
-}
-.price,
-.total-price {
-  color: #dc2626;
-  font-weight: 700;
-}
-.footer-bar {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  padding: 16rpx 24rpx;
-  background: #ffffff;
-  border-top: 1px solid #e2e8f0;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-.btn-primary {
-  background: #0f766e;
-  color: #ffffff;
-}
-</style>
+<style scoped src="../member/member.css"></style>

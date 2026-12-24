@@ -1,11 +1,11 @@
-import { h } from 'vue'
+import { h, type Component } from 'vue'
 import { mount } from '@vue/test-utils'
 import { vi } from 'vitest'
 import Discover from '../apps/miniapp/src/pages/discover/index.vue'
 import Detail from '../apps/miniapp/src/pages/product/detail.vue'
 
 const hooks = vi.hoisted(() => ({
-  load: (_params: { id?: string }) => {}, show: () => {}, bottom: () => {}, unload: () => {},
+  load: (_params: Record<string, string>) => {}, show: () => {}, bottom: () => {}, unload: () => {},
 }))
 vi.mock('@dcloudio/uni-app', () => ({
   onLoad: (fn: typeof hooks.load) => { hooks.load = fn },
@@ -22,7 +22,7 @@ export interface UniRequest {
   success: (res: { statusCode: number; data: unknown }) => void
   fail: (error: { errMsg: string }) => void
 }
-export function mountDiscovery(request: (req: UniRequest) => void) {
+export function installUni(request: (req: UniRequest) => void) {
   const storage = new Map<string, unknown>()
   const uni = {
     request,
@@ -30,21 +30,33 @@ export function mountDiscovery(request: (req: UniRequest) => void) {
     setStorageSync: (key: string, data: unknown) => storage.set(key, data),
     removeStorageSync: (key: string) => storage.delete(key),
     getStorageInfoSync: () => ({ keys: [...storage.keys()] }),
-    showToast: vi.fn(), pageScrollTo: vi.fn(), navigateTo: vi.fn(),
+    showToast: vi.fn(), pageScrollTo: vi.fn(), navigateTo: vi.fn(), navigateBack: vi.fn(), switchTab: vi.fn(),
   }
   vi.stubGlobal('uni', uni)
-  const list = mount(Discover, {
+  return { uni, storage }
+}
+
+export function mountPage(component: Component, query: Record<string, string> = {}) {
+  hooks.load = () => {}
+  hooks.show = () => {}
+  hooks.unload = () => {}
+  hooks.bottom = () => {}
+  const wrapper = mount(component, {
     global: { components: { picker: { render() { return h('picker', this.$slots.default?.()) } } } },
   })
   const events = { ...hooks }
-  events.load({})
+  events.load(query)
   events.show()
+  return { wrapper, events }
+}
+
+export function mountDiscovery(request: (req: UniRequest) => void) {
+  const { uni, storage } = installUni(request)
+  const { wrapper: list, events } = mountPage(Discover)
   function detail() {
     const { url } = uni.navigateTo.mock.lastCall![0]
     if (!url.startsWith('/pages/product/detail?id=')) throw new Error('未跳转到商品详情')
-    const page = mount(Detail)
-    hooks.load({ id: decodeURIComponent(url.split('=')[1]) })
-    return page
+    return mountPage(Detail, { id: decodeURIComponent(url.split('=')[1]) }).wrapper
   }
   return { list, events, uni, detail, storage }
 }

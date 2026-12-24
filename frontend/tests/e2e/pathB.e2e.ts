@@ -14,7 +14,7 @@ import {
   setMoneyInput,
   type MountedAppContext,
 } from './harness'
-import { smokeDiscovery } from './miniapp'
+import { smokeDiscovery, smokeMemberCheckout } from './miniapp'
 
 async function submitOnboardingUi(
   harness: E2eHarness,
@@ -1633,6 +1633,7 @@ describe('Path B (mall-app-b2b2c) Full-Stack Zero-Balance Tri-Portal E2E', () =>
     await harness.waitUntil(() => sfA.wrapper.find('[data-testid="cart-badge"]').text() === '1', 'cart 1')
 
     // Claim 1 platform coupon + 1 store coupon -> stack in CheckoutView (200.00 - 15.00 - 10.00 = ¥175.00)
+    await smokeMemberCheckout(harness, s3SkuId, platCoupon.id, 1500)
     const claimedPlat = await sfAApi.claimCoupon(platCoupon.id)
     const claimedStore = await sfAApi.claimCoupon(storeCoupon.id)
     const channelsResp = await sfAApi.listPaymentChannels()

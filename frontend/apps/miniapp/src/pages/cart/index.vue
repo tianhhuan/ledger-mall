@@ -1,12 +1,14 @@
 <template>
   <view class="page">
-    <view v-if="loading" class="empty-tip">加载中...</view>
+    <MemberLogin v-if="!signedIn" @ready="reload" />
+    <view v-else-if="loading" class="empty-tip">加载中...</view>
+    <view v-else-if="error" class="empty-tip" @tap="reload">{{ error }} · 重试</view>
     <view v-else-if="items.length === 0" class="empty-tip">购物车为空</view>
     <view v-else class="list">
       <view v-for="item in items" :key="item.skuId" class="cart-card">
         <view class="info">
           <text class="title">{{ item.spuTitle }} · {{ item.skuName }}</text>
-          <text class="price">¥{{ formatCents(item.unitPriceCents) }}</text>
+          <text class="price">{{ formatCents(item.unitPriceCents) }}</text>
         </view>
         <view class="actions">
           <button size="mini" @tap="changeQty(item.skuId, Math.max(1, item.quantity - 1), item.selected)">-</button>
@@ -17,10 +19,10 @@
       </view>
     </view>
 
-    <view v-if="items.length > 0" class="footer-bar">
+    <view v-if="!loading && !error && items.length > 0" class="footer-bar">
       <view>
         <text class="total-label">合计：</text>
-        <text class="total-price">¥{{ formatCents(selectedAmountCents) }}</text>
+        <text class="total-price">{{ formatCents(selectedAmountCents) }}</text>
       </view>
       <button class="btn-primary" @tap="goCheckout">去结算</button>
     </view>
@@ -28,65 +30,40 @@
 </template>
 
 <script setup lang="ts">
-import { onShow } from '@dcloudio/uni-app'
-import { computed, ref } from 'vue'
+import MemberLogin from '../../components/MemberLogin.vue'
+import { useMemberPage } from '../../utils/memberPage'
+import { ref } from 'vue'
 import { formatCents } from '@ledgermall/api'
 import { miniappApi } from '@/api/uniClient'
 
 type CartItem = Awaited<ReturnType<typeof miniappApi.getCart>>['items'][number]
 
-const loading = ref(false)
 const items = ref<CartItem[]>([])
-
-const selectedAmountCents = computed(() =>
-  items.value
-    .filter((item) => item.selected)
-    .reduce((sum, item) => sum + item.unitPriceCents * item.quantity, 0),
-)
-
-async function loadCart() {
-  loading.value = true
-  try {
-    const res = await miniappApi.getCart()
-    items.value = res.items ?? []
-  } catch {
-    items.value = []
-  } finally {
-    loading.value = false
+const selectedAmountCents = ref(0)
+function update(fetchCart: typeof miniappApi.getCart) {
+  return async (current: () => boolean) => {
+    const cart = await fetchCart()
+    if (!current()) return
+    items.value = cart.items
+    selectedAmountCents.value = cart.selectedSubtotalCents
   }
 }
-
-async function changeQty(skuId: string, qty: number, selected: boolean) {
-  try {
-    const res = await miniappApi.upsertCartItem(skuId, qty, selected)
-    items.value = res.items ?? []
-  } catch (err) {
-    uni.showToast({
-      title: err instanceof Error ? err.message : '更新数量失败',
-      icon: 'none',
-    })
-  }
+const { signedIn, busy: loading, error, reload, run } = useMemberPage(update(miniappApi.getCart), () => {
+  items.value = []
+  selectedAmountCents.value = 0
+})
+function changeQty(skuId: string, qty: number, selected: boolean) {
+  void run(update(() => miniappApi.upsertCartItem(skuId, qty, selected)))
 }
-
-async function removeItem(skuId: string) {
-  try {
-    const res = await miniappApi.removeCartItem(skuId)
-    items.value = res.items ?? []
-  } catch (err) {
-    uni.showToast({
-      title: err instanceof Error ? err.message : '删除失败',
-      icon: 'none',
-    })
-  }
+function removeItem(skuId: string) {
+  void run(update(() => miniappApi.removeCartItem(skuId)))
 }
 
 function goCheckout() {
   uni.navigateTo({ url: '/pages/checkout/index' })
 }
 
-onShow(() => {
-  void loadCart()
-})
+
 </script>
 
 <style scoped>

@@ -23,6 +23,22 @@
       }
     },
     {
+      "path": "pages/member/index",
+      "style": { "navigationBarTitleText": "个人中心" }
+    },
+    {
+      "path": "pages/member/addresses",
+      "style": { "navigationBarTitleText": "地址簿" }
+    },
+    {
+      "path": "pages/member/coupons",
+      "style": { "navigationBarTitleText": "优惠券" }
+    },
+    {
+      "path": "pages/member/favorites",
+      "style": { "navigationBarTitleText": "我的收藏" }
+    },
+    {
       "path": "pages/checkout/index",
       "style": {
         "navigationBarTitleText": "确认订单"
@@ -58,6 +74,10 @@
       {
         "pagePath": "pages/orders/index",
         "text": "订单"
+      },
+      {
+        "pagePath": "pages/member/index",
+        "text": "我的"
       }
     ]
   },

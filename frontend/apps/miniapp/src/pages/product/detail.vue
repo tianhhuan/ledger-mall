@@ -9,8 +9,11 @@
         class="cover"
       />
       <view class="card">
-        <text class="price">¥{{ formatCents(selectedSku?.salePriceCents ?? detail.spu.minPriceCents ?? 0) }}</text>
+        <text class="price">{{ formatCents(selectedSku?.salePriceCents ?? detail.spu.minPriceCents ?? 0) }}</text>
         <text class="title">{{ detail.spu.title }}</text>
+        <button size="mini" :disabled="busy" @tap="toggleFavorite">{{ favorited ? '取消收藏' : '收藏商品' }}</button>
+        <view v-if="error" @tap="reload">{{ error }} · 重试</view>
+        <MemberLogin v-if="needLogin && !signedIn" @ready="resume" />
         <text v-if="detail.spu.subtitle" class="subtitle">{{ detail.spu.subtitle }}</text>
       </view>
 
@@ -24,7 +27,7 @@
             :class="{ active: selectedSkuId === sku.id, disabled: !available(sku) }"
             @tap="select(sku)"
           >
-            <text>{{ sku.skuName }} (¥{{ formatCents(sku.salePriceCents) }}) {{ available(sku) ? '' : '缺货或停售' }}</text>
+            <text>{{ sku.skuName }} ({{ formatCents(sku.salePriceCents) }}) {{ available(sku) ? '' : '缺货或停售' }}</text>
           </view>
         </view>
         <view class="qty-row">
@@ -52,13 +55,40 @@ import { onLoad } from '@dcloudio/uni-app'
 import { computed, ref } from 'vue'
 import { ApiError, formatCents } from '@ledgermall/api'
 import { miniappApi } from '../../api/uniClient'
-import { loginWithWechatMiniapp } from '../../utils/wechatAuth'
+import MemberLogin from '../../components/MemberLogin.vue'
+import { useMemberPage } from '../../utils/memberPage'
 
 type SpuDetail = Awaited<ReturnType<typeof miniappApi.getSpuDetail>>
 type SkuItem = SpuDetail['skus'][number]
 
 const productId = ref('')
 const adding = ref(false)
+const favorited = ref(false)
+const needLogin = ref(false)
+let pendingCart = false
+const { busy, signedIn, error, reload, run } = useMemberPage(async current => {
+  if (!productId.value) return
+  const status = await miniappApi.favorite(productId.value)
+  if (current()) favorited.value = status.favorited
+}, () => { favorited.value = false })
+function toggleFavorite() {
+  if (!miniappApi.tokenStore.getAccessToken()) {
+    pendingCart = false
+    needLogin.value = true
+    void reload()
+    return
+  }
+  void run(async current => {
+    const result = await miniappApi.favorite(productId.value, !favorited.value)
+    if (current()) favorited.value = result.favorited
+  })
+}
+async function resume() {
+  needLogin.value = false
+  await reload()
+  if (pendingCart) await addToCart()
+  else if (!favorited.value && !error.value) toggleFavorite()
+}
 const loading = ref(false)
 const detail = ref<SpuDetail | null>(null)
 const selectedSkuId = ref<string>('')
@@ -102,8 +132,9 @@ async function addToCart() {
   adding.value = true
   try {
     if (!miniappApi.tokenStore.getAccessToken()) {
-      const login = await loginWithWechatMiniapp()
-      if (!login.bound) throw new Error('请先绑定微信会员账号')
+      pendingCart = needLogin.value = true
+      void reload()
+      return
     }
     const token = miniappApi.tokenStore.getAccessToken()
     const cart = await miniappApi.getCart()
@@ -115,11 +146,15 @@ async function addToCart() {
     uni.showToast({ title: '已加入购物车', icon: 'success' })
   } catch (err) {
     uni.showToast({
-      title: err instanceof ApiError && err.status === 401 ? '登录过期，请重试加购以登录' : err instanceof Error ? err.message : '加购失败',
+      title: err instanceof ApiError && err.status === 401 ? '登录过期，请重新登录' : err instanceof Error ? err.message : '加购失败',
       icon: 'none',
     })
   } finally {
     adding.value = false
+    if (!miniappApi.tokenStore.getAccessToken()) {
+      pendingCart = needLogin.value = true
+      void reload()
+    }
   }
 }
 

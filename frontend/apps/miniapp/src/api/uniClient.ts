@@ -1,6 +1,5 @@
 import 'whatwg-fetch'
 import {
-  createIdempotencyKey,
   createRealmClient,
   createRealmTokenStore,
   unwrapData,
@@ -298,6 +297,42 @@ export function createMiniappClient(options: CreateMiniappClientOptions = {}) {
     async listAddresses() {
       return unwrapData(await client.GET('/api/v1/mall/addresses'))
     },
+    async regions() {
+      return unwrapData(await client.GET('/api/v1/mall/regions/tree'))
+    },
+    async saveAddress(body: B2b2cComponents['schemas']['MallSaveMemberAddressRequest'], id?: string) {
+      return id
+        ? unwrapData(await client.PUT('/api/v1/mall/addresses/{id}', { params: { path: { id } }, body }))
+        : unwrapData(await client.POST('/api/v1/mall/addresses', { body }))
+    },
+    async setDefault(id: string) {
+      return unwrapData(await client.POST('/api/v1/mall/addresses/{id}/default', { params: { path: { id } } }))
+    },
+    async favorites(page: number) {
+      return unwrapData(await client.GET('/api/v1/mall/favorites', { params: { query: { page, pageSize: 20 } } }))
+    },
+    async favorite(spuId: string, selected?: boolean) {
+      const params = { path: { spuId } }
+      if (selected === undefined) return unwrapData(await client.GET('/api/v1/mall/favorites/{spuId}', { params }))
+      return selected
+        ? unwrapData(await client.PUT('/api/v1/mall/favorites/{spuId}', { params }))
+        : unwrapData(await client.DELETE('/api/v1/mall/favorites/{spuId}', { params }))
+    },
+    async templates(page: number) {
+      return unwrapData(await client.GET('/api/v1/mall/coupons/templates', { params: { query: { page, pageSize: 20 } } }))
+    },
+    async coupons() {
+      return unwrapData(await client.GET('/api/v1/mall/coupons/mine'))
+    },
+    async claim(templateId: string) {
+      return unwrapData(await client.POST('/api/v1/mall/coupons/{templateId}/claim', { params: { path: { templateId } } }))
+    },
+    async logout() {
+      return unwrapData(await client.POST('/api/v1/mall/auth/logout'))
+    },
+    async bindings() {
+      return unwrapData(await client.GET('/api/v1/mall/members/me/oauth-bindings'))
+    },
     async previewOrder(body: OrderPreviewBody) {
       return unwrapData(
         await client.POST('/api/v1/mall/orders/preview', {
@@ -308,7 +343,7 @@ export function createMiniappClient(options: CreateMiniappClientOptions = {}) {
     async createOrder(body: CreateOrderBody) {
       return unwrapData(
         await client.POST('/api/v1/mall/orders', {
-          headers: { 'Idempotency-Key': createIdempotencyKey('wxord') },
+          headers: { 'Idempotency-Key': body.idempotencyKey },
           body,
         }),
       )
