@@ -9,6 +9,11 @@ import io.ledgermall.core.command.UpdateSpuCommand;
 import io.ledgermall.core.internal.DefaultProductService;
 import io.ledgermall.core.model.MallScope;
 import io.ledgermall.core.model.PageResult;
+import io.ledgermall.core.model.ProductOpsModels.BatchSaleItemInput;
+import io.ledgermall.core.model.ProductOpsModels.BatchSaleResult;
+import io.ledgermall.core.model.ProductOpsModels.SpecDimension;
+import io.ledgermall.core.model.ProductOpsModels.SpecMatrixPreview;
+import io.ledgermall.core.model.ProductOpsModels.SpecTemplate;
 import io.ledgermall.core.model.ProductSearchModels.ProductSearchResult;
 import io.ledgermall.core.model.ProductSearchModels.ProductSuggestion;
 import io.ledgermall.core.model.SaleStatus;
@@ -53,6 +58,20 @@ public interface ProductService {
     Future<SpuDetail> getStoreSpuDetail(MallScope scope, long spuId);
 
     Future<StoreShop> getStoreShop(MallScope scope, long merchantId);
+
+    Future<List<SpecTemplate>> listSpecTemplates(MallScope scope);
+
+    Future<SpecTemplate> createSpecTemplate(MallScope scope, String name, List<SpecDimension> dimensions);
+
+    Future<SpecTemplate> updateSpecTemplate(MallScope scope, long templateId, String name,
+                                            List<SpecDimension> dimensions);
+
+    Future<SpecMatrixPreview> previewSpecMatrix(MallScope scope, Long templateId, List<SpecDimension> dimensions);
+
+    Future<SpuDetail> copySpuDraft(MallScope scope, long spuId, String spuCode, String title);
+
+    Future<BatchSaleResult> batchChangeSaleStatus(MallScope scope, List<BatchSaleItemInput> items,
+                                                   SaleStatus targetStatus);
 
     static ProductService create(Pool pool, MerchantScopePolicy scopePolicy, GovernancePolicy governancePolicy) {
         return new DefaultProductService(pool, scopePolicy, governancePolicy, null, null);

@@ -2993,6 +2993,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mall/admin/spec-templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["mallAdminListSpecTemplates"];
+        put?: never;
+        post: operations["mallAdminCreateSpecTemplate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/spec-templates/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["mallAdminUpdateSpecTemplate"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/spec-templates/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["mallAdminPreviewSpecMatrix"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/spus/{id}/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["mallAdminCopySpuDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/spus/batch-sale-status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["mallAdminBatchChangeSpuSaleStatus"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mall/admin/categories": {
         parameters: {
             query?: never;
@@ -5283,6 +5363,86 @@ export interface paths {
         put?: never;
         /** 商户 OWNER 冻结/启停子操作员（即时递增 token_version 踢下线） */
         post: operations["mallMerchantUpdateOperatorStatus"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/merchant/spec-templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["mallMerchantListSpecTemplates"];
+        put?: never;
+        post: operations["mallMerchantCreateSpecTemplate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/merchant/spec-templates/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["mallMerchantUpdateSpecTemplate"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/merchant/spec-templates/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["mallMerchantPreviewSpecMatrix"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/merchant/spus/{id}/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["mallMerchantCopySpuDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/merchant/spus/batch-sale-status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["mallMerchantBatchChangeSpuSaleStatus"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8886,6 +9046,68 @@ export interface components {
             warehouseCode?: string | null;
             /** @default 0 */
             initialStock?: number;
+        };
+        MallSpecDimension: {
+            name: string;
+            values: string[];
+        };
+        MallSpecTemplateSaveRequest: {
+            name: string;
+            dimensions: components["schemas"]["MallSpecDimension"][];
+        };
+        MallSpecTemplateView: {
+            id: components["schemas"]["Id"];
+            tenantId: string;
+            merchantId: string;
+            name: string;
+            dimensions: components["schemas"]["MallSpecDimension"][];
+            version: number;
+            createdBy?: string | null;
+            createdAt: components["schemas"]["UtcTimestamp"];
+            updatedAt: components["schemas"]["UtcTimestamp"];
+        };
+        MallSpecTemplateListResponse: {
+            items: components["schemas"]["MallSpecTemplateView"][];
+        };
+        MallSpecMatrixPreviewRequest: {
+            templateId?: components["schemas"]["Id"];
+            dimensions?: components["schemas"]["MallSpecDimension"][];
+        };
+        MallSpecMatrixItemView: {
+            spec: {
+                [key: string]: unknown;
+            };
+            specKey: string;
+        };
+        MallSpecMatrixPreviewView: {
+            dimensions: components["schemas"]["MallSpecDimension"][];
+            items: components["schemas"]["MallSpecMatrixItemView"][];
+            combinationCount: number;
+        };
+        MallSpuCopyRequest: {
+            spuCode?: string;
+            title?: string;
+        };
+        MallSpuBatchSaleStatusItem: {
+            spuId: components["schemas"]["Id"];
+            expectedVersion?: number;
+        };
+        MallSpuBatchSaleStatusRequest: {
+            /** @enum {string} */
+            saleStatus: "ON_SALE" | "OFF_SALE";
+            items: components["schemas"]["MallSpuBatchSaleStatusItem"][];
+        };
+        MallSpuBatchSaleStatusItemView: {
+            spuId: components["schemas"]["Id"];
+            success: boolean;
+            errorCode?: string | null;
+            errorMessage?: string | null;
+            currentVersion?: number | null;
+        };
+        MallSpuBatchSaleStatusResponse: {
+            items: components["schemas"]["MallSpuBatchSaleStatusItemView"][];
+            successCount: number;
+            failedCount: number;
         };
         MallSpuCreateRequest: {
             merchantId?: string | null;
@@ -17808,6 +18030,150 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    mallAdminListSpecTemplates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallSpecTemplateListResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminCreateSpecTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallSpecTemplateSaveRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallSpecTemplateView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminUpdateSpecTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallSpecTemplateSaveRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallSpecTemplateView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminPreviewSpecMatrix: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallSpecMatrixPreviewRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallSpecMatrixPreviewView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminCopySpuDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["MallSpuCopyRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallSpuDetailView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminBatchChangeSpuSaleStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallSpuBatchSaleStatusRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallSpuBatchSaleStatusResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     mallAdminListCategories: {
         parameters: {
             query?: never;
@@ -21628,6 +21994,150 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MallMerchantOperatorView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallMerchantListSpecTemplates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallSpecTemplateListResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallMerchantCreateSpecTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallSpecTemplateSaveRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallSpecTemplateView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallMerchantUpdateSpecTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallSpecTemplateSaveRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallSpecTemplateView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallMerchantPreviewSpecMatrix: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallSpecMatrixPreviewRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallSpecMatrixPreviewView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallMerchantCopySpuDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["MallSpuCopyRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallSpuDetailView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallMerchantBatchChangeSpuSaleStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallSpuBatchSaleStatusRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallSpuBatchSaleStatusResponse"];
                 };
             };
             default: components["responses"]["Error"];

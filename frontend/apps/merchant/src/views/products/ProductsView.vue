@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref, shallowRef } from 'vue'
 import { Edit, Eye, Package, Plus, RefreshCw, Send } from '@lucide/vue'
 import { ApiError } from '@ledgermall/api'
 import {
+  Badge,
   Button,
   Card,
   CardContent,
@@ -26,6 +27,7 @@ import {
 } from '@ledgermall/ui'
 import type {
   AuditStatus,
+  SpuBatchSaleStatusResponse,
   CategoryTreeNode,
   GuaranteeServiceView,
   SaleStatus,
@@ -61,6 +63,9 @@ const editingSpu = shallowRef<SpuView | null>(null)
 const detailOpen = ref(false)
 const detailSpu = shallowRef<SpuView | null>(null)
 const externalDetail = shallowRef<SpuDetailView | null>(null)
+const selectedSpuIds = ref<string[]>([])
+const batchSaleStatus = ref<'ON_SALE' | 'OFF_SALE'>('OFF_SALE')
+const batchResult = ref<SpuBatchSaleStatusResponse | null>(null)
 
 const filters = reactive({
   auditStatus: '' as '' | AuditStatus,
@@ -205,6 +210,49 @@ async function handleToggleSaleStatus(spu: SpuView) {
   }
 }
 
+function toggleSpuSelection(id: string) {
+  selectedSpuIds.value = selectedSpuIds.value.includes(id)
+    ? selectedSpuIds.value.filter((x) => x !== id)
+    : [...selectedSpuIds.value, id]
+}
+
+function toggleSelectAllSpus() {
+  const all = spus.value.length > 0 && spus.value.every((s) => selectedSpuIds.value.includes(s.id))
+  selectedSpuIds.value = all ? [] : spus.value.map((s) => s.id)
+}
+
+async function handleBatchSaleStatus() {
+  if (selectedSpuIds.value.length === 0) {
+    toast.warning('请先勾选需要批量操作的商品')
+    return
+  }
+  try {
+    const res = await api.batchChangeSpuSaleStatus({
+      saleStatus: batchSaleStatus.value,
+      items: selectedSpuIds.value.map((id) => ({
+        spuId: id,
+        expectedVersion: spus.value.find((s) => s.id === id)?.version,
+      })),
+    })
+    batchResult.value = res
+    toast.success(`批量${batchSaleStatus.value === 'ON_SALE' ? '上架' : '下架'}：成功 ${res.successCount}，失败 ${res.failedCount}`)
+    selectedSpuIds.value = []
+    await fetchSpus()
+  } catch (error) {
+    toast.error(error instanceof ApiError ? error.message : '批量变更销售状态失败')
+  }
+}
+
+async function handleCopySpu(spu: SpuView) {
+  try {
+    const copied = await api.copySpuDraft(spu.id)
+    toast.success(`已复制为草稿：${copied.spu.title} (${copied.spu.spuCode})`)
+    await fetchSpus()
+  } catch (error) {
+    toast.error(error instanceof ApiError ? error.message : '复制商品草稿失败')
+  }
+}
+
 function canPublish(spu: SpuView): boolean {
   return (
     spu.saleStatus !== 'FORCE_OFF_SHELF' &&
@@ -298,6 +346,28 @@ onMounted(async () => {
     </Card>
 
     <Card>
+      <div class="flex flex-wrap items-center gap-2 border-b border-border p-4" data-testid="merchant-product-batch-toolbar">
+        <Button type="button" size="sm" variant="outline" @click="toggleSelectAllSpus">全选/取消</Button>
+        <Select
+          v-model="batchSaleStatus"
+          data-testid="merchant-batch-sale-status"
+          :options="[
+            { label: '批量下架 (OFF_SALE)', value: 'OFF_SALE' },
+            { label: '批量上架 (ON_SALE)', value: 'ON_SALE' },
+          ]"
+        />
+        <Button type="button" size="sm" data-testid="merchant-batch-sale-submit" @click="handleBatchSaleStatus">
+          批量变更选中 ({{ selectedSpuIds.length }})
+        </Button>
+        <div v-if="batchResult" class="w-full space-y-1 text-xs" data-testid="merchant-batch-result">
+          <div class="text-muted-foreground">最近批量结果：成功 {{ batchResult.successCount }} / 失败 {{ batchResult.failedCount }}</div>
+          <div v-for="r in batchResult.items" :key="r.spuId" class="flex items-center gap-2">
+            <Badge :variant="r.success ? 'success' : 'danger'">{{ r.success ? '成功' : '失败' }}</Badge>
+            <span class="font-mono">#{{ r.spuId }}</span>
+            <span v-if="!r.success" class="text-danger">{{ r.errorCode }} {{ r.errorMessage }}</span>
+          </div>
+        </div>
+      </div>
       <CardContent class="p-0">
         <div v-if="loading" class="space-y-3 p-6">
           <Skeleton class="h-10 w-full" />
@@ -313,6 +383,7 @@ onMounted(async () => {
         <Table v-else>
           <TableHeader>
             <TableRow>
+              <TableHead>选择</TableHead>
               <TableHead>SPU 编码 / 标题</TableHead>
               <TableHead>类目</TableHead>
               <TableHead>价格区间</TableHead>
@@ -324,6 +395,14 @@ onMounted(async () => {
           </TableHeader>
           <TableBody>
             <TableRow v-for="spu in spus" :key="spu.id" :data-testid="`spu-row-${spu.spuCode}`">
+              <TableCell>
+                <input
+                  type="checkbox"
+                  :checked="selectedSpuIds.includes(spu.id)"
+                  :data-testid="`select-spu-${spu.id}`"
+                  @change="toggleSpuSelection(spu.id)"
+                />
+              </TableCell>
               <TableCell>
                 <div class="font-medium text-foreground">{{ spu.title }}</div>
                 <div class="font-mono text-xs text-muted-foreground">{{ spu.spuCode }} · #{{ spu.id }}</div>
@@ -382,6 +461,15 @@ onMounted(async () => {
                     <Send class="size-3.5" />
                     提交审核
                   </IdempotentButton>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    :data-testid="`copy-spu-${spu.spuCode}`"
+                    @click="handleCopySpu(spu)"
+                  >
+                    复制草稿
+                  </Button>
                   <Button
                     type="button"
                     variant="outline"

@@ -8,6 +8,13 @@ export type SpuPage = MerchantSchemas['MallSpuPage']
 export type SpuCreateRequest = MerchantSchemas['MallSpuCreateRequest']
 export type SpuUpdateRequest = MerchantSchemas['MallSpuUpdateRequest']
 export type MerchantSpuSaleStatusRequest = MerchantSchemas['MallMerchantSpuSaleStatusRequest']
+export type SpecTemplateView = MerchantSchemas['MallSpecTemplateView']
+export type SpecTemplateSaveRequest = MerchantSchemas['MallSpecTemplateSaveRequest']
+export type SpecMatrixPreviewRequest = MerchantSchemas['MallSpecMatrixPreviewRequest']
+export type SpecMatrixPreviewView = MerchantSchemas['MallSpecMatrixPreviewView']
+export type SpuCopyRequest = MerchantSchemas['MallSpuCopyRequest']
+export type SpuBatchSaleStatusRequest = MerchantSchemas['MallSpuBatchSaleStatusRequest']
+export type SpuBatchSaleStatusResponse = MerchantSchemas['MallSpuBatchSaleStatusResponse']
 export type SkuCreateRequest = MerchantSchemas['MallSkuCreateRequest']
 export type AdminSkuView = MerchantSchemas['MallAdminSkuView']
 export type SaleStatus = MerchantSchemas['MallSaleStatus']
@@ -73,6 +80,27 @@ export function createMerchantCatalogApi({ client, tokenStore, fetchImpl, buildU
           body,
         }),
       )
+    },
+    async listSpecTemplates(): Promise<SpecTemplateView[]> {
+      const res = unwrapData(await client.GET('/api/v1/mall/merchant/spec-templates'))
+      return res.items
+    },
+    async createSpecTemplate(body: SpecTemplateSaveRequest): Promise<SpecTemplateView> {
+      return unwrapData(await client.POST('/api/v1/mall/merchant/spec-templates', { body }))
+    },
+    async updateSpecTemplate(id: string, body: SpecTemplateSaveRequest): Promise<SpecTemplateView> {
+      return unwrapData(await client.PUT('/api/v1/mall/merchant/spec-templates/{id}', { params: { path: { id } }, body }))
+    },
+    async previewSpecMatrix(body: SpecMatrixPreviewRequest): Promise<SpecMatrixPreviewView> {
+      return unwrapData(await client.POST('/api/v1/mall/merchant/spec-templates/preview', { body }))
+    },
+    async copySpuDraft(id: string, body?: SpuCopyRequest): Promise<SpuDetailView> {
+      return unwrapData(await client.POST('/api/v1/mall/merchant/spus/{id}/copy', {
+        params: { path: { id } }, body: body ?? {},
+      }))
+    },
+    async batchChangeSpuSaleStatus(body: SpuBatchSaleStatusRequest): Promise<SpuBatchSaleStatusResponse> {
+      return unwrapData(await client.POST('/api/v1/mall/merchant/spus/batch-sale-status', { body }))
     },
     async addSku(spuId: string, body: SkuCreateRequest): Promise<AdminSkuView> {
       return unwrapData(

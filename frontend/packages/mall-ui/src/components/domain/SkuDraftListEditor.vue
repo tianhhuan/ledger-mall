@@ -6,6 +6,7 @@ export interface SkuDraftItem {
   skuCode: string
   skuName: string
   specLabel: string
+  spec?: Record<string, string>
   salePriceCents: number | null
   marketPriceCents: number | null
   costPriceCents?: number | null

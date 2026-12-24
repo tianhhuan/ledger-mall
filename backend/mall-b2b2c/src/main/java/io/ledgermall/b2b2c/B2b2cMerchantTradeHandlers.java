@@ -38,6 +38,9 @@ import io.ledgermall.core.service.CouponService;
 import io.ledgermall.core.service.InventoryService;
 import io.ledgermall.core.service.LogisticsService;
 import io.ledgermall.core.service.MallCoreJson;
+import io.ledgermall.core.service.MallProductOpsJson;
+import io.ledgermall.core.model.ProductOpsModels.BatchSaleItemInput;
+import io.ledgermall.core.model.ProductOpsModels.SpecDimension;
 import io.ledgermall.core.service.OrderService;
 import io.ledgermall.core.service.ProductService;
 import io.ledgermall.core.service.SeckillService;
@@ -100,6 +103,12 @@ final class B2b2cMerchantTradeHandlers {
                 Map.entry("mallMerchantAddSku", this::merchantAddSku),
                 Map.entry("mallMerchantPublishSpu", this::merchantPublishSpu),
                 Map.entry("mallMerchantChangeSpuSaleStatus", this::merchantChangeSpuSaleStatus),
+                Map.entry("mallMerchantListSpecTemplates", this::merchantListSpecTemplates),
+                Map.entry("mallMerchantCreateSpecTemplate", this::merchantCreateSpecTemplate),
+                Map.entry("mallMerchantUpdateSpecTemplate", this::merchantUpdateSpecTemplate),
+                Map.entry("mallMerchantPreviewSpecMatrix", this::merchantPreviewSpecMatrix),
+                Map.entry("mallMerchantCopySpuDraft", this::merchantCopySpuDraft),
+                Map.entry("mallMerchantBatchChangeSpuSaleStatus", this::merchantBatchChangeSpuSaleStatus),
                 Map.entry("mallMerchantGetInventory", this::merchantGetInventory),
                 Map.entry("mallMerchantAdjustInventory", this::merchantAdjustInventory),
                 Map.entry("mallMerchantListInventoryLogs", this::merchantListInventoryLogs),
@@ -240,6 +249,96 @@ final class B2b2cMerchantTradeHandlers {
                         governancePolicy, scope, principal.merchantId(), MerchantOperationType.UPDATE_PRODUCT)
                 .compose(ignored -> productService.changeSaleStatus(scope, spuId, saleStatus))
                 .map(B2b2cJson::adminSpuDetail);
+    }
+
+    private Future<JsonObject> merchantListSpecTemplates(RoutingContext ctx) {
+        MerchantPrincipal principal = B2b2cHttpSupport.requireMerchantPrincipal(ctx, B2b2cHttpSupport.ALL_ROLES);
+        return productService.listSpecTemplates(B2b2cHttpSupport.merchantScope(principal))
+                .map(MallProductOpsJson::specTemplateList);
+    }
+
+    private Future<JsonObject> merchantCreateSpecTemplate(RoutingContext ctx) {
+        MerchantPrincipal principal = B2b2cHttpSupport.requireMerchantPrincipal(ctx, B2b2cHttpSupport.OPS_ROLES);
+        JsonObject body = B2b2cHttpSupport.body(ctx);
+        return productService.createSpecTemplate(B2b2cHttpSupport.merchantScope(principal),
+                        body.getString("name"), parseSpecDimensions(body.getJsonArray("dimensions")))
+                .map(MallProductOpsJson::specTemplateView);
+    }
+
+    private Future<JsonObject> merchantUpdateSpecTemplate(RoutingContext ctx) {
+        MerchantPrincipal principal = B2b2cHttpSupport.requireMerchantPrincipal(ctx, B2b2cHttpSupport.OPS_ROLES);
+        long id = B2b2cHttpSupport.parsePositiveId(ctx.pathParam("id"));
+        JsonObject body = B2b2cHttpSupport.body(ctx);
+        return productService.updateSpecTemplate(B2b2cHttpSupport.merchantScope(principal), id,
+                        body.getString("name"), parseSpecDimensions(body.getJsonArray("dimensions")))
+                .map(MallProductOpsJson::specTemplateView);
+    }
+
+    private Future<JsonObject> merchantPreviewSpecMatrix(RoutingContext ctx) {
+        MerchantPrincipal principal = B2b2cHttpSupport.requireMerchantPrincipal(ctx, B2b2cHttpSupport.ALL_ROLES);
+        JsonObject body = B2b2cHttpSupport.body(ctx);
+        Long templateId = B2b2cHttpSupport.parseOptionalId(body.getString("templateId"), "templateId");
+        List<SpecDimension> dims = body.getJsonArray("dimensions") == null
+                ? null : parseSpecDimensions(body.getJsonArray("dimensions"));
+        return productService.previewSpecMatrix(B2b2cHttpSupport.merchantScope(principal), templateId, dims)
+                .map(MallProductOpsJson::specMatrixPreview);
+    }
+
+    private Future<JsonObject> merchantCopySpuDraft(RoutingContext ctx) {
+        MerchantPrincipal principal = B2b2cHttpSupport.requireMerchantPrincipal(ctx, B2b2cHttpSupport.OPS_ROLES);
+        long spuId = B2b2cHttpSupport.parsePositiveId(ctx.pathParam("id"));
+        JsonObject body = B2b2cHttpSupport.body(ctx);
+        return productService.copySpuDraft(B2b2cHttpSupport.merchantScope(principal), spuId,
+                        body == null ? null : body.getString("spuCode"),
+                        body == null ? null : body.getString("title"))
+                .map(B2b2cJson::adminSpuDetail);
+    }
+
+    private Future<JsonObject> merchantBatchChangeSpuSaleStatus(RoutingContext ctx) {
+        MerchantPrincipal principal = B2b2cHttpSupport.requireMerchantPrincipal(ctx, B2b2cHttpSupport.OPS_ROLES);
+        JsonObject body = B2b2cHttpSupport.body(ctx);
+        SaleStatus target = B2b2cHttpSupport.requireEnum(body.getString("saleStatus"), SaleStatus.class, "saleStatus");
+        if (target != SaleStatus.ON_SALE && target != SaleStatus.OFF_SALE) {
+            throw new MallException(MallErrorCode.INVALID_ARGUMENT, "saleStatus",
+                    "Merchant may only batch set saleStatus to ON_SALE or OFF_SALE");
+        }
+        MallScope scope = B2b2cHttpSupport.merchantScope(principal);
+        return B2b2cHttpSupport.requireGovernanceAllowed(
+                        governancePolicy, scope, principal.merchantId(), MerchantOperationType.UPDATE_PRODUCT)
+                .compose(ignored -> productService.batchChangeSaleStatus(scope,
+                        parseBatchSpecItems(body.getJsonArray("items")), target))
+                .map(MallProductOpsJson::batchSaleResult);
+    }
+
+    private static List<SpecDimension> parseSpecDimensions(JsonArray array) {
+        if (array == null) {
+            throw new MallException(MallErrorCode.INVALID_ARGUMENT, "dimensions", "dimensions is required");
+        }
+        List<SpecDimension> out = new ArrayList<>(array.size());
+        for (int i = 0; i < array.size(); i++) {
+            JsonObject obj = array.getJsonObject(i);
+            if (obj == null) throw new MallException(MallErrorCode.INVALID_ARGUMENT, "dimensions", "dimension must not be null");
+            JsonArray valuesArr = obj.getJsonArray("values");
+            var values = new ArrayList<String>();
+            if (valuesArr != null) {
+                for (int j = 0; j < valuesArr.size(); j++) values.add(valuesArr.getString(j));
+            }
+            out.add(new SpecDimension(obj.getString("name"), values));
+        }
+        return out;
+    }
+
+    private static List<BatchSaleItemInput> parseBatchSpecItems(JsonArray array) {
+        if (array == null) throw new MallException(MallErrorCode.INVALID_ARGUMENT, "items", "items is required");
+        List<BatchSaleItemInput> out = new ArrayList<>(array.size());
+        for (int i = 0; i < array.size(); i++) {
+            JsonObject obj = array.getJsonObject(i);
+            if (obj == null) throw new MallException(MallErrorCode.INVALID_ARGUMENT, "items", "items item must not be null");
+            long spuId = B2b2cHttpSupport.parsePositiveIdFromField(obj.getString("spuId"), "items.spuId");
+            Long expected = obj.getValue("expectedVersion") == null ? null : obj.getLong("expectedVersion");
+            out.add(new BatchSaleItemInput(spuId, expected));
+        }
+        return out;
     }
 
     private Future<JsonObject> merchantGetInventory(RoutingContext ctx) {

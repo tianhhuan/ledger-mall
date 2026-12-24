@@ -16,6 +16,13 @@ export type SkuCreateRequest = AdminSchemas['MallSkuCreateRequest']
 export type AdminSkuView = AdminSchemas['MallAdminSkuView']
 export type SpuAuditRequest = AdminSchemas['MallSpuAuditRequest']
 export type SpuSaleStatusRequest = AdminSchemas['MallSpuSaleStatusRequest']
+export type SpecTemplateView = AdminSchemas['MallSpecTemplateView']
+export type SpecTemplateSaveRequest = AdminSchemas['MallSpecTemplateSaveRequest']
+export type SpecMatrixPreviewRequest = AdminSchemas['MallSpecMatrixPreviewRequest']
+export type SpecMatrixPreviewView = AdminSchemas['MallSpecMatrixPreviewView']
+export type SpuCopyRequest = AdminSchemas['MallSpuCopyRequest']
+export type SpuBatchSaleStatusRequest = AdminSchemas['MallSpuBatchSaleStatusRequest']
+export type SpuBatchSaleStatusResponse = AdminSchemas['MallSpuBatchSaleStatusResponse']
 export type SaleStatus = AdminSchemas['MallSaleStatus']
 export type AuditStatus = AdminSchemas['MallAuditStatus']
 export type ItemType = AdminSchemas['MallItemType']
@@ -113,6 +120,27 @@ export function createAdminCatalogApi({ client, tokenStore, fetchImpl, buildUrl 
           body,
         }),
       )
+    },
+    async listSpecTemplates(): Promise<SpecTemplateView[]> {
+      const res = unwrapData(await client.GET('/api/v1/mall/admin/spec-templates'))
+      return res.items
+    },
+    async createSpecTemplate(body: SpecTemplateSaveRequest): Promise<SpecTemplateView> {
+      return unwrapData(await client.POST('/api/v1/mall/admin/spec-templates', { body }))
+    },
+    async updateSpecTemplate(id: string, body: SpecTemplateSaveRequest): Promise<SpecTemplateView> {
+      return unwrapData(await client.PUT('/api/v1/mall/admin/spec-templates/{id}', { params: { path: { id } }, body }))
+    },
+    async previewSpecMatrix(body: SpecMatrixPreviewRequest): Promise<SpecMatrixPreviewView> {
+      return unwrapData(await client.POST('/api/v1/mall/admin/spec-templates/preview', { body }))
+    },
+    async copySpuDraft(id: string, body?: SpuCopyRequest): Promise<SpuDetailView> {
+      return unwrapData(await client.POST('/api/v1/mall/admin/spus/{id}/copy', {
+        params: { path: { id } }, body: body ?? {},
+      }))
+    },
+    async batchChangeSpuSaleStatus(body: SpuBatchSaleStatusRequest): Promise<SpuBatchSaleStatusResponse> {
+      return unwrapData(await client.POST('/api/v1/mall/admin/spus/batch-sale-status', { body }))
     },
     async addSku(spuId: string, body: SkuCreateRequest): Promise<AdminSkuView> {
       return unwrapData(

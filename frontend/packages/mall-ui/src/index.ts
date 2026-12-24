@@ -28,6 +28,7 @@ export type { GuaranteeOptionItem } from './components/domain/GuaranteeSelectorP
 export { default as ProductReviewsPanel } from './components/domain/ProductReviewsPanel.vue'
 export type { ProductReviewPanelItem } from './components/domain/ProductReviewsPanel.vue'
 export { default as SkuDraftListEditor } from './components/domain/SkuDraftListEditor.vue'
+export { default as SpecMatrixBuilder } from './components/domain/SpecMatrixBuilder.vue'
 export type { SkuDraftItem } from './components/domain/SkuDraftListEditor.vue'
 export { default as NotificationBellDrawer } from './components/domain/NotificationBellDrawer.vue'
 export type {

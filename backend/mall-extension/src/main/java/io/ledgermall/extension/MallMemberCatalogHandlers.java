@@ -19,6 +19,9 @@ import io.ledgermall.core.model.AuditStatus;
 import io.ledgermall.core.model.CategoryStatus;
 import io.ledgermall.core.model.GuaranteeServiceStatus;
 import io.ledgermall.core.model.ItemType;
+import io.ledgermall.core.model.ProductOpsModels.BatchSaleItemInput;
+import io.ledgermall.core.model.ProductOpsModels.SpecDimension;
+import io.ledgermall.core.service.MallProductOpsJson;
 import io.ledgermall.core.model.ReviewStatus;
 import io.ledgermall.core.model.SaleStatus;
 import io.ledgermall.core.model.SpuSortOrder;
@@ -78,6 +81,12 @@ final class MallMemberCatalogHandlers {
                 Map.entry("mallAdminPublishSpu", this::adminPublishSpu),
                 Map.entry("mallAdminAuditSpu", this::adminAuditSpu),
                 Map.entry("mallAdminChangeSpuSaleStatus", this::adminChangeSpuSaleStatus),
+                Map.entry("mallAdminListSpecTemplates", this::adminListSpecTemplates),
+                Map.entry("mallAdminCreateSpecTemplate", this::adminCreateSpecTemplate),
+                Map.entry("mallAdminUpdateSpecTemplate", this::adminUpdateSpecTemplate),
+                Map.entry("mallAdminPreviewSpecMatrix", this::adminPreviewSpecMatrix),
+                Map.entry("mallAdminCopySpuDraft", this::adminCopySpuDraft),
+                Map.entry("mallAdminBatchChangeSpuSaleStatus", this::adminBatchChangeSpuSaleStatus),
                 Map.entry("mallAdminGetInventory", this::adminGetInventory),
                 Map.entry("mallAdminAdjustInventory", this::adminAdjustInventory),
                 Map.entry("mallAdminListInventoryLogs", this::adminListInventoryLogs),
@@ -343,6 +352,97 @@ final class MallMemberCatalogHandlers {
                 body.getString("saleStatus"), SaleStatus.class, "saleStatus");
         return productService.changeSaleStatus(MallHttpSupport.adminScope(principal), spuId, saleStatus)
                 .map(MallJson::adminSpuDetail);
+    }
+
+    private Future<JsonObject> adminListSpecTemplates(RoutingContext ctx) {
+        AuthPrincipal principal = MallHttpSupport.requireAdminPrincipal(ctx);
+        return productService.listSpecTemplates(MallHttpSupport.adminScope(principal))
+                .map(MallProductOpsJson::specTemplateList);
+    }
+
+    private Future<JsonObject> adminCreateSpecTemplate(RoutingContext ctx) {
+        AuthPrincipal principal = MallHttpSupport.requireAdminPrincipal(ctx);
+        JsonObject body = MallHttpSupport.body(ctx);
+        return productService.createSpecTemplate(MallHttpSupport.adminScope(principal),
+                        body.getString("name"), parseDimensions(body.getJsonArray("dimensions")))
+                .map(MallProductOpsJson::specTemplateView);
+    }
+
+    private Future<JsonObject> adminUpdateSpecTemplate(RoutingContext ctx) {
+        AuthPrincipal principal = MallHttpSupport.requireAdminPrincipal(ctx);
+        long id = MallHttpSupport.parsePositiveId(ctx.pathParam("id"));
+        JsonObject body = MallHttpSupport.body(ctx);
+        return productService.updateSpecTemplate(MallHttpSupport.adminScope(principal), id,
+                        body.getString("name"), parseDimensions(body.getJsonArray("dimensions")))
+                .map(MallProductOpsJson::specTemplateView);
+    }
+
+    private Future<JsonObject> adminPreviewSpecMatrix(RoutingContext ctx) {
+        AuthPrincipal principal = MallHttpSupport.requireAdminPrincipal(ctx);
+        JsonObject body = MallHttpSupport.body(ctx);
+        Long templateId = MallHttpSupport.parseOptionalId(body.getString("templateId"), "templateId");
+        List<SpecDimension> dims = body.getJsonArray("dimensions") == null
+                ? null : parseDimensions(body.getJsonArray("dimensions"));
+        return productService.previewSpecMatrix(MallHttpSupport.adminScope(principal), templateId, dims)
+                .map(MallProductOpsJson::specMatrixPreview);
+    }
+
+    private Future<JsonObject> adminCopySpuDraft(RoutingContext ctx) {
+        AuthPrincipal principal = MallHttpSupport.requireAdminPrincipal(ctx);
+        long spuId = MallHttpSupport.parsePositiveId(ctx.pathParam("id"));
+        JsonObject body = MallHttpSupport.body(ctx);
+        return productService.copySpuDraft(MallHttpSupport.adminScope(principal), spuId,
+                        body == null ? null : body.getString("spuCode"),
+                        body == null ? null : body.getString("title"))
+                .map(MallJson::adminSpuDetail);
+    }
+
+    private Future<JsonObject> adminBatchChangeSpuSaleStatus(RoutingContext ctx) {
+        AuthPrincipal principal = MallHttpSupport.requireAdminPrincipal(ctx);
+        JsonObject body = MallHttpSupport.body(ctx);
+        SaleStatus target = MallHttpSupport.requireEnum(body.getString("saleStatus"), SaleStatus.class, "saleStatus");
+        return productService.batchChangeSaleStatus(MallHttpSupport.adminScope(principal),
+                        parseBatchItems(body.getJsonArray("items")), target)
+                .map(MallProductOpsJson::batchSaleResult);
+    }
+
+    private static List<SpecDimension> parseDimensions(JsonArray array) {
+        if (array == null) {
+            throw io.adminplatform.api.ApiException.invalid("dimensions", "dimensions is required");
+        }
+        List<SpecDimension> out = new ArrayList<>(array.size());
+        for (int i = 0; i < array.size(); i++) {
+            JsonObject obj = array.getJsonObject(i);
+            if (obj == null) {
+                throw io.adminplatform.api.ApiException.invalid("dimensions", "dimension must not be null");
+            }
+            JsonArray valuesArr = obj.getJsonArray("values");
+            var values = new ArrayList<String>();
+            if (valuesArr != null) {
+                for (int j = 0; j < valuesArr.size(); j++) {
+                    values.add(valuesArr.getString(j));
+                }
+            }
+            out.add(new SpecDimension(obj.getString("name"), values));
+        }
+        return out;
+    }
+
+    private static List<BatchSaleItemInput> parseBatchItems(JsonArray array) {
+        if (array == null) {
+            throw io.adminplatform.api.ApiException.invalid("items", "items is required");
+        }
+        List<BatchSaleItemInput> out = new ArrayList<>(array.size());
+        for (int i = 0; i < array.size(); i++) {
+            JsonObject obj = array.getJsonObject(i);
+            if (obj == null) {
+                throw io.adminplatform.api.ApiException.invalid("items", "items item must not be null");
+            }
+            long spuId = MallHttpSupport.parsePositiveIdFromField(obj.getString("spuId"), "items.spuId");
+            Long expected = obj.getValue("expectedVersion") == null ? null : obj.getLong("expectedVersion");
+            out.add(new BatchSaleItemInput(spuId, expected));
+        }
+        return out;
     }
 
     private Future<JsonObject> adminGetInventory(RoutingContext ctx) {

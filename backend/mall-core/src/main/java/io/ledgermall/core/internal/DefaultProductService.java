@@ -13,10 +13,18 @@ import io.ledgermall.core.model.AuditDecision;
 import io.ledgermall.core.model.AuditStatus;
 import io.ledgermall.core.model.MallScope;
 import io.ledgermall.core.model.PageResult;
+import io.ledgermall.core.model.ProductOpsModels.BatchSaleItemInput;
+import io.ledgermall.core.model.ProductOpsModels.BatchSaleItemResult;
+import io.ledgermall.core.model.ProductOpsModels.BatchSaleResult;
+import io.ledgermall.core.model.ProductOpsModels.SpecDimension;
+import io.ledgermall.core.model.ProductOpsModels.SpecMatrixItem;
+import io.ledgermall.core.model.ProductOpsModels.SpecMatrixPreview;
+import io.ledgermall.core.model.ProductOpsModels.SpecTemplate;
 import io.ledgermall.core.model.ProductSearchModels.ProductSearchResult;
 import io.ledgermall.core.model.ProductSearchModels.ProductSuggestion;
 import io.ledgermall.core.model.SaleStatus;
 import io.ledgermall.core.model.ShippingTemplateStatus;
+import io.ledgermall.core.model.Sku;
 import io.ledgermall.core.model.SkuWithStock;
 import io.ledgermall.core.model.SpecHash;
 import io.ledgermall.core.model.Spu;
@@ -31,13 +39,21 @@ import io.ledgermall.core.spi.MallOutboxPort;
 import io.ledgermall.core.spi.MerchantScopePolicy;
 import io.ledgermall.core.spi.ProductSearchPort;
 import io.vertx.core.Future;
+import io.vertx.core.json.JsonObject;
 import io.vertx.sqlclient.Pool;
 import io.vertx.sqlclient.SqlConnection;
+import io.vertx.sqlclient.Row;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.UUID;
 
 import static io.ledgermall.core.internal.MallSql.*;
 
@@ -367,6 +383,11 @@ public final class DefaultProductService implements ProductService {
 
     @Override
     public Future<SpuDetail> changeSaleStatus(MallScope scope, long spuId, SaleStatus targetStatus) {
+        return changeSaleStatusInternal(scope, spuId, targetStatus, null);
+    }
+
+    private Future<SpuDetail> changeSaleStatusInternal(MallScope scope, long spuId, SaleStatus targetStatus,
+                                                       Long expectedVersion) {
         return checked(() -> {
             require(scope != null, "scope", "scope is required");
             require(spuId > 0, "spuId", "spuId must be positive");
@@ -385,6 +406,11 @@ public final class DefaultProductService implements ProductService {
                         if (spu == null) {
                             return Future.failedFuture(new MallException(
                                     MallErrorCode.SPU_NOT_FOUND, "SPU does not exist: " + spuId));
+                        }
+                        if (expectedVersion != null && spu.version() != expectedVersion) {
+                            return Future.failedFuture(new MallException(
+                                    MallErrorCode.OPTIMISTIC_LOCK_CONFLICT, "version",
+                                    "SPU was concurrently modified"));
                         }
                         return merchantGuard.assertWriteAllowed(scope, spu.merchantId()).compose(ignored -> {
                             if (spu.saleStatus() == SaleStatus.FORCE_OFF_SHELF && !scope.isAdminPlatform()) {
@@ -416,6 +442,380 @@ public final class DefaultProductService implements ProductService {
                         });
                     }));
         });
+    }
+
+    @Override
+    public Future<List<SpecTemplate>> listSpecTemplates(MallScope scope) {
+        return checked(() -> {
+            require(scope != null, "scope", "scope is required");
+            long owner = scope.merchantId() == null ? 0L : scope.merchantId();
+            return query(pool, """
+                    SELECT id, tenant_id, merchant_id, name, dimensions_json, created_by,
+                           version, created_at, updated_at
+                    FROM mall_spec_template
+                    WHERE tenant_id = ? AND merchant_id IN (0, ?)
+                    ORDER BY merchant_id DESC, id DESC
+                    """, scope.tenantId(), owner).map(rs -> rows(rs, DefaultProductService::mapSpecTemplate));
+        });
+    }
+
+    @Override
+    public Future<SpecTemplate> createSpecTemplate(MallScope scope, String rawName,
+                                                   List<SpecDimension> rawDimensions) {
+        return checked(() -> {
+            require(scope != null, "scope", "scope is required");
+            String name = requireNonBlank(rawName, "name", 128);
+            List<SpecDimension> dimensions = validateDimensions(rawDimensions);
+            long owner = scope.merchantId() == null ? 0L : scope.merchantId();
+            String json = dimensionsJson(dimensions);
+            return query(pool, """
+                    INSERT INTO mall_spec_template
+                        (tenant_id, merchant_id, name, dimensions_json, created_by,
+                         version, created_at, updated_at)
+                    VALUES (?, ?, ?, ?, ?, 1, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))
+                    """, scope.tenantId(), owner, name, json, scope.operatorId())
+                    .compose(rows -> first(pool, """
+                            SELECT id, tenant_id, merchant_id, name, dimensions_json, created_by,
+                                   version, created_at, updated_at
+                            FROM mall_spec_template WHERE tenant_id = ? AND id = ?
+                            """, scope.tenantId(), insertedId(rows)))
+                    .map(DefaultProductService::mapSpecTemplate)
+                    .recover(err -> duplicateConstraint(err, "uk_mall_spec_template_name")
+                            ? Future.failedFuture(new MallException(MallErrorCode.CONFLICT, "name",
+                            "Spec template name already exists: " + name))
+                            : Future.failedFuture(err));
+        });
+    }
+
+    @Override
+    public Future<SpecTemplate> updateSpecTemplate(MallScope scope, long templateId, String rawName,
+                                                   List<SpecDimension> rawDimensions) {
+        return checked(() -> {
+            require(scope != null, "scope", "scope is required");
+            require(templateId > 0, "templateId", "templateId must be positive");
+            String name = requireNonBlank(rawName, "name", 128);
+            List<SpecDimension> dimensions = validateDimensions(rawDimensions);
+            long owner = scope.merchantId() == null ? 0L : scope.merchantId();
+            return first(pool, """
+                            SELECT id, tenant_id, merchant_id, name, dimensions_json, created_by,
+                                   version, created_at, updated_at
+                            FROM mall_spec_template WHERE tenant_id = ? AND id = ?
+                            """, scope.tenantId(), templateId)
+                    .compose(existing -> {
+                        if (existing == null) {
+                            return Future.failedFuture(new MallException(
+                                    MallErrorCode.CONFLICT, "templateId", "Spec template not found: " + templateId));
+                        }
+                        long existingOwner = existing.getLong("merchant_id");
+                        if (existingOwner != 0L && existingOwner != owner) {
+                            return Future.failedFuture(new MallException(
+                                    MallErrorCode.MERCHANT_SCOPE_DENIED, "templateId",
+                                    "Spec template belongs to another owner"));
+                        }
+                        if (existingOwner == 0L && owner != 0L) {
+                            return Future.failedFuture(new MallException(
+                                    MallErrorCode.MERCHANT_SCOPE_DENIED, "templateId",
+                                    "Merchant cannot modify global spec template"));
+                        }
+                        return query(pool, """
+                                        UPDATE mall_spec_template
+                                        SET name = ?, dimensions_json = ?, version = version + 1,
+                                            updated_at = UTC_TIMESTAMP(3)
+                                        WHERE tenant_id = ? AND id = ?
+                                        """, name, dimensionsJson(dimensions), scope.tenantId(), templateId)
+                                .compose(ignored -> first(pool, """
+                                        SELECT id, tenant_id, merchant_id, name, dimensions_json, created_by,
+                                               version, created_at, updated_at
+                                        FROM mall_spec_template WHERE tenant_id = ? AND id = ?
+                                        """, scope.tenantId(), templateId))
+                                .map(DefaultProductService::mapSpecTemplate);
+                    })
+                    .recover(err -> duplicateConstraint(err, "uk_mall_spec_template_name")
+                            ? Future.failedFuture(new MallException(MallErrorCode.CONFLICT, "name",
+                            "Spec template name already exists: " + name))
+                            : Future.failedFuture(err));
+        });
+    }
+
+    @Override
+    public Future<SpecMatrixPreview> previewSpecMatrix(MallScope scope, Long templateId,
+                                                       List<SpecDimension> rawDimensions) {
+        return checked(() -> {
+            require(scope != null, "scope", "scope is required");
+            Future<List<SpecDimension>> dimsFuture;
+            if (rawDimensions != null && !rawDimensions.isEmpty()) {
+                dimsFuture = Future.succeededFuture(validateDimensions(rawDimensions));
+            } else if (templateId != null) {
+                require(templateId > 0, "templateId", "templateId must be positive");
+                long owner = scope.merchantId() == null ? 0L : scope.merchantId();
+                dimsFuture = first(pool, """
+                                SELECT id, tenant_id, merchant_id, name, dimensions_json, created_by,
+                                       version, created_at, updated_at
+                                FROM mall_spec_template
+                                WHERE tenant_id = ? AND id = ? AND merchant_id IN (0, ?)
+                                """, scope.tenantId(), templateId, owner)
+                        .compose(row -> {
+                            if (row == null) {
+                                return Future.failedFuture(new MallException(
+                                        MallErrorCode.CONFLICT, "templateId", "Spec template not found: " + templateId));
+                            }
+                            return Future.succeededFuture(validateDimensions(mapSpecTemplate(row).dimensions()));
+                        });
+            } else {
+                throw new MallException(MallErrorCode.INVALID_ARGUMENT, "dimensions",
+                        "dimensions or templateId is required");
+            }
+            return dimsFuture.map(dimensions -> {
+                var items = new ArrayList<SpecMatrixItem>();
+                var seen = new HashSet<String>();
+                buildMatrix(dimensions, 0, new LinkedHashMap<>(), items, seen);
+                return new SpecMatrixPreview(dimensions, items);
+            });
+        });
+    }
+
+    @Override
+    public Future<SpuDetail> copySpuDraft(MallScope scope, long spuId, String rawSpuCode, String rawTitle) {
+        return checked(() -> {
+            require(scope != null, "scope", "scope is required");
+            require(spuId > 0, "spuId", "spuId must be positive");
+            String requestedCode = normalizeOptional(rawSpuCode, "spuCode", 64);
+            String requestedTitle = normalizeOptional(rawTitle, "title", 200);
+            return pool.withTransaction(conn -> repository.lockSpuById(conn, scope.tenantId(), spuId)
+                    .compose(src -> {
+                        if (src == null) {
+                            return Future.failedFuture(new MallException(
+                                    MallErrorCode.SPU_NOT_FOUND, "SPU does not exist: " + spuId));
+                        }
+                        return merchantGuard.assertWriteAllowed(scope, src.merchantId())
+                                .compose(ignored -> governancePolicy.evaluateMerchantOperation(
+                                        scope, src.merchantId(), MerchantOperationType.PUBLISH_PRODUCT))
+                                .compose(opDecision -> {
+                                    if (!opDecision.allowed()) {
+                                        return Future.failedFuture(new MallException(
+                                                MallErrorCode.PRODUCT_PUBLISH_REJECTED, opDecision.reason()));
+                                    }
+                                    return verifyCategoryActive(conn, scope.tenantId(), src.categoryId()).compose(cat ->
+                                        verifyShippingTemplate(conn, scope.tenantId(), src.merchantId(),
+                                                src.shippingTemplateId()).compose(tpl ->
+                                                repository.listSkusWithStock(conn, scope.tenantId(), spuId, false)
+                                                        .compose(sourceSkus -> {
+                                                            if (sourceSkus.isEmpty()) {
+                                                                return Future.failedFuture(new MallException(
+                                                                        MallErrorCode.INVALID_ARGUMENT, "skus",
+                                                                        "Source SPU has no SKUs to copy"));
+                                                            }
+                                                            String newCode = requestedCode != null
+                                                                    ? requestedCode
+                                                                    : generatedCopyCode(src.spuCode());
+                                                            String newTitle = requestedTitle != null
+                                                                    ? requestedTitle
+                                                                    : src.title() + " (副本)";
+                                                            long minPrice = sourceSkus.stream()
+                                                                    .filter(s -> s.sku().status() == io.ledgermall.core.model.SkuStatus.ACTIVE)
+                                                                    .mapToLong(s -> s.sku().salePriceCents())
+                                                                    .min().orElse(src.minPriceCents());
+                                                            long maxPrice = sourceSkus.stream()
+                                                                    .filter(s -> s.sku().status() == io.ledgermall.core.model.SkuStatus.ACTIVE)
+                                                                    .mapToLong(s -> s.sku().salePriceCents())
+                                                                    .max().orElse(src.maxPriceCents());
+                                                            return repository.insertSpu(conn, scope.tenantId(),
+                                                                            src.merchantId(), newCode, src.categoryId(),
+                                                                            newTitle, src.subtitle(), src.mainImageUrl(),
+                                                                            src.itemType(), minPrice, maxPrice,
+                                                                            src.shippingTemplateId(), src.attributes())
+                                                                    .compose(created -> {
+                                                                        Future<Void> chain = Future.succeededFuture();
+                                                                        int idx = 1;
+                                                                        for (SkuWithStock sourceSku : sourceSkus) {
+                                                                            Sku s = sourceSku.sku();
+                                                                            String skuCode = copiedSkuCode(newCode, idx++);
+                                                                            CreateSkuSpec spec = new CreateSkuSpec(
+                                                                                    skuCode,
+                                                                                    s.skuName(),
+                                                                                    s.spec(),
+                                                                                    s.salePriceCents(),
+                                                                                    s.marketPriceCents(),
+                                                                                    s.costPriceCents(),
+                                                                                    s.weightGrams(),
+                                                                                    s.warehouseCode(),
+                                                                                    0L);
+                                                                            chain = chain.compose(v ->
+                                                                                    repository.insertSkuWithInventory(conn,
+                                                                                            scope.tenantId(), created.merchantId(),
+                                                                                            created.id(), created.spuCode(),
+                                                                                            spec, SpecHash.sha256Hex(spec.spec()),
+                                                                                            normalizeWarehouse(spec.warehouseCode()),
+                                                                                            scope.operatorId()).mapEmpty());
+                                                                        }
+                                                                        return chain.compose(v ->
+                                                                                repository.refreshPriceRange(conn, scope.tenantId(), created.id()))
+                                                                                .compose(v -> loadSpuDetail(conn,
+                                                                                        scope.tenantId(), created.id(), false));
+                                                                    });
+                                                        })));
+                                });
+                    }))
+                    .recover(DefaultProductService::mapSpuSkuDuplicate);
+        });
+    }
+
+    @Override
+    public Future<BatchSaleResult> batchChangeSaleStatus(MallScope scope, List<BatchSaleItemInput> rawItems,
+                                                          SaleStatus targetStatus) {
+        return checked(() -> {
+            require(scope != null, "scope", "scope is required");
+            require(targetStatus == SaleStatus.ON_SALE || targetStatus == SaleStatus.OFF_SALE,
+                    "saleStatus", "batch saleStatus must be ON_SALE or OFF_SALE");
+            require(rawItems != null && !rawItems.isEmpty(), "items", "items is required");
+            require(rawItems.size() <= 100, "items", "items allows at most 100 entries");
+            var seenIds = new LinkedHashSet<Long>();
+            for (BatchSaleItemInput item : rawItems) {
+                require(item != null && item.spuId() > 0, "items.spuId", "items.spuId must be positive");
+                require(seenIds.add(item.spuId()), "items.spuId", "Duplicate spuId in batch: " + item.spuId());
+            }
+            Future<List<BatchSaleItemResult>> chain = Future.succeededFuture(new ArrayList<>());
+            for (BatchSaleItemInput item : rawItems) {
+                chain = chain.compose(results -> batchOne(scope, item, targetStatus)
+                        .map(result -> { results.add(result); return results; }));
+            }
+            return chain.map(results -> {
+                int success = (int) results.stream().filter(BatchSaleItemResult::success).count();
+                return new BatchSaleResult(results, success, results.size() - success);
+            });
+        });
+    }
+
+    private Future<BatchSaleItemResult> batchOne(MallScope scope, BatchSaleItemInput item, SaleStatus targetStatus) {
+        return repository.findSpuById(pool, scope.tenantId(), item.spuId()).compose(current -> {
+            if (current == null) {
+                return Future.succeededFuture(new BatchSaleItemResult(item.spuId(), false,
+                        "MALL_SPU_NOT_FOUND", "SPU does not exist: " + item.spuId(), null));
+            }
+            if (targetStatus == SaleStatus.ON_SALE && current.saleStatus() == SaleStatus.FORCE_OFF_SHELF) {
+                return Future.succeededFuture(new BatchSaleItemResult(item.spuId(), false,
+                        "MALL_SPU_EDIT_NOT_ALLOWED",
+                        "Force off-shelf SPU cannot be batch re-enabled; rectify via updateSpu first",
+                        current.version()));
+            }
+            if (item.expectedVersion() != null && current.version() != item.expectedVersion()) {
+                return Future.succeededFuture(new BatchSaleItemResult(item.spuId(), false,
+                        "MALL_OPTIMISTIC_LOCK_CONFLICT",
+                        "version conflict: expected=" + item.expectedVersion() + ", current=" + current.version(),
+                        current.version()));
+            }
+            return changeSaleStatusInternal(scope, item.spuId(), targetStatus, item.expectedVersion())
+                    .compose(detail -> Future.succeededFuture(new BatchSaleItemResult(item.spuId(), true,
+                            null, null, detail.spu().version())))
+                    .recover(err -> {
+                        String code = err instanceof MallException mall
+                                ? "MALL_" + mall.code().name() : "MALL_BATCH_ITEM_FAILED";
+                        String message = err.getMessage() == null ? code : err.getMessage();
+                        return Future.succeededFuture(new BatchSaleItemResult(item.spuId(), false,
+                                code, message, null));
+                    });
+        });
+    }
+
+    private static List<SpecDimension> validateDimensions(List<SpecDimension> raw) {
+        require(raw != null && !raw.isEmpty(), "dimensions", "dimensions is required");
+        require(raw.size() <= 5, "dimensions", "dimensions allows at most 5 items");
+        List<SpecDimension> out = new ArrayList<>(raw.size());
+        var seenNames = new HashSet<String>();
+        long combinations = 1L;
+        for (SpecDimension d : raw) {
+            require(d != null, "dimensions", "dimension must not be null");
+            String name = requireNonBlank(d.name(), "name", 64);
+            require(seenNames.add(name), "dimensions", "Duplicate dimension name: " + name);
+            require(d.values() != null && !d.values().isEmpty(), "values",
+                    "Dimension values are required: " + name);
+            require(d.values().size() <= 50, "values", "Dimension allows at most 50 values: " + name);
+            var values = new ArrayList<String>(d.values().size());
+            var seenValues = new HashSet<String>();
+            for (String value : d.values()) {
+                String trimmed = requireNonBlank(value, "values", 64);
+                require(seenValues.add(trimmed), "values",
+                        "Duplicate value in dimension " + name + ": " + trimmed);
+                values.add(trimmed);
+            }
+            combinations = Math.multiplyExact(combinations, values.size());
+            require(combinations <= 100, "dimensions", "SKU matrix exceeds 100 combinations");
+            out.add(new SpecDimension(name, values));
+        }
+        return List.copyOf(out);
+    }
+
+    private static void buildMatrix(List<SpecDimension> dims, int depth, LinkedHashMap<String, Object> current,
+                                    List<SpecMatrixItem> out, Set<String> seen) {
+        if (depth == dims.size()) {
+            var sorted = new TreeMap<String, Object>(current);
+            String key = new JsonObject(sorted).encode();
+            require(seen.add(key), "dimensions", "Duplicate SKU specification combination");
+            out.add(new SpecMatrixItem(new LinkedHashMap<>(sorted), key));
+            return;
+        }
+        SpecDimension dim = dims.get(depth);
+        for (String value : dim.values()) {
+            current.put(dim.name(), value);
+            buildMatrix(dims, depth + 1, current, out, seen);
+            current.remove(dim.name());
+        }
+    }
+
+    private static String dimensionsJson(List<SpecDimension> dimensions) {
+        var arr = new io.vertx.core.json.JsonArray();
+        for (SpecDimension d : dimensions) {
+            var vals = new io.vertx.core.json.JsonArray();
+            for (String v : d.values()) vals.add(v);
+            arr.add(new io.vertx.core.json.JsonObject().put("name", d.name()).put("values", vals));
+        }
+        return arr.encode();
+    }
+
+    private static SpecTemplate mapSpecTemplate(Row row) {
+        List<SpecDimension> dims = new ArrayList<>();
+        Object raw = row.getValue("dimensions_json");
+        if (raw != null) {
+            io.vertx.core.json.JsonArray arr;
+            if (raw instanceof io.vertx.core.json.JsonArray ja) arr = ja;
+            else if (raw instanceof String str) arr = str.isBlank() ? new io.vertx.core.json.JsonArray() : new io.vertx.core.json.JsonArray(str);
+            else if (raw instanceof List<?> list) arr = new io.vertx.core.json.JsonArray(new ArrayList<>(list));
+            else arr = new io.vertx.core.json.JsonArray();
+            for (int i = 0; i < arr.size(); i++) {
+                io.vertx.core.json.JsonObject obj = arr.getJsonObject(i);
+                var values = new ArrayList<String>();
+                io.vertx.core.json.JsonArray vals = obj.getJsonArray("values");
+                if (vals != null) for (int j = 0; j < vals.size(); j++) values.add(vals.getString(j));
+                dims.add(new SpecDimension(obj.getString("name"), values));
+            }
+        }
+        Long createdBy = row.getLong("created_by");
+        return new SpecTemplate(
+                row.getLong("id"),
+                row.getString("tenant_id"),
+                row.getLong("merchant_id"),
+                row.getString("name"),
+                List.copyOf(dims),
+                createdBy,
+                row.getLong("version"),
+                instant(row, "created_at"),
+                instant(row, "updated_at"));
+    }
+
+    private static String generatedCopyCode(String sourceCode) {
+        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 6).toUpperCase();
+        String base = sourceCode;
+        if (base.length() + 8 > 64) base = base.substring(0, 56);
+        return base + "-COPY-" + suffix;
+    }
+
+    private static String copiedSkuCode(String spuCode, int index) {
+        String suffix = "-S" + index;
+        String base = spuCode;
+        if (base.length() + suffix.length() > 64) {
+            base = base.substring(0, 64 - suffix.length());
+        }
+        return base + suffix;
     }
 
     @Override

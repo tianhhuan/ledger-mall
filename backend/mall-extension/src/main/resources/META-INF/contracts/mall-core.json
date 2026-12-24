@@ -1983,6 +1983,214 @@
         }
       }
     },
+    "/api/v1/mall/admin/spec-templates" : {
+      "get" : {
+        "operationId" : "mallAdminListSpecTemplates",
+        "x-extension" : true,
+        "x-permission" : "mall:product:read",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallSpecTemplateListResponse"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      },
+      "post" : {
+        "operationId" : "mallAdminCreateSpecTemplate",
+        "x-extension" : true,
+        "x-permission" : "mall:product:write",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "requestBody" : {
+          "required" : true,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MallSpecTemplateSaveRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallSpecTemplateView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/admin/spec-templates/{id}" : {
+      "put" : {
+        "operationId" : "mallAdminUpdateSpecTemplate",
+        "x-extension" : true,
+        "x-permission" : "mall:product:write",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/Id"
+          }
+        } ],
+        "requestBody" : {
+          "required" : true,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MallSpecTemplateSaveRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallSpecTemplateView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/admin/spec-templates/preview" : {
+      "post" : {
+        "operationId" : "mallAdminPreviewSpecMatrix",
+        "x-extension" : true,
+        "x-permission" : "mall:product:read",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "requestBody" : {
+          "required" : true,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MallSpecMatrixPreviewRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallSpecMatrixPreviewView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/admin/spus/{id}/copy" : {
+      "post" : {
+        "operationId" : "mallAdminCopySpuDraft",
+        "x-extension" : true,
+        "x-permission" : "mall:product:write",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/Id"
+          }
+        } ],
+        "requestBody" : {
+          "required" : false,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MallSpuCopyRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallSpuDetailView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/admin/spus/batch-sale-status" : {
+      "post" : {
+        "operationId" : "mallAdminBatchChangeSpuSaleStatus",
+        "x-extension" : true,
+        "x-permission" : "mall:product:write",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "requestBody" : {
+          "required" : true,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MallSpuBatchSaleStatusRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallSpuBatchSaleStatusResponse"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/api/v1/mall/admin/categories" : {
       "get" : {
         "operationId" : "mallAdminListCategories",
@@ -8492,6 +8700,246 @@
             "type" : "integer",
             "minimum" : 0,
             "default" : 0
+          }
+        }
+      },
+      "MallSpecDimension" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "name", "values" ],
+        "properties" : {
+          "name" : {
+            "type" : "string",
+            "minLength" : 1,
+            "maxLength" : 64
+          },
+          "values" : {
+            "type" : "array",
+            "minItems" : 1,
+            "maxItems" : 50,
+            "items" : {
+              "type" : "string",
+              "minLength" : 1,
+              "maxLength" : 64
+            }
+          }
+        }
+      },
+      "MallSpecTemplateSaveRequest" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "name", "dimensions" ],
+        "properties" : {
+          "name" : {
+            "type" : "string",
+            "minLength" : 1,
+            "maxLength" : 128
+          },
+          "dimensions" : {
+            "type" : "array",
+            "minItems" : 1,
+            "maxItems" : 5,
+            "items" : {
+              "$ref" : "#/components/schemas/MallSpecDimension"
+            }
+          }
+        }
+      },
+      "MallSpecTemplateView" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "id", "tenantId", "merchantId", "name", "dimensions", "version", "createdAt", "updatedAt" ],
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "tenantId" : {
+            "type" : "string"
+          },
+          "merchantId" : {
+            "type" : "string",
+            "maxLength" : 20
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "dimensions" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/MallSpecDimension"
+            }
+          },
+          "version" : {
+            "type" : "integer",
+            "minimum" : 1
+          },
+          "createdBy" : {
+            "type" : [ "string", "null" ]
+          },
+          "createdAt" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          },
+          "updatedAt" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          }
+        }
+      },
+      "MallSpecTemplateListResponse" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "items" ],
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/MallSpecTemplateView"
+            }
+          }
+        }
+      },
+      "MallSpecMatrixPreviewRequest" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "templateId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "dimensions" : {
+            "type" : "array",
+            "minItems" : 1,
+            "maxItems" : 5,
+            "items" : {
+              "$ref" : "#/components/schemas/MallSpecDimension"
+            }
+          }
+        }
+      },
+      "MallSpecMatrixItemView" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "spec", "specKey" ],
+        "properties" : {
+          "spec" : {
+            "type" : "object",
+            "additionalProperties" : true
+          },
+          "specKey" : {
+            "type" : "string"
+          }
+        }
+      },
+      "MallSpecMatrixPreviewView" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "dimensions", "items", "combinationCount" ],
+        "properties" : {
+          "dimensions" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/MallSpecDimension"
+            }
+          },
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/MallSpecMatrixItemView"
+            }
+          },
+          "combinationCount" : {
+            "type" : "integer",
+            "minimum" : 1
+          }
+        }
+      },
+      "MallSpuCopyRequest" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "spuCode" : {
+            "type" : "string",
+            "minLength" : 1,
+            "maxLength" : 64
+          },
+          "title" : {
+            "type" : "string",
+            "minLength" : 1,
+            "maxLength" : 200
+          }
+        }
+      },
+      "MallSpuBatchSaleStatusItem" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "spuId" ],
+        "properties" : {
+          "spuId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "expectedVersion" : {
+            "type" : "integer",
+            "minimum" : 1
+          }
+        }
+      },
+      "MallSpuBatchSaleStatusRequest" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "saleStatus", "items" ],
+        "properties" : {
+          "saleStatus" : {
+            "type" : "string",
+            "enum" : [ "ON_SALE", "OFF_SALE" ]
+          },
+          "items" : {
+            "type" : "array",
+            "minItems" : 1,
+            "maxItems" : 100,
+            "items" : {
+              "$ref" : "#/components/schemas/MallSpuBatchSaleStatusItem"
+            }
+          }
+        }
+      },
+      "MallSpuBatchSaleStatusItemView" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "spuId", "success" ],
+        "properties" : {
+          "spuId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "success" : {
+            "type" : "boolean"
+          },
+          "errorCode" : {
+            "type" : [ "string", "null" ]
+          },
+          "errorMessage" : {
+            "type" : [ "string", "null" ]
+          },
+          "currentVersion" : {
+            "type" : [ "integer", "null" ]
+          }
+        }
+      },
+      "MallSpuBatchSaleStatusResponse" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "items", "successCount", "failedCount" ],
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/MallSpuBatchSaleStatusItemView"
+            }
+          },
+          "successCount" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "failedCount" : {
+            "type" : "integer",
+            "minimum" : 0
           }
         }
       },

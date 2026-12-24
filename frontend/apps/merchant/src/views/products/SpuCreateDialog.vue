@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, shallowRef, watch } from 'vue'
 import { ApiError } from '@ledgermall/api'
 import {
   Button,
@@ -13,10 +13,11 @@ import {
   Input,
   Select,
   SkuDraftListEditor,
+  SpecMatrixBuilder,
   toast,
   type SkuDraftItem,
 } from '@ledgermall/ui'
-import type { ItemType, ShippingTemplateDetailView, SpuDetailView } from '@/api/merchantClient'
+import type { ItemType, ShippingTemplateDetailView, SpuDetailView, SpecTemplateView } from '@/api/merchantClient'
 import { getMerchantApi } from '@/stores/auth'
 
 export interface FlatCategoryOption {
@@ -39,6 +40,8 @@ const emit = defineEmits<{
 
 const api = getMerchantApi()
 const createError = ref('')
+const specTemplates = shallowRef<SpecTemplateView[]>([])
+let templateLoaded = false
 const form = reactive({
   spuCode: '',
   categoryId: '',
@@ -86,8 +89,45 @@ watch(
     if (props.shippingTemplates.length === 0) {
       emit('request-shipping-templates')
     }
+    if (!templateLoaded) {
+      templateLoaded = true
+      api.listSpecTemplates().then((items) => { specTemplates.value = items }).catch(() => { templateLoaded = false })
+    }
   },
 )
+
+async function saveSpecTemplate(body: { name: string; dimensions: Array<{ name: string; values: string[] }> }) {
+  const created = await api.createSpecTemplate(body)
+  specTemplates.value = [created, ...specTemplates.value]
+  return created
+}
+
+async function previewSpecMatrix(body: Parameters<typeof api.previewSpecMatrix>[0]) {
+  const res = await api.previewSpecMatrix(body)
+  return {
+    combinationCount: res.combinationCount,
+    items: res.items.map((item) => ({
+      specKey: item.specKey,
+      spec: Object.fromEntries(Object.entries(item.spec).map(([k, v]) => [k, String(v)])),
+    })),
+  }
+}
+
+function applySpecMatrix(items: Array<{ spec: Record<string, string>; specKey: string }>) {
+  const base = emptySkuRow()
+  form.skus = items.map((item, idx) => {
+    const label = Object.values(item.spec).join(' / ')
+    return {
+      ...base,
+      skuCode: `${form.spuCode.trim() || 'SKU'}-${idx + 1}`,
+      skuName: label || `规格 ${idx + 1}`,
+      specLabel: label,
+      spec: item.spec,
+      initialStock: '0',
+    }
+  })
+  toast.info(`已套用 ${items.length} 个 SKU 规格草稿`)
+}
 
 function addSkuRow() {
   form.skus.push(emptySkuRow())
@@ -123,7 +163,7 @@ async function handleCreateSpu() {
     parsedSkus.push({
       skuCode: row.skuCode.trim(),
       skuName: row.skuName.trim(),
-      spec: row.specLabel.trim() ? { label: row.specLabel.trim() } : { label: row.skuName.trim() },
+      spec: row.spec ?? (row.specLabel.trim() ? { label: row.specLabel.trim() } : { label: row.skuName.trim() }),
       salePriceCents: row.salePriceCents,
       marketPriceCents: row.marketPriceCents ?? row.salePriceCents,
       costPriceCents: 0,
@@ -223,6 +263,12 @@ async function handleCreateSpu() {
           </div>
         </div>
 
+        <SpecMatrixBuilder
+          :templates="specTemplates"
+          :save-handler="saveSpecTemplate"
+          :preview-handler="previewSpecMatrix"
+          @apply="applySpecMatrix"
+        />
         <SkuDraftListEditor
           :skus="form.skus"
           title="SKU 规格与初始库存"

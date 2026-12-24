@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { reactive, ref, watch } from 'vue'
+import { reactive, ref, shallowRef, watch } from 'vue'
 import { ApiError } from '@ledgermall/api'
 import {
   Button,
@@ -13,10 +13,11 @@ import {
   Input,
   Select,
   SkuDraftListEditor,
+  SpecMatrixBuilder,
   toast,
   type SkuDraftItem,
 } from '@ledgermall/ui'
-import type { CategoryView, ItemType, ShippingTemplateDetailView } from '@/api/adminClient'
+import type { CategoryView, ItemType, ShippingTemplateDetailView, SpecTemplateView } from '@/api/adminClient'
 import { getAdminApi } from '@/stores/auth'
 
 const props = defineProps<{
@@ -32,6 +33,8 @@ const emit = defineEmits<{
 
 const api = getAdminApi()
 const createError = ref('')
+const specTemplates = shallowRef<SpecTemplateView[]>([])
+let templateLoaded = false
 const form = reactive({
   merchantId: '',
   spuCode: '',
@@ -70,6 +73,10 @@ watch(
     form.itemType = 'PHYSICAL'
     form.shippingTemplateId = ''
     form.skus = [emptySkuDraft()]
+    if (!templateLoaded) {
+      templateLoaded = true
+      api.listSpecTemplates().then((items) => { specTemplates.value = items }).catch(() => { templateLoaded = false })
+    }
   },
 )
 
@@ -81,6 +88,39 @@ watch(
     }
   },
 )
+
+async function saveSpecTemplate(body: { name: string; dimensions: Array<{ name: string; values: string[] }> }) {
+  const created = await api.createSpecTemplate(body)
+  specTemplates.value = [created, ...specTemplates.value]
+  return created
+}
+
+async function previewSpecMatrix(body: Parameters<typeof api.previewSpecMatrix>[0]) {
+  const res = await api.previewSpecMatrix(body)
+  return {
+    combinationCount: res.combinationCount,
+    items: res.items.map((item) => ({
+      specKey: item.specKey,
+      spec: Object.fromEntries(Object.entries(item.spec).map(([k, v]) => [k, String(v)])),
+    })),
+  }
+}
+
+function applySpecMatrix(items: Array<{ spec: Record<string, string>; specKey: string }>) {
+  const base = emptySkuDraft()
+  form.skus = items.map((item, idx) => {
+    const label = Object.values(item.spec).join(' / ')
+    return {
+      ...base,
+      skuCode: `${form.spuCode.trim() || 'SKU'}-${idx + 1}`,
+      skuName: label || `规格 ${idx + 1}`,
+      specLabel: label,
+      spec: item.spec,
+      initialStock: '0',
+    }
+  })
+  toast.info(`已套用 ${items.length} 个 SKU 规格草稿，可继续编辑价格与库存`)
+}
 
 function addDraftSku() {
   form.skus.push(emptySkuDraft())
@@ -114,7 +154,7 @@ async function handleCreateSpu() {
     builtSkus.push({
       skuCode: row.skuCode.trim(),
       skuName: row.skuName.trim(),
-      spec: { option: row.specLabel.trim() || '默认' },
+      spec: row.spec ?? { option: row.specLabel.trim() || '默认' },
       salePriceCents: row.salePriceCents,
       marketPriceCents: row.marketPriceCents ?? 0,
       costPriceCents: row.costPriceCents ?? 0,
@@ -205,6 +245,13 @@ async function handleCreateSpu() {
             <Input v-model="form.merchantId" placeholder="自营留空，多商户填商户ID" />
           </div>
         </div>
+
+        <SpecMatrixBuilder
+          :templates="specTemplates"
+          :save-handler="saveSpecTemplate"
+          :preview-handler="previewSpecMatrix"
+          @apply="applySpecMatrix"
+        />
 
         <SkuDraftListEditor
           :skus="form.skus"
