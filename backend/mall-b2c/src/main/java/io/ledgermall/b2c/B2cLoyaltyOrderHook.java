@@ -168,9 +168,12 @@ public final class B2cLoyaltyOrderHook implements OrderLifecycleHook {
                 WHERE tenant_id = ? AND member_id = ?
                 FOR UPDATE
                 """;
-        return query(conn,
-                        "INSERT IGNORE INTO mall_b2c_member_account (tenant_id, member_id) VALUES (?, ?)",
-                        tenantId, memberId)
+        // INSERT IGNORE takes a shared duplicate-key lock. Concurrent callers would
+        // then deadlock upgrading it to FOR UPDATE. Acquire an exclusive lock up front.
+        return query(conn, """
+                        INSERT INTO mall_b2c_member_account (tenant_id, member_id) VALUES (?, ?)
+                        ON DUPLICATE KEY UPDATE member_id = member_id
+                        """, tenantId, memberId)
                 .compose(ignored -> first(conn, selectSql, tenantId, memberId));
     }
 
