@@ -20,6 +20,7 @@ final class MediaLibrary {
     private static final String REFERENCES = """
             (SELECT COUNT(*) FROM mall_spu s WHERE s.tenant_id=a.tenant_id AND s.main_image_url=a.url)
             + (SELECT COUNT(*) FROM mall_ops_slot o WHERE o.tenant_id=a.tenant_id AND o.image_url=a.url)
+            + (SELECT COUNT(*) FROM mall_article_image i WHERE i.asset_id=a.id)
             """;
     private final String tenant;
     private final String type;

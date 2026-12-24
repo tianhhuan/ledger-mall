@@ -4328,6 +4328,109 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mall/articles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 公开已发布文章、公告与帮助（每页 10 条） */
+        get: operations["mallListArticles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/articles/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 公开已发布文章详情 */
+        get: operations["mallGetArticle"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/articles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 文章管理列表与全部分类 */
+        get: operations["mallAdminListArticles"];
+        put?: never;
+        /** 新建或修改图文草稿，已发布须先下架 */
+        post: operations["mallAdminSaveArticle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/articles/{id}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 发布或下架图文 */
+        put: operations["mallAdminChangeArticleStatus"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/article-categories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 新建或重命名分类 */
+        post: operations["mallAdminSaveArticleCategory"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/article-categories/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 删除未使用的文章分类 */
+        delete: operations["mallAdminDeleteArticleCategory"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mall/ops/slots": {
         parameters: {
             query?: never;
@@ -10540,6 +10643,44 @@ export interface components {
             level1Bps: number;
             level2Bps: number;
             freezeDays: number;
+        };
+        MallArticleCategory: {
+            id?: components["schemas"]["Id"];
+            name: string;
+        };
+        MallArticleBlocks: {
+            /** @enum {string} */
+            tag: "p" | "h2" | "strong" | "a" | "img";
+            text: string;
+            url?: string;
+        }[];
+        MallArticleDraft: {
+            id?: components["schemas"]["Id"];
+            version?: number;
+            title: string;
+            /** @enum {string} */
+            kind: "ARTICLE" | "NOTICE" | "HELP";
+            categoryId: components["schemas"]["Id"];
+            spuId?: components["schemas"]["Id"];
+            blocks: components["schemas"]["MallArticleBlocks"];
+        };
+        MallArticle: {
+            id: components["schemas"]["Id"];
+            version: number;
+            title: string;
+            /** @enum {string} */
+            kind: "ARTICLE" | "NOTICE" | "HELP";
+            /** @enum {string} */
+            status: "DRAFT" | "PUBLISHED" | "OFFLINE";
+            categoryId: components["schemas"]["Id"];
+            spuId?: components["schemas"]["Id"];
+            productUnavailable: boolean;
+            blocks: components["schemas"]["MallArticleBlocks"];
+        };
+        MallArticlePage: {
+            items: components["schemas"]["MallArticle"][];
+            categories: components["schemas"]["MallArticleCategory"][];
+            hasMore: boolean;
         };
         /** @enum {string} */
         MallOpsSlotType: "BANNER" | "KINGKONG" | "FEATURED" | "HOT_SEARCH";
@@ -20383,6 +20524,181 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MallDistributionOrderPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallListArticles: {
+        parameters: {
+            query?: {
+                kind?: "ARTICLE" | "NOTICE" | "HELP";
+                categoryId?: string;
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 公开列表 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallArticlePage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallGetArticle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 公开详情 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallArticle"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminListArticles: {
+        parameters: {
+            query?: {
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 管理列表 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallArticlePage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminSaveArticle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallArticleDraft"];
+            };
+        };
+        responses: {
+            /** @description 已保存 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallArticle"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminChangeArticleStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    status: "PUBLISHED" | "OFFLINE";
+                    version: number;
+                };
+            };
+        };
+        responses: {
+            /** @description 最新状态 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallArticle"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminSaveArticleCategory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallArticleCategory"];
+            };
+        };
+        responses: {
+            /** @description 已保存 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallArticleCategory"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminDeleteArticleCategory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已删除 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallDeleteResult"];
                 };
             };
             default: components["responses"]["Error"];

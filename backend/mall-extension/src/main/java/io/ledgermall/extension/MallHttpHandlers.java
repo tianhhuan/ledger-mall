@@ -40,6 +40,7 @@ import java.util.stream.Collectors;
 final class MallHttpHandlers {
     private final MallMemberProfileHandlers memberProfileHandlers;
     private final MallMemberSegmentHandlers memberSegmentHandlers;
+    private final MallArticleHandlers articles;
     private final MallMemberCouponGrantHandlers memberCouponGrantHandlers;
     private final MallMemberCatalogHandlers memberCatalogHandlers;
     private final MallTradeHandlers tradeHandlers;
@@ -142,6 +143,7 @@ final class MallHttpHandlers {
         this.memberOAuthHandlers = new MallMemberOAuthHandlers(
                 memberOAuthService, wechatOAuthClient, authenticator, redis, redisPrefix);
         this.memberSegmentHandlers = new MallMemberSegmentHandlers(pool);
+        this.articles = new MallArticleHandlers(pool);
         this.memberCouponGrantHandlers = new MallMemberCouponGrantHandlers(pool, vertx, couponService);
     }
 
@@ -149,6 +151,7 @@ final class MallHttpHandlers {
         Map<String, Function<RoutingContext, Future<?>>> operations = new LinkedHashMap<>();
         operations.putAll(memberProfileHandlers.handlers());
         operations.putAll(memberSegmentHandlers.handlers());
+        operations.putAll(articles.handlers());
         operations.putAll(memberCouponGrantHandlers.handlers());
         operations.putAll(memberCatalogHandlers.handlers());
         operations.putAll(tradeHandlers.handlers());

@@ -90,6 +90,15 @@ export const ADMIN_NAVIGATION: AdminNavGroup[] = [
         requiredPermission: 'mall:notification:read',
       },
       {
+        id: 'ops-articles',
+        title: '文章、公告与帮助',
+        path: '/ops/articles',
+        routeName: 'ops-articles',
+        icon: 'opsConfig',
+        requiredModule: 'mall',
+        requiredPermission: 'mall:ops-config:read',
+      },
+      {
         id: 'ops-slots-agreements',
         title: '首页运营位与协议',
         path: '/ops/slots-agreements',

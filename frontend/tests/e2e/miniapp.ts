@@ -2,6 +2,7 @@ import { expect, vi } from 'vitest'
 import { miniappApi } from '../../apps/miniapp/src/api/uniClient'
 import { installUni, mountDiscovery, mountPage, type UniRequest } from '../miniappHarness'
 import Checkout from '../../apps/miniapp/src/pages/checkout/index.vue'
+import Articles from '../../apps/miniapp/src/pages/articles/index.vue'
 import Addresses from '../../apps/miniapp/src/pages/member/addresses.vue'
 import Coupons from '../../apps/miniapp/src/pages/member/coupons.vue'
 import OrderDetail from '../../apps/miniapp/src/pages/orders/detail.vue'
@@ -67,6 +68,27 @@ export async function smokeMemberCheckout(harness: E2eHarness, skuId: string, te
   } finally {
     events.unload()
     wrapper.unmount()
+    vi.unstubAllGlobals()
+  }
+}
+
+export async function smokeArticles(harness: E2eHarness, id: string, spuId: string) {
+  const { uni } = installUni(transport(harness))
+  const page = mountPage(Articles, { kind: 'NOTICE' })
+  try {
+    await harness.waitUntil(() => page.wrapper.text().includes('G2 新品'), 'miniapp notice list')
+    await page.wrapper.get('.row').trigger('tap')
+    expect(uni.navigateTo).toHaveBeenCalledWith({ url: `/pages/articles/index?id=${id}&kind=NOTICE` })
+    const detail = mountPage(Articles, { id, kind: 'NOTICE' })
+    await harness.waitUntil(() => detail.wrapper.find('.product').exists(), 'miniapp article detail')
+    expect(detail.wrapper.text()).toContain('新品上市')
+    await detail.wrapper.get('.product').trigger('tap')
+    expect(uni.navigateTo).toHaveBeenLastCalledWith({ url: `/pages/product/detail?id=${spuId}` })
+    detail.events.hide()
+    await vi.waitFor(() => expect(detail.wrapper.text()).not.toContain('新品上市'))
+    detail.wrapper.unmount()
+  } finally {
+    page.wrapper.unmount()
     vi.unstubAllGlobals()
   }
 }

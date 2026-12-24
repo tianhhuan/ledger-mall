@@ -361,6 +361,21 @@ export function createAdminOpsApi({ client, tokenStore, fetchImpl, buildUrl }: A
       })
     },
 
+    async listArticles(page = 1) {
+      return unwrapData(await client.GET('/api/v1/mall/admin/articles', { params: { query: { page } } }))
+    },
+    async saveArticle(body: AdminSchemas['MallArticleDraft']) {
+      return unwrapData(await client.POST('/api/v1/mall/admin/articles', { body }))
+    },
+    async changeArticleStatus(id: string, version: number, status: 'PUBLISHED' | 'OFFLINE') {
+      return unwrapData(await client.PUT('/api/v1/mall/admin/articles/{id}/status', { params: { path: { id } }, body: { status, version } }))
+    },
+    async saveArticleCategory(body: AdminSchemas['MallArticleCategory']) {
+      return unwrapData(await client.POST('/api/v1/mall/admin/article-categories', { body }))
+    },
+    async deleteArticleCategory(id: string) {
+      return unwrapData(await client.DELETE('/api/v1/mall/admin/article-categories/{id}', { params: { path: { id } } }))
+    },
     // Light Ops Slots & Platform Agreements
     async listOpsSlots(query?: {
       slotType?: OpsSlotType

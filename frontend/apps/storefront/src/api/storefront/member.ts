@@ -136,6 +136,12 @@ export function createStorefrontMemberApi({ client, fetchImpl, buildUrl }: Store
       )
     },
 
+    async listArticles(query: { kind?: MallSchemas['MallArticle']['kind']; categoryId?: string; page: number }) {
+      return unwrapData(await client.GET('/api/v1/mall/articles', { params: { query } }))
+    },
+    async getArticle(id: string) {
+      return unwrapData(await client.GET('/api/v1/mall/articles/{id}', { params: { path: { id } } }))
+    },
     // Slice S3: Ops Slots & Platform Agreements
     async listStoreOpsSlots(slotType?: OpsSlotType): Promise<OpsSlotListResponse> {
       return unwrapData(

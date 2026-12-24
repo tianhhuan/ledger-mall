@@ -7,6 +7,10 @@
       }
     },
     {
+      "path": "pages/articles/index",
+      "style": { "navigationBarTitleText": "商城资讯与帮助" }
+    },
+    {
       "path": "pages/discover/index",
       "style": { "navigationBarTitleText": "分类与搜索" }
     },

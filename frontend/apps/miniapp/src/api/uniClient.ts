@@ -341,6 +341,15 @@ export function createMiniappClient(options: CreateMiniappClientOptions = {}) {
         }),
       )
     },
+    articleImage(url: string) {
+      return url.startsWith('/') ? baseUrl.replace(/\/+$/, '') + url : url
+    },
+    async listArticles(query: { kind?: B2b2cComponents['schemas']['MallArticle']['kind']; categoryId?: string; page: number }) {
+      return unwrapData(await client.GET('/api/v1/mall/articles', { params: { query } }))
+    },
+    async getArticle(id: string) {
+      return unwrapData(await client.GET('/api/v1/mall/articles/{id}', { params: { path: { id } } }))
+    },
     async listOpsSlots(slotType?: 'BANNER' | 'KINGKONG' | 'FEATURED' | 'HOT_SEARCH') {
       return unwrapData(
         await client.GET('/api/v1/mall/ops/slots', {

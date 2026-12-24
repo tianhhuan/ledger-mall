@@ -10,7 +10,7 @@ import {
   nodeHttpFetch,
   setMoneyInput,
 } from './harness'
-import { smokeDiscovery, smokeMemberCheckout, smokeMemberOrderJourney } from './miniapp'
+import { smokeArticles, smokeDiscovery, smokeMemberCheckout, smokeMemberOrderJourney } from './miniapp'
 
 describe('Path A (mall-app-b2c) Full-Stack Tri-Portal E2E', () => {
   let harness: E2eHarness | null = null
@@ -162,6 +162,22 @@ describe('Path A (mall-app-b2c) Full-Stack Tri-Portal E2E', () => {
     const library = await getAdminApi().listMedia({ page: 1, keyword: 'g1' })
     expect(library.items[0]?.references).toBe(2)
 
+    await admin.navigate('/ops/articles')
+    await harness.waitUntil(() => admin.wrapper.find('[placeholder="分类名称"]').exists() && !admin.wrapper.find('fieldset[disabled]').exists(), 'article categories')
+    await admin.wrapper.get('[placeholder="分类名称"]').setValue('上新')
+    await admin.wrapper.get('[data-testid="category-save"]').trigger('click')
+    await harness.waitUntil(() => admin.wrapper.text().includes('上新'), 'category saved')
+    await admin.wrapper.get('[placeholder="内容标题"]').setValue('G2 新品')
+    await admin.wrapper.get('[aria-label="内容类型"]').setValue('NOTICE')
+    await admin.wrapper.get('[placeholder="关联商品 ID（可选）"]').setValue(spuId)
+    await admin.wrapper.get('[placeholder="正文内容"]').setValue('新品上市')
+    await admin.wrapper.get('[data-testid="draft-save"]').trigger('click')
+    await harness.waitUntil(() => admin.wrapper.find('[data-testid="article-change"]').exists(), 'draft saved')
+    const articleId = auditor.findLastResponse<{ id: string }>('admin', 'POST', '/api/v1/mall/admin/articles')!.id
+    await admin.wrapper.get('[data-testid="article-change"]').trigger('click')
+    await harness.waitUntil(() => admin.wrapper.text().includes('已发布'), 'article published')
+    await smokeArticles(harness, articleId, spuId)
+
     await admin.navigate('/marketing/coupons')
     await harness.waitUntil(() => admin.wrapper.find('[data-testid="create-coupon-btn"]').exists(), 'create coupon btn')
     await admin.wrapper.get('[data-testid="create-coupon-btn"]').trigger('click')
@@ -200,7 +216,12 @@ describe('Path A (mall-app-b2c) Full-Stack Tri-Portal E2E', () => {
       'product card on home',
     )
     await smokeDiscovery(harness)
-    await storefront.navigate(`/products/${spuId}`)
+    await storefront.wrapper.get('a[href="/articles?kind=NOTICE"]').trigger('click')
+    await harness.waitUntil(() => storefront.wrapper.find('[data-testid="article-link"]').exists(), 'public notice list')
+    await storefront.wrapper.get('[data-testid="article-link"]').trigger('click')
+    await harness.waitUntil(() => storefront.wrapper.text().includes('新品上市'), 'notice detail')
+    expect(storefront.wrapper.get('[data-testid="article-product"]').attributes('href')).toBe(`/products/${spuId}`)
+    await storefront.wrapper.get('[data-testid="article-product"]').trigger('click')
     await harness.waitUntil(
       () => storefront.wrapper.find(`[data-testid="sku-option-${sku100Id}"]`).exists(),
       'sku option on product detail',

@@ -308,6 +308,11 @@ onMounted(() => {
 
 <template>
   <div class="space-y-6">
+    <nav class="flex gap-5 text-sm font-medium text-primary" aria-label="商城资讯">
+      <RouterLink to="/articles?kind=NOTICE">商城公告</RouterLink>
+      <RouterLink to="/articles?kind=ARTICLE">精选文章</RouterLink>
+      <RouterLink to="/articles?kind=HELP">帮助中心</RouterLink>
+    </nav>
     <!-- Hero / Search Banner -->
     <section class="rounded-2xl border border-border bg-card p-5 shadow-panel sm:p-6">
       <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">

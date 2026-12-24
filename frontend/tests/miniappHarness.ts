@@ -5,11 +5,12 @@ import Discover from '../apps/miniapp/src/pages/discover/index.vue'
 import Detail from '../apps/miniapp/src/pages/product/detail.vue'
 
 const hooks = vi.hoisted(() => ({
-  load: (_params: Record<string, string>) => {}, show: () => {}, bottom: () => {}, unload: () => {},
+  load: (_params: Record<string, string>) => {}, show: () => {}, hide: () => {}, bottom: () => {}, unload: () => {},
 }))
 vi.mock('@dcloudio/uni-app', () => ({
   onLoad: (fn: typeof hooks.load) => { hooks.load = fn },
   onShow: (fn: typeof hooks.show) => { hooks.show = fn },
+  onHide: (fn: typeof hooks.hide) => { hooks.hide = fn },
   onReachBottom: (fn: typeof hooks.bottom) => { hooks.bottom = fn },
   onUnload: (fn: typeof hooks.unload) => { hooks.unload = fn },
 }))
@@ -39,6 +40,7 @@ export function installUni(request: (req: UniRequest) => void) {
 export function mountPage(component: Component, query: Record<string, string> = {}) {
   hooks.load = () => {}
   hooks.show = () => {}
+  hooks.hide = () => {}
   hooks.unload = () => {}
   hooks.bottom = () => {}
   const wrapper = mount(component, {

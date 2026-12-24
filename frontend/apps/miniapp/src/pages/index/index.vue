@@ -5,6 +5,11 @@
       <view class="search-input" @tap="discover">浏览分类 · 搜索商品</view>
     </view>
 
+    <view class="section" style="display:flex;justify-content:space-around">
+      <navigator url="/pages/articles/index?kind=NOTICE">商城公告</navigator>
+      <navigator url="/pages/articles/index?kind=ARTICLE">精选文章</navigator>
+      <navigator url="/pages/articles/index?kind=HELP">帮助中心</navigator>
+    </view>
     <view v-if="slots.length > 0" class="section">
       <text class="section-title">精选运营位</text>
       <scroll-view scroll-x class="slot-scroll">

@@ -79,6 +79,12 @@ export const storefrontRoutes: RouteRecordRaw[] = [
         meta: { title: '分销推广', requiresAuth: true },
       },
       {
+        path: 'articles/:id?',
+        name: 'articles',
+        component: () => import('@/views/catalog/ArticlesView.vue'),
+        meta: { title: '商城资讯与帮助' },
+      },
+      {
         path: 'agreements/:code?',
         name: 'agreement',
         component: () => import('@/views/agreements/AgreementView.vue'),

@@ -651,6 +651,59 @@ final class MallSliceS1BRealDbTest {
 
     // ---- Helpers ----
 
+    private void verifyArticles(TestEnvironment env, String token, String url, String item, String privateUrl) throws Exception {
+        String categories = "/api/v1/mall/admin/article-categories";
+        String admin = "/api/v1/mall/admin/articles";
+        String published = "/api/v1/mall/articles";
+        String category = new JsonObject(assertStatus(200, send(env, "POST", categories, token,
+                new JsonObject().put("name", "G2"))).body()).getString("id");
+        JsonObject image = new JsonObject().put("tag", "img").put("text", "cover").put("url", privateUrl);
+        JsonObject draft = new JsonObject().put("title", "G2 notice").put("categoryId", category).put("kind", "NOTICE")
+                .put("spuId", "999999").put("blocks", new JsonArray().add(image)
+                        .add(new JsonObject().put("tag", "a").put("text", "<script>bad</script>").put("url", "javascript:alert(1)"))
+                        .add(new JsonObject().put("tag", "a").put("text", "safe").put("url", "https://example.org/help")));
+        assertStatus(400, send(env, "POST", admin, token, draft));
+        image.put("url", "https://example.org/foreign.png");
+        assertStatus(400, send(env, "POST", admin, token, draft));
+        image.put("url", url).put("tag", "script");
+        assertStatus(400, send(env, "POST", admin, token, draft));
+        image.put("tag", "img");
+        JsonObject saved = new JsonObject(assertStatus(200, send(env, "POST", admin, token, draft)).body());
+        CONTRACT_A.validateResponse(OPS_A.get("mallAdminSaveArticle"), saved);
+        String id = saved.getString("id");
+        String detail = published + "/" + id;
+        String state = admin + "/" + id + "/status";
+        assertStatus(409, send(env, "DELETE", categories + "/" + category, token, null));
+        assertStatus(409, send(env, "DELETE", item, token, null));
+        assertStatus(404, send(env, "GET", detail, null, null));
+        assertEquals(0, new JsonObject(assertStatus(200, send(env, "GET", published, null, null)).body()).getJsonArray("items").size());
+        JsonObject publish = new JsonObject().put("status", "PUBLISHED").put("version", 1);
+        assertStatus(200, send(env, "PUT", state, token, publish));
+        assertStatus(409, send(env, "PUT", state, token, publish));
+        HttpResponse<String> response = assertStatus(200, send(env, "GET", detail, null, null));
+        assertTrue(response.headers().firstValue("Cache-Control").orElseThrow().contains("no-store"));
+        JsonObject visible = new JsonObject(response.body());
+        CONTRACT_A.validateResponse(OPS_A.get("mallGetArticle"), visible);
+        assertFalse(visible.containsKey("spuId"));
+        assertTrue(visible.getBoolean("productUnavailable"));
+        assertFalse(response.body().contains("javascript:"));
+        assertFalse(response.body().contains("<script>"));
+        assertEquals("https://example.org/help", visible.getJsonArray("blocks").getJsonObject(2).getString("url"));
+        String filter = published + "?kind=NOTICE&categoryId=" + category;
+        JsonObject page = new JsonObject(assertStatus(200, send(env, "GET", filter, null, null)).body());
+        CONTRACT_A.validateResponse(OPS_A.get("mallListArticles"), page);
+        assertEquals(1, page.getJsonArray("items").size());
+        assertEquals(0, new JsonObject(assertStatus(200, send(env, "GET", filter + "&page=2", null, null)).body()).getJsonArray("items").size());
+        assertEquals(0, new JsonObject(assertStatus(200, send(env, "GET", published + "?kind=HELP", null, null)).body()).getJsonArray("items").size());
+        draft.put("id", id).put("version", 2);
+        assertStatus(409, send(env, "POST", admin, token, draft));
+        assertStatus(200, send(env, "PUT", state, token, new JsonObject().put("status", "OFFLINE").put("version", 2)));
+        assertStatus(404, send(env, "GET", detail, null, null));
+        assertEquals(0, new JsonObject(assertStatus(200, send(env, "GET", filter, null, null)).body()).getJsonArray("items").size());
+        draft.getJsonArray("blocks").remove(0);
+        assertStatus(200, send(env, "POST", admin, token, draft.put("version", 3)));
+    }
+
     private void verifyAdminLibrary(TestEnvironment env, String token, JsonObject asset, JsonObject ticket,
                                     JsonObject member) throws Exception {
         String library = "/api/v1/mall/admin/media/library";
@@ -676,6 +729,7 @@ final class MallSliceS1BRealDbTest {
         assertEquals(1, used.getJsonArray("items").getJsonObject(0).getInteger("references"));
         assertStatus(409, send(env, "DELETE", item, token, null));
         assertStatus(200, send(env, "DELETE", slots + "/" + created.getString("id"), token, null));
+        verifyArticles(env, token, url, item, member.getString("url"));
         assertStatus(200, send(env, "DELETE", item, token, null));
         assertStatus(404, send(env, "POST", slots, token, banner));
         assertStatus(404, send(env, "POST", "/api/v1/mall/admin/media/confirm", token,
