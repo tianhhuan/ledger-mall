@@ -124,6 +124,10 @@ final class MallFulfillmentJson {
     }
 
     static JsonObject afterSale(AfterSale as) {
+        var evidence = new JsonArray();
+        for (String url : as.evidenceUrls()) {
+            evidence.add(url);
+        }
         var json = new JsonObject()
                 .put("id", Long.toUnsignedString(as.id()))
                 .put("tenantId", as.tenantId())
@@ -137,6 +141,7 @@ final class MallFulfillmentJson {
                 .put("afterSaleType", as.afterSaleType().name())
                 .put("status", as.status().name())
                 .put("reasonCode", as.reasonCode())
+                .put("evidenceUrls", evidence)
                 .put("orderSettledSnapshot", as.orderSettledSnapshot())
                 .put("refundGoodsCents", as.refundGoodsCents())
                 .put("refundShippingCents", as.refundShippingCents())

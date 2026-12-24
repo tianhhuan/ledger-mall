@@ -7801,6 +7801,7 @@ export interface components {
             /** @default 0 */
             refundShippingCents?: number;
             restockOnRefund?: boolean | null;
+            evidenceUrls?: string[];
             items: components["schemas"]["MallApplyAfterSaleItemInput"][];
         };
         MallReturnShipmentRequest: {
@@ -7838,6 +7839,7 @@ export interface components {
             status: components["schemas"]["MallAfterSaleStatus"];
             reasonCode: string;
             description?: string | null;
+            evidenceUrls: string[];
             orderSettledSnapshot: boolean;
             refundGoodsCents: number;
             refundShippingCents: number;

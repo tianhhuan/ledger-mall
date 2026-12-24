@@ -1,12 +1,13 @@
 package io.ledgermall.core.model;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Objects;
 
 public record AfterSale(long id, String tenantId, String afterSaleNo, String idempotencyKey, String refundNo,
                         String refundChannel, long orderId, String orderNo, String payOrderNo,
                         long memberId, long merchantId, AfterSaleType afterSaleType, AfterSaleStatus status,
-                        String reasonCode, String description, boolean orderSettledSnapshot,
+                        String reasonCode, String description, List<String> evidenceUrls, boolean orderSettledSnapshot,
                         long refundGoodsCents, long refundShippingCents, long refundBuyerCents,
                         long refundPlatformPromoCents, long refundMerchantPromoCents,
                         long refundCommissionCents, long payableDeductCents, long receivableAdvanceCents,
@@ -30,7 +31,7 @@ public record AfterSale(long id, String tenantId, String afterSaleNo, String ide
                      String gatewayRefundNo, Long refundLedgerTxId, Instant refundedAt,
                      long version, Instant createdAt, Instant updatedAt) {
         this(id, tenantId, afterSaleNo, idempotencyKey, refundNo, null, orderId, orderNo, payOrderNo,
-                memberId, merchantId, afterSaleType, status, reasonCode, description,
+                memberId, merchantId, afterSaleType, status, reasonCode, description, List.of(),
                 orderSettledSnapshot, refundGoodsCents, refundShippingCents, refundBuyerCents,
                 refundPlatformPromoCents, refundMerchantPromoCents, refundCommissionCents,
                 payableDeductCents, receivableAdvanceCents, receivableAdvanceFlag, restockOnRefund,
@@ -49,6 +50,7 @@ public record AfterSale(long id, String tenantId, String afterSaleNo, String ide
         Objects.requireNonNull(afterSaleType, "afterSaleType");
         Objects.requireNonNull(status, "status");
         Objects.requireNonNull(reasonCode, "reasonCode");
+        evidenceUrls = evidenceUrls == null ? List.of() : List.copyOf(evidenceUrls);
         Objects.requireNonNull(createdAt, "createdAt");
         Objects.requireNonNull(updatedAt, "updatedAt");
     }

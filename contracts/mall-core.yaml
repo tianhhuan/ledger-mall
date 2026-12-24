@@ -7531,6 +7531,13 @@ components:
           type:
           - boolean
           - 'null'
+        evidenceUrls:
+          type: array
+          maxItems: 9
+          items:
+            type: string
+            minLength: 1
+            maxLength: 512
         items:
           type: array
           minItems: 1
@@ -7615,6 +7622,7 @@ components:
       - afterSaleType
       - status
       - reasonCode
+      - evidenceUrls
       - orderSettledSnapshot
       - refundGoodsCents
       - refundShippingCents
@@ -7663,6 +7671,10 @@ components:
           type:
           - string
           - 'null'
+        evidenceUrls:
+          type: array
+          items:
+            type: string
         orderSettledSnapshot:
           type: boolean
         refundGoodsCents:

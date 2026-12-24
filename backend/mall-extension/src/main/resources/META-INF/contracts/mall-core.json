@@ -9343,6 +9343,15 @@
           "restockOnRefund" : {
             "type" : [ "boolean", "null" ]
           },
+          "evidenceUrls" : {
+            "type" : "array",
+            "maxItems" : 9,
+            "items" : {
+              "type" : "string",
+              "minLength" : 1,
+              "maxLength" : 512
+            }
+          },
           "items" : {
             "type" : "array",
             "minItems" : 1,
@@ -9423,7 +9432,7 @@
       "MallAfterSaleView" : {
         "type" : "object",
         "additionalProperties" : false,
-        "required" : [ "id", "tenantId", "afterSaleNo", "idempotencyKey", "orderId", "orderNo", "payOrderNo", "memberId", "merchantId", "afterSaleType", "status", "reasonCode", "orderSettledSnapshot", "refundGoodsCents", "refundShippingCents", "refundBuyerCents", "refundPlatformPromoCents", "refundMerchantPromoCents", "refundCommissionCents", "restockOnRefund", "version", "createdAt", "updatedAt" ],
+        "required" : [ "id", "tenantId", "afterSaleNo", "idempotencyKey", "orderId", "orderNo", "payOrderNo", "memberId", "merchantId", "afterSaleType", "status", "reasonCode", "evidenceUrls", "orderSettledSnapshot", "refundGoodsCents", "refundShippingCents", "refundBuyerCents", "refundPlatformPromoCents", "refundMerchantPromoCents", "refundCommissionCents", "restockOnRefund", "version", "createdAt", "updatedAt" ],
         "properties" : {
           "id" : {
             "$ref" : "#/components/schemas/Id"
@@ -9469,6 +9478,12 @@
           },
           "description" : {
             "type" : [ "string", "null" ]
+          },
+          "evidenceUrls" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
           },
           "orderSettledSnapshot" : {
             "type" : "boolean"

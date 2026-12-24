@@ -394,6 +394,13 @@ final class MallTradeHandlers {
                 body.getString("afterSaleType"), AfterSaleType.class, "afterSaleType");
         long refundShippingCents = body.getLong("refundShippingCents", 0L);
         Boolean restockOnRefund = body.getBoolean("restockOnRefund");
+        JsonArray evidenceArray = body.getJsonArray("evidenceUrls");
+        List<String> evidenceUrls = new ArrayList<>(evidenceArray == null ? 0 : evidenceArray.size());
+        if (evidenceArray != null) {
+            for (int i = 0; i < evidenceArray.size(); i++) {
+                evidenceUrls.add(evidenceArray.getString(i));
+            }
+        }
         JsonArray itemsArray = body.getJsonArray("items");
         List<ApplyAfterSaleItemInput> items = new ArrayList<>(itemsArray == null ? 0 : itemsArray.size());
         if (itemsArray != null) {
@@ -413,6 +420,7 @@ final class MallTradeHandlers {
                 body.getString("description"),
                 refundShippingCents,
                 restockOnRefund,
+                evidenceUrls,
                 items)).map(MallJson::afterSaleDetail);
     }
 

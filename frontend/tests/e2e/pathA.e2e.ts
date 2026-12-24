@@ -8,7 +8,7 @@ import {
   nodeHttpFetch,
   setMoneyInput,
 } from './harness'
-import { smokeDiscovery, smokeMemberCheckout } from './miniapp'
+import { smokeDiscovery, smokeMemberCheckout, smokeMemberOrderJourney } from './miniapp'
 
 describe('Path A (mall-app-b2c) Full-Stack Tri-Portal E2E', () => {
   let harness: E2eHarness | null = null
@@ -275,6 +275,9 @@ describe('Path A (mall-app-b2c) Full-Stack Tri-Portal E2E', () => {
       'order status COMPLETED',
     )
 
+    // Miniapp full-stack order journey: parcel/tracks, evidence upload, after-sale cancel, completed-order review
+    await smokeMemberOrderJourney(harness, orderNo, 'SF-B2C-0001')
+
     await storefrontOrder.navigate('/loyalty')
     await harness.waitUntil(
       () => storefrontOrder.wrapper.find('[data-testid="loyalty-points-balance"]').exists(),
@@ -326,7 +329,8 @@ describe('Path A (mall-app-b2c) Full-Stack Tri-Portal E2E', () => {
     await asQtyInput.setValue('1')
     await storefrontOrder.wrapper.get('[data-testid="after-sale-submit-btn"]').trigger('click')
     await harness.waitUntil(
-      () => storefrontOrder.wrapper.find('[data-testid^="after-sale-status-"]').exists(),
+      () => storefrontOrder.wrapper.text().includes('平台审核中') &&
+        Boolean(auditor.findLastResponse('storefront', 'POST', '/api/v1/mall/after-sales')),
       'after sale card created',
     )
     const asApplied = auditor.findLastResponse<{

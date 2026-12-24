@@ -2,6 +2,7 @@ import 'whatwg-fetch'
 import {
   createRealmClient,
   createRealmTokenStore,
+  parseApiError,
   unwrapData,
   type B2b2cComponents,
   type B2b2cPaths,
@@ -92,14 +93,22 @@ export async function uniFetch(input: RequestInfo | URL, init?: RequestInit): Pr
   let url = typeof input === 'string' ? input : 'url' in input ? input.url : input.toString()
   let method = init?.method ?? 'GET'
   let headers = normalizeHeaders(init?.headers)
-  let body: string | undefined = typeof init?.body === 'string' ? init.body : undefined
+  let body: string | ArrayBuffer | undefined =
+    typeof init?.body === 'string'
+      ? init.body
+      : init?.body instanceof ArrayBuffer
+        ? init.body
+        : undefined
 
   if (typeof Request !== 'undefined' && input instanceof Request) {
     url = input.url
     method = input.method
     headers = { ...normalizeHeaders(input.headers), ...headers }
     if (body === undefined && input.method !== 'GET' && input.method !== 'HEAD') {
-      body = await input.clone().text()
+      const contentType = (headers['Content-Type'] ?? headers['content-type'] ?? '').toLowerCase()
+      body = contentType.startsWith('image/') || contentType.includes('pdf')
+        ? await input.clone().arrayBuffer()
+        : await input.clone().text()
     }
   }
 
@@ -190,6 +199,18 @@ type CreateOrderBody = NonNullable<
 
 type QuickBindBody = NonNullable<
   B2b2cPaths['/api/v1/mall/auth/wechat/quick-bind']['post']['requestBody']
+>['content']['application/json']
+
+type ApplyAfterSaleBody = NonNullable<
+  B2b2cPaths['/api/v1/mall/after-sales']['post']['requestBody']
+>['content']['application/json']
+
+type ReturnShipmentBody = NonNullable<
+  B2b2cPaths['/api/v1/mall/after-sales/{afterSaleNo}/return-shipment']['post']['requestBody']
+>['content']['application/json']
+
+type CreateReviewBody = NonNullable<
+  B2b2cPaths['/api/v1/mall/orders/{orderNo}/reviews']['post']['requestBody']
 >['content']['application/json']
 
 export function createMiniappClient(options: CreateMiniappClientOptions = {}) {
@@ -332,6 +353,70 @@ export function createMiniappClient(options: CreateMiniappClientOptions = {}) {
     },
     async bindings() {
       return unwrapData(await client.GET('/api/v1/mall/members/me/oauth-bindings'))
+    },
+    async listOrderShipments(orderNo: string) {
+      return unwrapData(await client.GET('/api/v1/mall/orders/{orderNo}/shipments', {
+        params: { path: { orderNo } },
+      }))
+    },
+    async getShipmentTracks(orderNo: string, shipmentNo: string, refresh = false) {
+      return unwrapData(await client.GET('/api/v1/mall/orders/{orderNo}/shipments/{shipmentNo}/tracks', {
+        params: { path: { orderNo, shipmentNo }, query: refresh ? { refresh: true } : undefined },
+      }))
+    },
+    async listAfterSales(query: { orderNo?: string; page?: number; pageSize?: number } = {}) {
+      return unwrapData(await client.GET('/api/v1/mall/after-sales', {
+        params: { query: { page: 1, pageSize: 20, ...query } },
+      }))
+    },
+    async getAfterSale(afterSaleNo: string) {
+      return unwrapData(await client.GET('/api/v1/mall/after-sales/{afterSaleNo}', {
+        params: { path: { afterSaleNo } },
+      }))
+    },
+    async applyAfterSale(body: ApplyAfterSaleBody) {
+      return unwrapData(await client.POST('/api/v1/mall/after-sales', { body }))
+    },
+    async cancelAfterSale(afterSaleNo: string) {
+      return unwrapData(await client.POST('/api/v1/mall/after-sales/{afterSaleNo}/cancel', {
+        params: { path: { afterSaleNo } },
+      }))
+    },
+    async submitReturnShipment(afterSaleNo: string, body: ReturnShipmentBody) {
+      return unwrapData(await client.POST('/api/v1/mall/after-sales/{afterSaleNo}/return-shipment', {
+        params: { path: { afterSaleNo } },
+        body,
+      }))
+    },
+    async listMyReviews(query: { orderNo?: string; page?: number; pageSize?: number } = {}) {
+      return unwrapData(await client.GET('/api/v1/mall/reviews/me', {
+        params: { query: { page: 1, pageSize: 20, ...query } },
+      }))
+    },
+    async createOrderReview(orderNo: string, body: CreateReviewBody) {
+      return unwrapData(await client.POST('/api/v1/mall/orders/{orderNo}/reviews', {
+        params: { path: { orderNo } },
+        body,
+      }))
+    },
+    async uploadMedia(data: ArrayBuffer, fileName: string, contentType: string, bizFolder = 'after-sales') {
+      const token = tokenStore.getAccessToken()
+      const headers: Record<string, string> = {
+        Accept: 'application/json',
+        'Content-Type': contentType,
+        'X-File-Name': encodeURIComponent(fileName),
+        'X-Tenant-Id': tenantId,
+      }
+      if (token) headers.Authorization = `Bearer ${token}`
+      const url = `${baseUrl.replace(/\/+$/, '')}/api/v1/mall/media/stream-upload?bizFolder=${encodeURIComponent(bizFolder)}`
+      const res = await uniFetch(url, { method: 'POST', headers, body: data })
+      const text = await res.text()
+      let parsed: unknown = null
+      if (text) {
+        try { parsed = JSON.parse(text) } catch { parsed = { message: text } }
+      }
+      if (!res.ok) throw parseApiError(res.status, parsed)
+      return parsed as B2b2cComponents['schemas']['MallMediaAssetView']
     },
     async previewOrder(body: OrderPreviewBody) {
       return unwrapData(

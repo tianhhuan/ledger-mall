@@ -27,7 +27,7 @@ final class AfterSaleRepository {
     private static final String AFTER_SALE_COLUMNS = """
             id, tenant_id, after_sale_no, idempotency_key, refund_no, refund_channel, order_id, order_no,
             pay_order_no, member_id, merchant_id, after_sale_type, status, reason_code, description,
-            order_settled_snapshot, refund_goods_cents, refund_shipping_cents, refund_buyer_cents,
+            evidence_urls_json, order_settled_snapshot, refund_goods_cents, refund_shipping_cents, refund_buyer_cents,
             refund_platform_promo_cents, refund_merchant_promo_cents, refund_commission_cents,
             payable_deduct_cents, receivable_advance_cents, receivable_advance_flag,
             restock_on_refund, return_carrier_code, return_tracking_no, return_shipped_at,
@@ -108,23 +108,27 @@ final class AfterSaleRepository {
                                       String idempotencyKey, long orderId, String orderNo, String payOrderNo,
                                       long memberId, long merchantId, AfterSaleType afterSaleType,
                                       AfterSaleStatus status, String reasonCode, String description,
+                                      List<String> evidenceUrls,
                                       boolean orderSettledSnapshot, long refundGoodsCents,
                                       long refundShippingCents, long refundBuyerCents,
                                       long refundPlatformPromoCents, long refundMerchantPromoCents,
                                       boolean restockOnRefund, Instant merchantDeadlineAt) {
         var now = now();
+        String evidenceJson = evidenceUrls == null || evidenceUrls.isEmpty()
+                ? null : encodeJsonArray(evidenceUrls);
         return query(conn, """
                 INSERT INTO mall_after_sale
                     (tenant_id, after_sale_no, idempotency_key, order_id, order_no, pay_order_no,
                      member_id, merchant_id, after_sale_type, status, reason_code, description,
-                     order_settled_snapshot, refund_goods_cents, refund_shipping_cents, refund_buyer_cents,
-                     refund_platform_promo_cents, refund_merchant_promo_cents, refund_commission_cents,
-                     restock_on_refund, merchant_deadline_at, version, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 1, ?, ?)
+                     evidence_urls_json, order_settled_snapshot, refund_goods_cents, refund_shipping_cents,
+                     refund_buyer_cents, refund_platform_promo_cents, refund_merchant_promo_cents,
+                     refund_commission_cents, restock_on_refund, merchant_deadline_at, version,
+                     created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 1, ?, ?)
                 """, tenantId, afterSaleNo, idempotencyKey, orderId, orderNo, payOrderNo,
                 memberId, merchantId, afterSaleType.name(), status.name(), reasonCode, description,
-                orderSettledSnapshot ? 1 : 0, refundGoodsCents, refundShippingCents, refundBuyerCents,
-                refundPlatformPromoCents, refundMerchantPromoCents, restockOnRefund ? 1 : 0,
+                evidenceJson, orderSettledSnapshot ? 1 : 0, refundGoodsCents, refundShippingCents,
+                refundBuyerCents, refundPlatformPromoCents, refundMerchantPromoCents, restockOnRefund ? 1 : 0,
                 utc(merchantDeadlineAt), now, now)
                 .compose(res -> findById(conn, tenantId, insertedId(res)));
     }
@@ -403,6 +407,7 @@ final class AfterSaleRepository {
                 AfterSaleStatus.valueOf(row.getString("status")),
                 row.getString("reason_code"),
                 row.getString("description"),
+                jsonStringList(row, "evidence_urls_json") == null ? List.of() : jsonStringList(row, "evidence_urls_json"),
                 row.getInteger("order_settled_snapshot") != 0,
                 row.getLong("refund_goods_cents"),
                 row.getLong("refund_shipping_cents"),

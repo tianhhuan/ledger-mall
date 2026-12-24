@@ -18,7 +18,7 @@ export interface UniRequest {
   url: string
   method: string
   header: Record<string, string>
-  data?: string
+  data?: string | ArrayBuffer
   success: (res: { statusCode: number; data: unknown }) => void
   fail: (error: { errMsg: string }) => void
 }

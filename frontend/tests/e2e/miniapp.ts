@@ -4,6 +4,7 @@ import { installUni, mountDiscovery, mountPage, type UniRequest } from '../minia
 import Checkout from '../../apps/miniapp/src/pages/checkout/index.vue'
 import Addresses from '../../apps/miniapp/src/pages/member/addresses.vue'
 import Coupons from '../../apps/miniapp/src/pages/member/coupons.vue'
+import OrderDetail from '../../apps/miniapp/src/pages/orders/detail.vue'
 import { formatCents } from '@ledgermall/api'
 import { nodeHttpFetch, type E2eHarness } from './harness'
 
@@ -102,6 +103,47 @@ export async function smokeDiscovery(harness: E2eHarness) {
   } finally {
     events.unload()
     list.unmount()
+    vi.unstubAllGlobals()
+  }
+}
+
+export async function smokeMemberOrderJourney(harness: E2eHarness, orderNo: string, trackingNo?: string) {
+  const { uni } = installUni(transport(harness))
+  const token = harness.storage.getItem('lm_member_access_token')
+  if (!token) throw new Error('Missing member session')
+  miniappApi.tokenStore.setSession({ accessToken: token })
+  Object.assign(uni, {
+    chooseImage: (opts: { success: (r: { tempFilePaths: string[]; tempFiles: Array<{ path: string; name: string }> }) => void }) =>
+      opts.success({ tempFilePaths: ['/tmp/proof.png'], tempFiles: [{ path: '/tmp/proof.png', name: 'proof.png' }] }),
+    getFileSystemManager: () => ({
+      readFile: (opts: { success: (r: { data: ArrayBuffer }) => void }) =>
+        opts.success({ data: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]).buffer }),
+    }),
+  })
+  const { wrapper, events } = mountPage(OrderDetail, { orderNo })
+  try {
+    await harness.waitUntil(() => wrapper.find('.item-row').exists() && wrapper.find('.shipment').exists(), 'miniapp order detail')
+    if (trackingNo) expect(wrapper.text()).toContain(trackingNo)
+    await wrapper.get('.shipment .track-btn').trigger('tap')
+    await harness.waitUntil(() => wrapper.find('.tracks').exists(), 'miniapp shipment tracks')
+    await wrapper.get('.apply-open').trigger('tap')
+    await harness.waitUntil(() => wrapper.find('.apply-qty').exists(), 'miniapp apply after-sale form')
+    await wrapper.findAll('.apply-qty')[0]!.setValue('1')
+    await wrapper.get('.evidence-pick').trigger('tap')
+    await harness.waitUntil(() => wrapper.find('.evidence-item').exists(), 'miniapp evidence uploaded')
+    await wrapper.get('.apply-submit').trigger('tap')
+    await harness.waitUntil(() => wrapper.findAll('.after-sale').length > 0, 'miniapp after-sale created')
+    const created = wrapper.findAll('.after-sale')[0]!
+    await created.get('.cancel-btn').trigger('tap')
+    await harness.waitUntil(() => wrapper.findAll('.after-sale')[0]?.text().includes('CANCELLED') ?? false, 'miniapp after-sale cancelled')
+    await harness.waitUntil(() => wrapper.find('.review-open').exists(), 'miniapp review action')
+    await wrapper.get('.review-open').trigger('tap')
+    await wrapper.get('.review-content').setValue('小程序真实全栈评价')
+    await wrapper.get('.review-submit').trigger('tap')
+    await harness.waitUntil(() => wrapper.find('.mine-review').exists() && wrapper.text().includes('小程序真实全栈评价'), 'miniapp review submitted')
+  } finally {
+    events.unload()
+    wrapper.unmount()
     vi.unstubAllGlobals()
   }
 }

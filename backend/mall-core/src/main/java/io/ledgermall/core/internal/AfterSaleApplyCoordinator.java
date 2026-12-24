@@ -81,13 +81,19 @@ final class AfterSaleApplyCoordinator {
             require(command.afterSaleType() != null, "afterSaleType", "afterSaleType is required");
             String reasonCode = requireNonBlank(command.reasonCode(), "reasonCode", 64);
             String description = normalizeOptional(command.description(), "description", 500);
+            List<String> evidenceUrls = validateEvidenceUrls(command.evidenceUrls());
             require(command.refundShippingCents() >= 0, "refundShippingCents",
                     "refundShippingCents must be >= 0");
             boolean restockOnRefund = command.restockOnRefund() == null || command.restockOnRefund();
             List<ApplyAfterSaleItemInput> sortedInputs = validateAndSortApplyItems(command.items());
 
-            String afterSaleNo = idGenerator.nextId("AS");
-            return pool.withTransaction(conn ->
+            return repository.findByIdempotencyKey(pool, scope.tenantId(), memberId, idempotencyKey)
+                    .compose(existing -> {
+                        if (existing != null) {
+                            return support.loadDetail(pool, scope.tenantId(), existing, true);
+                        }
+                        String afterSaleNo = idGenerator.nextId("AS");
+                        return pool.withTransaction(conn ->
                             // Lock order 1: mall_order FOR UPDATE
                             orderRepository.lockOrderByNo(conn, scope.tenantId(), orderNo).compose(order -> {
                                 if (order == null || order.memberId() != memberId) {
@@ -114,25 +120,39 @@ final class AfterSaleApplyCoordinator {
                                                             .compose(existingAsItems -> executeApplyInsideTx(
                                                                     conn, scope, memberId, afterSaleNo, idempotencyKey,
                                                                     command.afterSaleType(), reasonCode, description,
-                                                                    command.refundShippingCents(), restockOnRefund,
+                                                                    evidenceUrls, command.refundShippingCents(), restockOnRefund,
                                                                     sortedInputs, order, orderItems,
                                                                     existingAsList, existingAsItems));
                                                 }));
                             }))
-                    .recover(cause -> {
-                        if (cause instanceof DuplicateAfterSaleIdemSignal) {
-                            // Constraint 3: ROLLBACK first, then fresh read-only query
-                            return replayAfterRollback(scope.tenantId(), memberId, idempotencyKey);
-                        }
-                        return Future.failedFuture(cause);
+                            .recover(cause -> {
+                                if (cause instanceof DuplicateAfterSaleIdemSignal) {
+                                    // Constraint 3: ROLLBACK first, then fresh read-only query
+                                    return replayAfterRollback(scope.tenantId(), memberId, idempotencyKey);
+                                }
+                                return Future.failedFuture(cause);
+                            });
                     });
         });
+    }
+
+    private static List<String> validateEvidenceUrls(List<String> raw) {
+        if (raw == null || raw.isEmpty()) {
+            return List.of();
+        }
+        require(raw.size() <= 9, "evidenceUrls", "evidenceUrls allows at most 9 items");
+        var out = new ArrayList<String>(raw.size());
+        for (String value : raw) {
+            out.add(requireNonBlank(value, "evidenceUrls", 512));
+        }
+        return List.copyOf(out);
     }
 
     private Future<AfterSaleDetail> executeApplyInsideTx(
             SqlConnection conn, MallScope scope, long memberId,
             String afterSaleNo, String idempotencyKey, AfterSaleType afterSaleType,
-            String reasonCode, String description, long reqShippingCents, boolean restockOnRefund,
+            String reasonCode, String description, List<String> evidenceUrls,
+            long reqShippingCents, boolean restockOnRefund,
             List<ApplyAfterSaleItemInput> sortedInputs, MallOrder order, List<OrderItem> orderItems,
             List<AfterSale> existingAsList, List<AfterSaleItem> existingAsItems) {
         var orderItemsById = new LinkedHashMap<Long, OrderItem>(orderItems.size());
@@ -255,7 +275,7 @@ final class AfterSaleApplyCoordinator {
                     return repository.insertAfterSale(
                                     conn, scope.tenantId(), afterSaleNo, idempotencyKey, order.id(),
                                     order.orderNo(), order.payOrderNo(), memberId, order.merchantId(),
-                                    afterSaleType, initialStatus, reasonCode, description,
+                                    afterSaleType, initialStatus, reasonCode, description, evidenceUrls,
                                     settledSnapshot, finalRefundGoods, reqShippingCents, refundBuyerCents,
                                     finalRefundPlatPromo, finalRefundMchPromo, restockOnRefund,
                                     merchantDeadlineAt)

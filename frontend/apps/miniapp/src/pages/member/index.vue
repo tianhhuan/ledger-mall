@@ -22,6 +22,7 @@ import { useMemberPage } from '../../utils/memberPage'
 const entries = [
   { label: '收货地址', path: 'addresses' }, { label: '我的收藏', path: 'favorites' },
   { label: '领券中心', path: 'coupons' }, { label: '我的优惠券', path: 'coupons?mine=1' },
+  { label: '我的评价', path: 'reviews' },
 ]
 const member = ref<Awaited<ReturnType<typeof api.currentMember>>>()
 const masked = computed(() => member.value?.mobile.replace(/^(\d{3})\d+(\d{4})$/, '$1****$2'))
