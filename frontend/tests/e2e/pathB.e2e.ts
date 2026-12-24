@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { getAdminApi } from '@admin/stores/auth'
 import { createB2b2cAdminApi } from '@admin/api/b2b2cApi'
 import { getMerchantApi } from '@merchant/stores/auth'
+import { uploadAndPick } from './media'
 import { getStorefrontApi } from '@storefront/stores/auth'
 import {
   clickEnabled,
@@ -95,6 +96,7 @@ async function createMerchantProductUi(
       return el.find(`option[value="${opts.shippingTemplateId}"]`).exists()
     }, `shipping template option ${opts.shippingTemplateId}`)
   }
+  const cover = opts.spuCode === 'SPU-A-CAT1' ? await uploadAndPick(harness, ctx) : undefined
   await ctx.wrapper.get('[data-testid="create-spu-code"]').setValue(opts.spuCode)
   await ctx.wrapper.get('[data-testid="create-spu-category"]').setValue(opts.categoryId)
   await ctx.wrapper.get('[data-testid="create-spu-title"]').setValue(opts.title)
@@ -109,6 +111,10 @@ async function createMerchantProductUi(
     () => ctx.wrapper.find(`[data-testid="publish-spu-${opts.spuCode}"]`).exists(),
     `publish btn for ${opts.spuCode}`,
   )
+  if (cover) {
+    const product = harness.auditor.findLastResponse<{ spu: { mainImageUrl: string } }>('merchant', 'POST', '/api/v1/mall/merchant/spus')
+    expect(product?.spu.mainImageUrl).toBe(cover)
+  }
   await clickEnabled(harness, ctx.wrapper, `[data-testid="publish-spu-${opts.spuCode}"]`, `publish ${opts.spuCode}`)
   await harness.waitUntil(
     () => ctx.wrapper.find(`[data-testid="spu-audit-${opts.spuCode}"]`).text().includes('待审核'),

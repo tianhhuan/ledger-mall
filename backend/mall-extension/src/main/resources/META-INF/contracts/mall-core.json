@@ -1886,6 +1886,125 @@
         }
       }
     },
+    "/api/v1/mall/admin/media/library" : {
+      "get" : {
+        "operationId" : "mallAdminListMediaLibrary",
+        "x-extension" : true,
+        "x-permission" : "mall:media:write",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "keyword",
+          "in" : "query",
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 100
+          }
+        }, {
+          "name" : "category",
+          "in" : "query",
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 64
+          }
+        }, {
+          "name" : "page",
+          "in" : "query",
+          "schema" : {
+            "type" : "integer",
+            "minimum" : 1,
+            "maximum" : 1000000
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallMediaLibraryPage"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/admin/media/library/{id}" : {
+      "put" : {
+        "operationId" : "mallAdminCategorizeMedia",
+        "x-extension" : true,
+        "x-permission" : "mall:media:write",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/Id"
+          }
+        } ],
+        "requestBody" : {
+          "required" : true,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MallMediaCategory"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallMediaCategory"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      },
+      "delete" : {
+        "operationId" : "mallAdminDeleteMedia",
+        "x-extension" : true,
+        "x-permission" : "mall:media:write",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/Id"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallDeleteResult"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/api/v1/mall/admin/media/presign" : {
       "post" : {
         "operationId" : "mallAdminPresignMedia",
@@ -12118,6 +12237,60 @@
           },
           "pageSize" : {
             "$ref" : "#/components/schemas/PageSize"
+          }
+        }
+      },
+      "MallMediaCategory" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "category" ],
+        "properties" : {
+          "category" : {
+            "type" : "string",
+            "minLength" : 1,
+            "maxLength" : 64
+          }
+        }
+      },
+      "MallMediaLibraryPage" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "items", "hasMore", "categories" ],
+        "properties" : {
+          "hasMore" : {
+            "type" : "boolean"
+          },
+          "categories" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "additionalProperties" : false,
+              "required" : [ "id", "fileName", "url", "category", "references" ],
+              "properties" : {
+                "id" : {
+                  "$ref" : "#/components/schemas/Id"
+                },
+                "fileName" : {
+                  "type" : "string"
+                },
+                "url" : {
+                  "type" : "string"
+                },
+                "category" : {
+                  "type" : "string"
+                },
+                "references" : {
+                  "type" : "integer",
+                  "minimum" : 0
+                }
+              }
+            }
           }
         }
       },

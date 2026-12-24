@@ -1,4 +1,4 @@
-import { parseApiError, unwrapData } from '@ledgermall/api'
+import { parseApiError, unwrapData, uploadLibraryImage, type MediaQuery } from '@ledgermall/api'
 import type { AdminApiContext, AdminSchemas } from './shared'
 
 // Categories
@@ -197,6 +197,18 @@ export function createAdminCatalogApi({ client, tokenStore, fetchImpl, buildUrl 
     },
 
     // Media
+    async listMedia(query: MediaQuery) {
+      return unwrapData(await client.GET('/api/v1/mall/admin/media/library', { params: { query } }))
+    },
+    async categorizeMedia(id: string, category: string) {
+      return unwrapData(await client.PUT('/api/v1/mall/admin/media/library/{id}', { params: { path: { id } }, body: { category } }))
+    },
+    async deleteMedia(id: string) {
+      return unwrapData(await client.DELETE('/api/v1/mall/admin/media/library/{id}', { params: { path: { id } } }))
+    },
+    uploadImage(file: File) {
+      return uploadLibraryImage(file, this.presignMedia, this.confirmMedia, fetchImpl, buildUrl)
+    },
     async presignMedia(body: MediaPresignRequest): Promise<MediaPresignResponse> {
       return unwrapData(await client.POST('/api/v1/mall/admin/media/presign', { body }))
     },

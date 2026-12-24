@@ -12,6 +12,7 @@ import {
   DialogTitle,
   IdempotentButton,
   Input,
+  MediaPicker,
   Select,
   toast,
 } from '@ledgermall/ui'
@@ -38,6 +39,7 @@ const form = reactive({
   categoryId: '',
   title: '',
   subtitle: '',
+  mainImageUrl: '',
   itemType: 'PHYSICAL' as ItemType,
   shippingTemplateId: '',
   version: 0,
@@ -61,6 +63,7 @@ watch(
     form.categoryId = spu.categoryId
     form.title = spu.title
     form.subtitle = spu.subtitle ?? ''
+    form.mainImageUrl = spu.mainImageUrl ?? ''
     form.itemType = spu.itemType
     form.shippingTemplateId = spu.shippingTemplateId ?? ''
     form.version = spu.version
@@ -83,6 +86,7 @@ async function handleUpdateSpu() {
       categoryId: form.categoryId.trim(),
       title: form.title.trim(),
       subtitle: form.subtitle.trim() || null,
+      mainImageUrl: form.mainImageUrl || null,
       itemType: form.itemType,
       shippingTemplateId: form.shippingTemplateId.trim() || null,
       attributes: props.editingSpu.attributes ?? null,
@@ -162,6 +166,7 @@ async function handleUpdateSpu() {
         </p>
       </div>
 
+      <MediaPicker v-model="form.mainImageUrl" :api="api" aria-label="商品主图" />
       <DialogFooter>
         <Button type="button" variant="outline" @click="emit('update:open', false)">取消</Button>
         <IdempotentButton data-testid="edit-spu-submit" :action="handleUpdateSpu">

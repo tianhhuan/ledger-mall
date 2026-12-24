@@ -144,6 +144,9 @@ final class MallContractTest {
             "mallConfirmMedia",
             "mallAdminPresignMedia",
             "mallAdminConfirmMedia",
+            "mallAdminListMediaLibrary",
+            "mallAdminCategorizeMedia",
+            "mallAdminDeleteMedia",
             "mallGetMyShipmentTracks",
             "mallAdminGetShipmentTracks",
             // Slice S2 reviews, guarantees, financial overview & streaming CSV export (14 endpoints)
@@ -325,6 +328,9 @@ final class MallContractTest {
             "mallMerchantGetShipmentTracks",
             "mallMerchantPresignMedia",
             "mallMerchantConfirmMedia",
+            "mallMerchantListMediaLibrary",
+            "mallMerchantCategorizeMedia",
+            "mallMerchantDeleteMedia",
             // Slice S2 merchant governance, deposit, shop categories, reviews, settlement cancel & exports (19 endpoints)
             "mallAdminUpdateMerchantGovernance",
             "mallAdminGetMerchantDeposit",
@@ -396,7 +402,7 @@ final class MallContractTest {
         List<Contract.Operation> mallOps = merged.operations().stream()
                 .filter(op -> op.extension() && op.path().startsWith("/api/v1/mall/"))
                 .toList();
-        assertEquals(216, mallOps.size());
+        assertEquals(219, mallOps.size());
         Set<String> expectedPathA = new java.util.HashSet<>(EXPECTED_OPERATIONS);
         expectedPathA.addAll(EXPECTED_B2C_OPERATIONS);
         assertEquals(expectedPathA, mallOps.stream().map(Contract.Operation::id).collect(Collectors.toSet()));
@@ -550,6 +556,9 @@ final class MallContractTest {
         assertSecured(byId.get("mallConfirmMedia"), "mallBearerAuth", null);
         assertSecured(byId.get("mallAdminPresignMedia"), "bearerAuth", "mall:media:write");
         assertSecured(byId.get("mallAdminConfirmMedia"), "bearerAuth", "mall:media:write");
+        assertSecured(byId.get("mallAdminListMediaLibrary"), "bearerAuth", "mall:media:write");
+        assertSecured(byId.get("mallAdminCategorizeMedia"), "bearerAuth", "mall:media:write");
+        assertSecured(byId.get("mallAdminDeleteMedia"), "bearerAuth", "mall:media:write");
         assertSecured(byId.get("mallGetMyShipmentTracks"), "mallBearerAuth", null);
         assertSecured(byId.get("mallAdminGetShipmentTracks"), "bearerAuth", "mall:shipment:read");
 
@@ -749,7 +758,7 @@ final class MallContractTest {
         List<Contract.Operation> mallOps = mergedB2b2c.operations().stream()
                 .filter(op -> op.extension() && op.path().startsWith("/api/v1/mall/"))
                 .toList();
-        assertEquals(304, mallOps.size());
+        assertEquals(310, mallOps.size());
 
         Set<String> expectedAll = new java.util.HashSet<>(EXPECTED_OPERATIONS);
         expectedAll.addAll(EXPECTED_B2B2C_OPERATIONS);
@@ -823,6 +832,9 @@ final class MallContractTest {
         assertSecured(byId.get("mallMerchantGetShipmentTracks"), "merchantBearerAuth", null);
         assertSecured(byId.get("mallMerchantPresignMedia"), "merchantBearerAuth", null);
         assertSecured(byId.get("mallMerchantConfirmMedia"), "merchantBearerAuth", null);
+        assertSecured(byId.get("mallMerchantListMediaLibrary"), "merchantBearerAuth", null);
+        assertSecured(byId.get("mallMerchantCategorizeMedia"), "merchantBearerAuth", null);
+        assertSecured(byId.get("mallMerchantDeleteMedia"), "merchantBearerAuth", null);
 
         // Slice S2 routes (19 endpoints)
         assertSecured(byId.get("mallAdminUpdateMerchantGovernance"), "bearerAuth", "mall:merchant:write");

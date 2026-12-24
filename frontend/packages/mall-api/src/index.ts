@@ -1,5 +1,6 @@
 export * from './client'
 export * from './utils'
 export * from './modules'
+export * from './media'
 export type { paths as B2cPaths, components as B2cComponents } from './generated/b2c'
 export type { paths as B2b2cPaths, components as B2b2cComponents } from './generated/b2b2c'

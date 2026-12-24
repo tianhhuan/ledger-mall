@@ -13,6 +13,7 @@ import io.ledgermall.core.spi.ObjectStoragePort;
 import io.ledgermall.core.spi.ObjectStoragePort.PresignedUpload;
 import io.vertx.core.Future;
 import io.vertx.core.buffer.Buffer;
+import io.vertx.core.json.JsonObject;
 import io.vertx.sqlclient.Pool;
 import java.time.Duration;
 import java.util.Locale;
@@ -36,6 +37,21 @@ public final class DefaultMediaService implements MediaService {
     }
 
     @Override
+    public Future<JsonObject> library(MallScope scope, String keyword, String category, int page) {
+        return checked(() -> new MediaLibrary(scope).list(pool, keyword, category, page));
+    }
+
+    @Override
+    public Future<JsonObject> categorize(MallScope scope, long id, String category) {
+        return checked(() -> new MediaLibrary(scope).change(pool, id, requireNonBlank(category, "category", 64)));
+    }
+
+    @Override
+    public Future<JsonObject> deleteFromLibrary(MallScope scope, long id) {
+        return new MediaLibrary(scope).change(pool, id, null);
+    }
+
+    @Override
     public Future<PresignedUpload> presignUpload(MallScope scope, MediaOwnerType ownerType, long ownerId,
                                                  String fileName, String contentType, long sizeBytes,
                                                  String bizFolder) {
@@ -47,7 +63,9 @@ public final class DefaultMediaService implements MediaService {
                     fileName, contentType, sizeBytes, MediaMagicValidator.DEFAULT_MAX_SIZE_BYTES);
             String normalizedCt = MediaMagicValidator.normalizeContentType(contentType);
             String ext = extForContentType(normalizedCt);
-            String objectKey = buildObjectKey(ownerType, ownerId, bizFolder, ext);
+            require(!"library".equals(bizFolder) || normalizedCt.startsWith("image/"),
+                    "contentType", "Library only accepts images");
+            String objectKey = buildObjectKey(scope, ownerType, ownerId, bizFolder, ext);
             return objectStorage.createPresignedUpload(
                             objectKey, normalizedCt, MediaMagicValidator.DEFAULT_MAX_SIZE_BYTES, PRESIGN_TTL)
                     .recover(err -> Future.failedFuture(mapStorageFailure(err)));
@@ -62,8 +80,8 @@ public final class DefaultMediaService implements MediaService {
             require(ownerType != null, "ownerType", "ownerType is required");
             require(ownerId > 0L, "ownerId", "ownerId must be positive");
             String normalizedKey = requireNonBlank(objectKey, "objectKey", 512);
-            String expectedPrefix = ownerPrefix(ownerType, ownerId);
-            if (!normalizedKey.contains("/" + expectedPrefix + "/")) {
+            String expectedPrefix = ownerPrefix(ownerType, ownerId) + "/" + MallScope.validateTenantId(scope.tenantId());
+            if (!normalizedKey.matches("[a-z0-9_-]{1,64}/" + expectedPrefix + "/[a-f0-9]{32}\\.(jpg|gif|webp|png|bin)")) {
                 return Future.failedFuture(new MallException(
                         MallErrorCode.MERCHANT_SCOPE_DENIED, "objectKey",
                         "Object key does not belong to current principal"));
@@ -71,6 +89,9 @@ public final class DefaultMediaService implements MediaService {
             String safeFileName = sanitizeFileName(fileName);
             return repository.findByObjectKey(pool, scope.tenantId(), normalizedKey).compose(existing -> {
                 if (existing != null) {
+                    if (existing.ownerType() != ownerType || existing.ownerId() != ownerId || !"ACTIVE".equals(existing.status())) {
+                        return Future.failedFuture(new MallException(MallErrorCode.MEDIA_NOT_FOUND, "Asset not available"));
+                    }
                     return Future.succeededFuture(existing);
                 }
                 return objectStorage.getObject(normalizedKey)
@@ -85,11 +106,23 @@ public final class DefaultMediaService implements MediaService {
                                         .recover(ignored -> Future.succeededFuture())
                                         .compose(ignored -> Future.failedFuture(validationErr));
                             }
+                            boolean library = normalizedKey.startsWith("library/")
+                                    && (ownerType == MediaOwnerType.ADMIN || ownerType == MediaOwnerType.MERCHANT);
+                            if (library) {
+                                require(detected.contentType().startsWith("image/")
+                                                && normalizedKey.endsWith("." + detected.extension()),
+                                        "contentType", "Expected the requested image type");
+                                require(blob.publicUrl().length() <= 512 && !blob.publicUrl().contains("?")
+                                        && !blob.publicUrl().contains("#"), "url", "Expected permanent public URL");
+                            }
                             String assetNo = idGenerator.nextId("MED");
                             return pool.withTransaction(conn -> repository.insert(
                                     conn, scope.tenantId(), assetNo, ownerType, ownerId,
                                     normalizedKey, safeFileName, detected.contentType(),
-                                    blob.data().length(), blob.publicUrl(), objectStorage.providerName()));
+                                    blob.data().length(), blob.publicUrl(), objectStorage.providerName())
+                                    .compose(asset -> library ? query(conn,
+                                            "UPDATE mall_media_asset SET library_category='未分类' WHERE id=?",
+                                            asset.id()).map(asset) : Future.succeededFuture(asset)));
                         });
             });
         });
@@ -105,7 +138,7 @@ public final class DefaultMediaService implements MediaService {
             String safeFileName = sanitizeFileName(fileName);
             DetectedImage detected = MediaMagicValidator.validateBytes(
                     data, contentType, MediaMagicValidator.DEFAULT_MAX_SIZE_BYTES);
-            String objectKey = buildObjectKey(ownerType, ownerId, bizFolder, detected.extension());
+            String objectKey = buildObjectKey(scope, ownerType, ownerId, bizFolder, detected.extension());
             String publicUrl = objectStorage.resolvePublicUrl(objectKey);
             String assetNo = idGenerator.nextId("MED");
 
@@ -120,14 +153,16 @@ public final class DefaultMediaService implements MediaService {
         });
     }
 
-    private static String buildObjectKey(MediaOwnerType ownerType, long ownerId, String bizFolder, String ext) {
+    private static String buildObjectKey(MallScope scope, MediaOwnerType ownerType, long ownerId, String bizFolder, String ext) {
         String folder = (bizFolder == null || bizFolder.isBlank())
                 ? "general"
                 : bizFolder.strip().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_-]", "");
         if (folder.isBlank()) {
             folder = "general";
         }
-        return folder + "/" + ownerPrefix(ownerType, ownerId) + "/"
+        if (folder.equals("library") && !folder.equals(bizFolder)) folder = "general";
+        require(folder.length() <= 64, "bizFolder", "Folder too long");
+        return folder + "/" + ownerPrefix(ownerType, ownerId) + "/" + MallScope.validateTenantId(scope.tenantId()) + "/"
                 + UUID.randomUUID().toString().replace("-", "") + "." + ext;
     }
 

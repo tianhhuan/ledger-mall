@@ -13,6 +13,7 @@ import {
   ErrorState,
   IdempotentButton,
   Input,
+  MediaPicker,
   Select,
   Skeleton,
   StatusBadge,
@@ -243,9 +244,9 @@ onMounted(() => {
               <label class="text-xs font-medium">关联 SPU ID（可选）</label>
               <Input v-model="slotForm.spuId" placeholder="SPU ID" />
             </div>
-            <div class="space-y-1">
-              <label class="text-xs font-medium">图片 URL（可选）</label>
-              <Input v-model="slotForm.imageUrl" placeholder="https://..." />
+            <div class="space-y-1 sm:col-span-2">
+              <label class="text-xs font-medium">运营位图片（可选）</label>
+              <MediaPicker v-model="slotForm.imageUrl" :api="api" />
             </div>
             <div class="space-y-1">
               <label class="text-xs font-medium">排序权重</label>

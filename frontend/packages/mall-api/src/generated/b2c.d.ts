@@ -2943,6 +2943,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mall/admin/media/library": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 平台素材库（仅已确认的 library 上传） */
+        get: operations["mallAdminListMediaLibrary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/media/library/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 修改平台素材分类 */
+        put: operations["mallAdminCategorizeMedia"];
+        post?: never;
+        /** 逻辑删除未引用的平台素材 */
+        delete: operations["mallAdminDeleteMedia"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mall/admin/media/presign": {
         parameters: {
             query?: never;
@@ -8714,10 +8749,26 @@ export interface components {
             page: components["schemas"]["PageNumber"];
             pageSize: components["schemas"]["PageSize"];
         };
+        MallMediaCategory: {
+            category: string;
+        };
+        MallMediaLibraryPage: {
+            hasMore: boolean;
+            categories: string[];
+            items: {
+                id: components["schemas"]["Id"];
+                fileName: string;
+                /** @description 永久地址，可用于 mainImageUrl 或 imageUrl */
+                url: string;
+                category: string;
+                references: number;
+            }[];
+        };
         MallMediaPresignRequest: {
             fileName: string;
             contentType: string;
             sizeBytes: number;
+            /** @description 平台或商户指定 library 表示公开素材；其他上传不进入素材库。 */
             bizFolder?: string | null;
         };
         MallMediaPresignResponse: {
@@ -16302,6 +16353,81 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MallMediaAssetView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminListMediaLibrary: {
+        parameters: {
+            query?: {
+                keyword?: string;
+                category?: string;
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 每页 20 条 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallMediaLibraryPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminCategorizeMedia: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallMediaCategory"];
+            };
+        };
+        responses: {
+            /** @description 分类已更新 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallMediaCategory"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminDeleteMedia: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 删除成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallDeleteResult"];
                 };
             };
             default: components["responses"]["Error"];

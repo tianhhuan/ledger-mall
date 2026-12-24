@@ -30,6 +30,7 @@ export type { ProductReviewPanelItem } from './components/domain/ProductReviewsP
 export { default as ReviewManagementCenter } from './components/domain/ReviewManagementCenter.vue'
 export type { ReviewCenterItem, ReviewCenterQuery } from './components/domain/ReviewManagementCenter.vue'
 export { default as SkuDraftListEditor } from './components/domain/SkuDraftListEditor.vue'
+export { default as MediaPicker } from './components/domain/MediaPicker.vue'
 export { default as SpecMatrixBuilder } from './components/domain/SpecMatrixBuilder.vue'
 export type { SkuDraftItem } from './components/domain/SkuDraftListEditor.vue'
 export { default as NotificationBellDrawer } from './components/domain/NotificationBellDrawer.vue'

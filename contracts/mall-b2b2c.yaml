@@ -1065,6 +1065,81 @@ paths:
         default:
           $ref: '#/components/responses/Error'
 
+  /api/v1/mall/merchant/media/library:
+    get:
+      operationId: mallMerchantListMediaLibrary
+      summary: 本店公开素材库（OWNER/OPERATOR）
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - name: keyword
+          in: query
+          schema: { type: string, maxLength: 100 }
+        - name: category
+          in: query
+          schema: { type: string, maxLength: 64 }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 1000000 }
+      responses:
+        '200':
+          description: 每页 20 条
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallMediaLibraryPage'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/merchant/media/library/{id}:
+    put:
+      operationId: mallMerchantCategorizeMedia
+      summary: 修改本店素材分类（OWNER/OPERATOR）
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallMediaCategory'
+      responses:
+        '200':
+          description: 分类已更新
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallMediaCategory'
+        default:
+          $ref: '#/components/responses/Error'
+    delete:
+      operationId: mallMerchantDeleteMedia
+      summary: 逻辑删除本店未引用素材（OWNER/OPERATOR）
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: 删除成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallDeleteResult'
+        default:
+          $ref: '#/components/responses/Error'
   /api/v1/mall/merchant/media/presign:
     post:
       tags:

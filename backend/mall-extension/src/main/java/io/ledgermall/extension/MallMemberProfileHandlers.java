@@ -74,7 +74,12 @@ final class MallMemberProfileHandlers {
                 Map.entry("mallPresignMedia", this::presignMemberMedia),
                 Map.entry("mallConfirmMedia", this::confirmMemberMedia),
                 Map.entry("mallAdminPresignMedia", this::adminPresignMedia),
-                Map.entry("mallAdminConfirmMedia", this::adminConfirmMedia));
+                Map.entry("mallAdminConfirmMedia", this::adminConfirmMedia),
+                Map.entry("mallAdminListMediaLibrary", this::adminListMediaLibrary),
+                Map.entry("mallAdminCategorizeMedia", ctx -> mediaService.categorize(mediaScope(ctx),
+                        MallHttpSupport.parsePositiveId(ctx.pathParam("id")), MallHttpSupport.body(ctx).getString("category"))),
+                Map.entry("mallAdminDeleteMedia", ctx -> mediaService.deleteFromLibrary(mediaScope(ctx),
+                        MallHttpSupport.parsePositiveId(ctx.pathParam("id")))));
     }
 
     private Future<JsonObject> register(RoutingContext ctx) {
@@ -276,11 +281,21 @@ final class MallMemberProfileHandlers {
                 .map(MallJson::mediaAsset);
     }
 
+    private MallScope mediaScope(RoutingContext ctx) {
+        return MallHttpSupport.adminScope(ctx, MallHttpSupport.requireAdminPrincipal(ctx));
+    }
+
+    private Future<JsonObject> adminListMediaLibrary(RoutingContext ctx) {
+        Map<String, Object> params = MallHttpSupport.parameters(ctx);
+        return mediaService.library(mediaScope(ctx), (String) params.get("keyword"), (String) params.get("category"),
+                ((Number) params.getOrDefault("page", 1)).intValue());
+    }
+
     private Future<JsonObject> adminPresignMedia(RoutingContext ctx) {
         AuthPrincipal principal = MallHttpSupport.requireAdminPrincipal(ctx);
         JsonObject body = MallHttpSupport.body(ctx);
         return mediaService.presignUpload(
-                        MallHttpSupport.adminScope(principal),
+                        MallHttpSupport.adminScope(ctx, principal),
                         MediaOwnerType.ADMIN,
                         principal.id(),
                         body.getString("fileName"),
@@ -294,7 +309,7 @@ final class MallMemberProfileHandlers {
         AuthPrincipal principal = MallHttpSupport.requireAdminPrincipal(ctx);
         JsonObject body = MallHttpSupport.body(ctx);
         return mediaService.confirmPresignedUpload(
-                        MallHttpSupport.adminScope(principal),
+                        MallHttpSupport.adminScope(ctx, principal),
                         MediaOwnerType.ADMIN,
                         principal.id(),
                         body.getString("objectKey"),

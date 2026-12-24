@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { getAdminApi } from '@admin/stores/auth'
+import { uploadAndPick } from './media'
 import { createB2cAdminApi } from '@/api/b2cApi'
 import { getStorefrontApi } from '@storefront/stores/auth'
 import {
@@ -102,6 +103,7 @@ describe('Path A (mall-app-b2c) Full-Stack Tri-Portal E2E', () => {
           .some((s) => s.findAll('option').some((o) => o.element.value === shippingTemplateId)),
       'spu create modal with categories & shipping templates',
     )
+    const cover = await uploadAndPick(harness, admin)
     await admin.wrapper.get('[data-testid="spu-code-input"]').setValue('SPU-B2C-001')
     await admin.wrapper.get('[data-testid="spu-title-input"]').setValue('自营旗舰降噪耳机')
     // Pick shipping template in modal
@@ -133,9 +135,10 @@ describe('Path A (mall-app-b2c) Full-Stack Tri-Portal E2E', () => {
     await harness.waitUntil(() => admin.wrapper.text().includes('SPU-B2C-001'), 'SPU created in table')
 
     const spuCreated = auditor.findLastResponse<{
-      spu: { id: string }
+      spu: { id: string; mainImageUrl: string }
       skus: Array<{ id: string; skuCode: string }>
     }>('admin', 'POST', '/api/v1/mall/admin/spus')
+    expect(spuCreated!.spu.mainImageUrl).toBe(cover)
     const spuId = spuCreated!.spu.id
     const sku100Id = spuCreated!.skus.find((s) => s.skuCode === 'SKU-B2C-100')!.id
 
@@ -144,6 +147,20 @@ describe('Path A (mall-app-b2c) Full-Stack Tri-Portal E2E', () => {
     expect(publishBtn).toBeDefined()
     await publishBtn!.trigger('click')
     await harness.waitUntil(() => admin.wrapper.text().includes('在售中'), 'SPU published ON_SALE')
+
+    await admin.navigate('/ops/slots-agreements')
+    await harness.waitUntil(() => admin.wrapper.find('[data-testid="media-open"]').exists(), 'ops media picker')
+    await admin.wrapper.get('[data-testid="media-open"]').trigger('click')
+    await harness.waitUntil(() => admin.wrapper.find('[data-testid="media-item"]').exists(), 'reuse product image')
+    await admin.wrapper.get('[data-testid="media-item"]').trigger('click')
+    expect(admin.wrapper.get('[data-testid="media-delete"]').attributes('disabled')).toBeDefined()
+    await admin.wrapper.get('[data-testid="media-select"]').trigger('click')
+    await admin.wrapper.get('[data-testid="ops-slot-title-input"]').setValue('G1 reuse')
+    await admin.wrapper.get('[data-testid="ops-slot-save-btn"]').trigger('click')
+    await harness.waitUntil(() => admin.wrapper.text().includes('G1 reuse'), 'slot with product cover')
+    expect(auditor.findLastResponse<{ imageUrl: string }>('admin', 'POST', '/api/v1/mall/admin/ops/slots')?.imageUrl).toBe(cover)
+    const library = await getAdminApi().listMedia({ page: 1, keyword: 'g1' })
+    expect(library.items[0]?.references).toBe(2)
 
     await admin.navigate('/marketing/coupons')
     await harness.waitUntil(() => admin.wrapper.find('[data-testid="create-coupon-btn"]').exists(), 'create coupon btn')

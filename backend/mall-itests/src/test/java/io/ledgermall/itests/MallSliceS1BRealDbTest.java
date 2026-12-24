@@ -228,7 +228,7 @@ final class MallSliceS1BRealDbTest {
                             .put("fileName", "banner.png")
                             .put("contentType", "image/png")
                             .put("sizeBytes", VALID_PNG.length)
-                            .put("bizFolder", "spu"))).body());
+                            .put("bizFolder", "library"))).body());
             CONTRACT_A.validateResponse(OPS_A.get("mallAdminPresignMedia"), presign);
             HttpRequest s3PutReq = HttpRequest.newBuilder(URI.create(presign.getString("uploadUrl")))
                     .timeout(Duration.ofSeconds(10))
@@ -241,6 +241,7 @@ final class MallSliceS1BRealDbTest {
                             .put("objectKey", presign.getString("objectKey"))
                             .put("fileName", "banner.png"))).body());
             CONTRACT_A.validateResponse(OPS_A.get("mallAdminConfirmMedia"), confirmed);
+            verifyAdminLibrary(env, adminToken, confirmed, presign, uploadedAsset);
 
             // 2. Region tree (3938 nodes: 34/369/3535) + Redis cache
             JsonObject regionTree = new JsonObject(assertStatus(200, send(
@@ -537,6 +538,40 @@ final class MallSliceS1BRealDbTest {
                             .put("fileName", "spu-cover.png"))).body());
             CONTRACT_B.validateResponse(OPS_B.get("mallMerchantConfirmMedia"), mConfirm);
 
+            // Private uploads and the existing spu flow do not opt in to a public library.
+            String library = "/api/v1/mall/merchant/media/library";
+            assertEquals(0, new JsonObject(assertStatus(200, send(env, "GET", library, merchantAToken, null))
+                    .body()).getJsonArray("items").size());
+            JsonObject ticket = new JsonObject(assertStatus(200, send(env, "POST", "/api/v1/mall/merchant/media/presign",
+                    merchantAToken, new JsonObject().put("fileName", "summer.png").put("contentType", "image/png")
+                            .put("sizeBytes", VALID_PNG.length).put("bizFolder", "library"))).body());
+            assertEquals(200, http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + env.port + ticket.getString("uploadUrl")))
+                    .header("Content-Type", "image/png").PUT(HttpRequest.BodyPublishers.ofByteArray(VALID_PNG)).build(),
+                    HttpResponse.BodyHandlers.ofString()).statusCode());
+            JsonObject confirm = new JsonObject().put("fileName", "summer.png").put("objectKey", ticket.getString("objectKey"));
+            String confirmPath = "/api/v1/mall/merchant/media/confirm";
+            assertStatus(403, send(env, "POST", confirmPath, merchantBToken, confirm));
+            JsonObject own = new JsonObject(assertStatus(201, send(env, "POST", confirmPath, merchantAToken, confirm)).body());
+            assertStatus(403, send(env, "POST", confirmPath, merchantAToken, confirm.copy().put("objectKey",
+                    "library/merchant-" + merchantAId + "/../" + mAsset.getString("objectKey"))));
+            String item = library + "/" + own.getString("id");
+            assertStatus(404, send(env, "PUT", item, merchantBToken, new JsonObject().put("category", "other")));
+            assertStatus(404, send(env, "DELETE", item, merchantBToken, null));
+            assertStatus(404, send(env, "DELETE", item.replace("merchant", "admin"), adminToken, null));
+            assertEquals(0, new JsonObject(assertStatus(200, send(env, "GET", library, merchantBToken, null))
+                    .body()).getJsonArray("items").size());
+            JsonObject page = new JsonObject(assertStatus(200, send(env, "GET", library, merchantAToken, null)).body());
+            CONTRACT_B.validateResponse(OPS_B.get("mallMerchantListMediaLibrary"), page);
+            assertEquals(own.getString("id"), page.getJsonArray("items").getJsonObject(0).getString("id"));
+            JsonObject fake = new JsonObject().put("spuCode", "G1").put("categoryId", catId).put("title", "G1")
+                    .put("itemType", "PHYSICAL").put("mainImageUrl", own.getString("url"))
+                    .put("skus", new JsonArray().add(new JsonObject().put("skuCode", "G1_SKU").put("skuName", "G1")
+                            .put("spec", new JsonObject().put("color", "red")).put("salePriceCents", 100L).put("initialStock", 1L)));
+            assertStatus(404, send(env, "POST", "/api/v1/mall/merchant/spus", merchantBToken, fake));
+            assertStatus(404, send(env, "POST", "/api/v1/mall/admin/spus", adminToken, fake));
+            assertStatus(201, send(env, "POST", "/api/v1/mall/merchant/spus", merchantAToken, fake));
+            assertStatus(409, send(env, "DELETE", item, merchantAToken, null));
+
             // Merchant creates & publishes SPU -> shop homepage & shop SPUs work!
             JsonObject mSpu = new JsonObject(assertStatus(201, send(
                     env, "POST", "/api/v1/mall/merchant/spus", merchantAToken, new JsonObject()
@@ -615,6 +650,38 @@ final class MallSliceS1BRealDbTest {
     }
 
     // ---- Helpers ----
+
+    private void verifyAdminLibrary(TestEnvironment env, String token, JsonObject asset, JsonObject ticket,
+                                    JsonObject member) throws Exception {
+        String library = "/api/v1/mall/admin/media/library";
+        String item = library + "/" + asset.getString("id");
+        String slots = "/api/v1/mall/admin/ops/slots";
+        JsonObject category = new JsonObject().put("category", "campaign");
+        assertStatus(404, send(env, "PUT", library + "/" + member.getString("id"), token, category));
+        assertStatus(200, send(env, "PUT", item, token, category));
+        JsonObject page = new JsonObject(assertStatus(200, send(env, "GET", library + "?keyword=bann&category=campaign", token, null)).body());
+        CONTRACT_A.validateResponse(OPS_A.get("mallAdminListMediaLibrary"), page);
+        assertEquals(1, page.getJsonArray("items").size());
+        String url = page.getJsonArray("items").getJsonObject(0).getString("url");
+        assertEquals(asset.getString("url"), url);
+        assertFalse(url.contains("?"));
+        JsonObject banner = new JsonObject().put("title", "G1").put("slotType", "BANNER");
+        assertStatus(400, send(env, "POST", slots, token, banner.put("imageUrl", ticket.getString("uploadUrl"))));
+        assertStatus(404, send(env, "POST", slots, token, banner.put("imageUrl", member.getString("url"))));
+        assertStatus(404, send(env, "POST", slots, token, banner.put("imageUrl", url + "fake")));
+        JsonObject created = new JsonObject(assertStatus(201, send(env, "POST", slots, token, banner.put("imageUrl", url))).body());
+        assertEquals(url, created.getString("imageUrl"));
+        JsonObject used = new JsonObject(assertStatus(200, send(env, "GET", library, token, null)).body());
+        assertEquals(1, used.getJsonArray("items").size());
+        assertEquals(1, used.getJsonArray("items").getJsonObject(0).getInteger("references"));
+        assertStatus(409, send(env, "DELETE", item, token, null));
+        assertStatus(200, send(env, "DELETE", slots + "/" + created.getString("id"), token, null));
+        assertStatus(200, send(env, "DELETE", item, token, null));
+        assertStatus(404, send(env, "POST", slots, token, banner));
+        assertStatus(404, send(env, "POST", "/api/v1/mall/admin/media/confirm", token,
+                new JsonObject().put("objectKey", asset.getString("objectKey")).put("fileName", "banner.png")));
+        assertEquals(0, new JsonObject(assertStatus(200, send(env, "GET", library, token, null)).body()).getJsonArray("items").size());
+    }
 
     private HttpResponse<String> send(TestEnvironment env, String method, String path, String token, JsonObject body)
             throws Exception {

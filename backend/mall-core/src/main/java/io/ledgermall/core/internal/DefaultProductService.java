@@ -134,11 +134,12 @@ public final class DefaultProductService implements ProductService {
                                     return Future.failedFuture(new MallException(
                                             MallErrorCode.PRODUCT_PUBLISH_REJECTED, opDecision.reason()));
                                 }
-                                return pool.withTransaction(conn -> repository.insertSpu(
+                                return pool.withTransaction(conn -> MediaLibrary.lockImage(conn, scope, mainImageUrl)
+                                        .compose(v -> repository.insertSpu(
                                         conn, scope.tenantId(), targetMerchantId, spuCode, command.categoryId(),
                                         title, subtitle, mainImageUrl, command.itemType(),
                                         minPriceFinal, maxPriceFinal, command.shippingTemplateId(),
-                                        command.attributes())
+                                        command.attributes()))
                                         .compose(spu -> insertBatchSkus(conn, scope, spu, preparedSkus)
                                                 .compose(skus -> {
                                                     if (command.guaranteeIds() == null) {
@@ -193,9 +194,13 @@ public final class DefaultProductService implements ProductService {
                                     : verifyCategoryActive(conn, scope.tenantId(), command.categoryId()).mapEmpty();
                             Future<Void> tplCheck = verifyShippingTemplate(
                                     conn, scope.tenantId(), current.merchantId(), command.shippingTemplateId());
-                            return catCheck.compose(v -> tplCheck).compose(v -> {
+                            return catCheck.compose(v -> tplCheck)
+                                    .compose(v -> Objects.equals(mainImageUrl, current.mainImageUrl())
+                                            ? Future.succeededFuture() : MediaLibrary.lockImage(conn, scope, mainImageUrl))
+                                    .compose(v -> {
                                 boolean wasForceOffShelf = current.saleStatus() == SaleStatus.FORCE_OFF_SHELF;
                                 boolean keyFieldsChanged = !Objects.equals(current.title(), title)
+                                        || !Objects.equals(current.mainImageUrl(), mainImageUrl)
                                         || current.categoryId() != command.categoryId()
                                         || current.itemType() != command.itemType();
                                 boolean resetAudit = wasForceOffShelf || keyFieldsChanged;
@@ -595,7 +600,8 @@ public final class DefaultProductService implements ProductService {
                                         return Future.failedFuture(new MallException(
                                                 MallErrorCode.PRODUCT_PUBLISH_REJECTED, opDecision.reason()));
                                     }
-                                    return verifyCategoryActive(conn, scope.tenantId(), src.categoryId()).compose(cat ->
+                                    return MediaLibrary.lockImage(conn, scope, src.mainImageUrl())
+                                            .compose(v -> verifyCategoryActive(conn, scope.tenantId(), src.categoryId())).compose(cat ->
                                         verifyShippingTemplate(conn, scope.tenantId(), src.merchantId(),
                                                 src.shippingTemplateId()).compose(tpl ->
                                                 repository.listSkusWithStock(conn, scope.tenantId(), spuId, false)

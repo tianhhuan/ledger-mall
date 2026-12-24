@@ -53,9 +53,9 @@ public final class DefaultOpsConfigService implements OpsConfigService {
             if (startAt != null && endAt != null) {
                 require(endAt.isAfter(startAt), "endAt", "endAt must be after startAt");
             }
-            return pool.withTransaction(conn -> repository.insertSlot(
-                    conn, scope.tenantId(), slotType, title, subtitle, imageUrl, linkUrl,
-                    spuId, sortOrder, status, startAt, endAt));
+            return pool.withTransaction(conn -> MediaLibrary.lockImage(conn, scope, imageUrl)
+                    .compose(v -> repository.insertSlot(conn, scope.tenantId(), slotType, title, subtitle,
+                            imageUrl, linkUrl, spuId, sortOrder, status, startAt, endAt)));
         });
     }
 
@@ -90,9 +90,11 @@ public final class DefaultOpsConfigService implements OpsConfigService {
                                     MallErrorCode.OPTIMISTIC_LOCK_CONFLICT, "version",
                                     "Ops slot version mismatch"));
                         }
-                        return repository.updateSlot(
+                        Future<Void> imageCheck = Objects.equals(existing.imageUrl(), imageUrl)
+                                ? Future.succeededFuture() : MediaLibrary.lockImage(conn, scope, imageUrl);
+                        return imageCheck.compose(v -> repository.updateSlot(
                                         conn, scope.tenantId(), id, slotType, title, subtitle, imageUrl, linkUrl,
-                                        spuId, sortOrder, status, startAt, endAt, expectedVer)
+                                        spuId, sortOrder, status, startAt, endAt, expectedVer))
                                 .compose(rows -> rows == 0
                                         ? Future.failedFuture(new MallException(
                                                 MallErrorCode.OPTIMISTIC_LOCK_CONFLICT, "version",

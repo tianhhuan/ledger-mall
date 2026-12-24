@@ -72,6 +72,11 @@ final class B2b2cMerchantOnboardingHandlers {
                 Map.entry("mallB2b2cListShopSpus", this::b2b2cListShopSpus),
                 Map.entry("mallMerchantPresignMedia", this::merchantPresignMedia),
                 Map.entry("mallMerchantConfirmMedia", this::merchantConfirmMedia),
+                Map.entry("mallMerchantListMediaLibrary", this::merchantListMediaLibrary),
+                Map.entry("mallMerchantCategorizeMedia", ctx -> mediaService.categorize(mediaScope(ctx),
+                        B2b2cHttpSupport.parsePositiveId(ctx.pathParam("id")), B2b2cHttpSupport.body(ctx).getString("category"))),
+                Map.entry("mallMerchantDeleteMedia", ctx -> mediaService.deleteFromLibrary(mediaScope(ctx),
+                        B2b2cHttpSupport.parsePositiveId(ctx.pathParam("id")))),
                 Map.entry("mallMerchantListReviews", this::merchantListReviews),
                 Map.entry("mallMerchantReplyReview", this::merchantReplyReview));
     }
@@ -362,6 +367,16 @@ final class B2b2cMerchantOnboardingHandlers {
                         MallScope.system(B2b2cHttpSupport.resolveTenant(ctx, null)),
                         merchantId, merchantCategoryId, keyword, sortOrder, page, pageSize)
                 .map(B2b2cJson::spuPage);
+    }
+
+    private MallScope mediaScope(RoutingContext ctx) {
+        return B2b2cHttpSupport.merchantScope(B2b2cHttpSupport.requireMerchantPrincipal(ctx, B2b2cHttpSupport.OPS_ROLES));
+    }
+
+    private Future<JsonObject> merchantListMediaLibrary(RoutingContext ctx) {
+        Map<String, Object> params = B2b2cHttpSupport.parameters(ctx);
+        return mediaService.library(mediaScope(ctx), (String) params.get("keyword"), (String) params.get("category"),
+                ((Number) params.getOrDefault("page", 1)).intValue());
     }
 
     private Future<JsonObject> merchantPresignMedia(RoutingContext ctx) {

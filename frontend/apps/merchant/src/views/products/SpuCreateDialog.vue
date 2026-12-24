@@ -11,6 +11,7 @@ import {
   DialogTitle,
   IdempotentButton,
   Input,
+  MediaPicker,
   Select,
   SkuDraftListEditor,
   SpecMatrixBuilder,
@@ -47,6 +48,7 @@ const form = reactive({
   categoryId: '',
   title: '',
   subtitle: '',
+  mainImageUrl: '',
   itemType: 'PHYSICAL' as ItemType,
   shippingTemplateId: '',
   skus: [] as SkuDraftItem[],
@@ -83,6 +85,7 @@ watch(
     form.categoryId = props.categoryOptions[0]?.id ?? ''
     form.title = ''
     form.subtitle = ''
+    form.mainImageUrl = ''
     form.itemType = 'PHYSICAL'
     form.shippingTemplateId = ''
     form.skus = [emptySkuRow()]
@@ -179,6 +182,7 @@ async function handleCreateSpu() {
       categoryId: form.categoryId.trim(),
       title: form.title.trim(),
       subtitle: form.subtitle.trim() || null,
+      mainImageUrl: form.mainImageUrl || null,
       itemType: form.itemType,
       shippingTemplateId: form.shippingTemplateId.trim() || null,
       skus: parsedSkus,
@@ -263,6 +267,7 @@ async function handleCreateSpu() {
           </div>
         </div>
 
+        <MediaPicker v-model="form.mainImageUrl" :api="api" aria-label="商品主图" />
         <SpecMatrixBuilder
           :templates="specTemplates"
           :save-handler="saveSpecTemplate"
