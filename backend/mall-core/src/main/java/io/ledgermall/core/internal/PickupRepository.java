@@ -18,6 +18,7 @@ import io.vertx.sqlclient.SqlClient;
 import io.vertx.sqlclient.SqlConnection;
 import io.vertx.sqlclient.Tuple;
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -299,6 +300,197 @@ final class PickupRepository {
                 SET status = 'DISABLED', version = ?, updated_at = UTC_TIMESTAMP(3)
                 WHERE tenant_id = ? AND id = ?
                 """, nextVersion, tenantId, staffId).compose(ignored -> findStaffById(conn, tenantId, staffId));
+    }
+
+    record CredentialRow(
+            long id,
+            long orderId,
+            String orderNo,
+            long storeId,
+            long memberId,
+            String tokenHash,
+            String shortCodeHash,
+            String shortCodeSalt,
+            String status,
+            int attempts,
+            int maxAttempts,
+            Instant expiresAt,
+            Instant usedAt,
+            Long usedByStaffId,
+            Long usedByOperatorId,
+            Instant createdAt) {}
+
+    record StaffBinding(long staffId, long storeId) {}
+
+    Future<CredentialRow> findCredentialByTokenHash(SqlClient client, String tenantId, String tokenHash) {
+        return first(client, """
+                SELECT id, order_id, order_no, store_id, member_id, token_hash, short_code_hash,
+                       short_code_salt, status, attempts, max_attempts, expires_at, used_at,
+                       used_by_staff_id, used_by_operator_id, created_at
+                FROM mall_pickup_credential
+                WHERE tenant_id = ? AND token_hash = ?
+                """, tenantId, tokenHash).map(row -> row == null ? null : mapCredential(row));
+    }
+
+    Future<List<CredentialRow>> listActiveCredentialsForStores(SqlClient client, String tenantId,
+                                                               List<Long> storeIds) {
+        if (storeIds.isEmpty()) {
+            return Future.succeededFuture(List.of());
+        }
+        String marks = String.join(",", java.util.Collections.nCopies(storeIds.size(), "?"));
+        List<Object> params = new ArrayList<>();
+        params.add(tenantId);
+        params.addAll(storeIds);
+        return query(client, """
+                SELECT id, order_id, order_no, store_id, member_id, token_hash, short_code_hash,
+                       short_code_salt, status, attempts, max_attempts, expires_at, used_at,
+                       used_by_staff_id, used_by_operator_id, created_at
+                FROM mall_pickup_credential
+                WHERE tenant_id = ? AND status = 'ACTIVE' AND store_id IN (""" + marks + """
+                )
+                ORDER BY id DESC
+                """, params.toArray()).map(rs -> rows(rs, PickupRepository::mapCredential));
+    }
+
+    Future<Long> insertCredential(SqlConnection conn, String tenantId, long orderId, String orderNo,
+                                  long storeId, long memberId, String tokenHash, String shortCodeHash,
+                                  String shortCodeSalt, Instant expiresAt, int maxAttempts) {
+        LocalDateTime expiresUtc = utc(expiresAt);
+        return query(conn, """
+                INSERT INTO mall_pickup_credential
+                    (tenant_id, order_id, order_no, store_id, member_id, token_hash, short_code_hash,
+                     short_code_salt, status, attempts, max_attempts, expires_at, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', 0, ?, ?, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))
+                """, tenantId, orderId, orderNo, storeId, memberId, tokenHash, shortCodeHash,
+                shortCodeSalt, maxAttempts, expiresUtc).map(MallSql::insertedId);
+    }
+
+    Future<Void> revokeActiveCredentials(SqlConnection conn, String tenantId, String orderNo) {
+        return query(conn, """
+                UPDATE mall_pickup_credential
+                SET status = 'REVOKED', updated_at = UTC_TIMESTAMP(3)
+                WHERE tenant_id = ? AND order_no = ? AND status = 'ACTIVE'
+                """, tenantId, orderNo).mapEmpty();
+    }
+
+    Future<Void> incrementCredentialAttempts(SqlClient client, String tenantId, long credentialId) {
+        return query(client, """
+                UPDATE mall_pickup_credential
+                SET attempts = attempts + 1, updated_at = UTC_TIMESTAMP(3)
+                WHERE tenant_id = ? AND id = ? AND status = 'ACTIVE'
+                """, tenantId, credentialId).mapEmpty();
+    }
+
+    Future<Void> markCredentialExpired(SqlClient client, String tenantId, long credentialId) {
+        return query(client, """
+                UPDATE mall_pickup_credential
+                SET status = 'EXPIRED', updated_at = UTC_TIMESTAMP(3)
+                WHERE tenant_id = ? AND id = ? AND status = 'ACTIVE'
+                """, tenantId, credentialId).mapEmpty();
+    }
+
+    Future<List<StaffBinding>> findActiveStaffBindings(SqlClient client, String tenantId,
+                                                       long merchantId, long operatorId) {
+        return query(client, """
+                SELECT st.id AS staff_id, st.store_id
+                FROM mall_pickup_staff st
+                JOIN mall_pickup_store s ON s.tenant_id = st.tenant_id AND s.id = st.store_id
+                WHERE st.tenant_id = ? AND st.merchant_id = ? AND st.operator_id = ?
+                  AND st.status = 'ACTIVE'
+                ORDER BY st.id ASC
+                """, tenantId, merchantId, operatorId)
+                .map(rs -> rows(rs, row -> new StaffBinding(
+                        row.getLong("staff_id"), row.getLong("store_id"))));
+    }
+
+    Future<Void> insertVerifyLog(SqlClient client, String tenantId, long storeId, Long staffId,
+                                 Long operatorId, String orderNo, Long credentialId,
+                                 String action, String result, String reasonCode, String channel) {
+        return query(client, """
+                INSERT INTO mall_pickup_verify_log
+                    (tenant_id, store_id, staff_id, operator_id, order_no, credential_id,
+                     action, result, reason_code, channel, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(3))
+                """, tenantId, storeId, staffId, operatorId, orderNo, credentialId,
+                action, result, reasonCode, channel).mapEmpty();
+    }
+
+    Future<Long> countFailedLogsSince(SqlClient client, String tenantId, long operatorId, Instant since) {
+        return first(client, """
+                SELECT COUNT(*) AS c
+                FROM mall_pickup_verify_log
+                WHERE tenant_id = ? AND operator_id = ? AND result = 'FAILED' AND created_at >= ?
+                """, tenantId, operatorId, utc(since)).map(row -> row == null ? 0L : row.getLong("c"));
+    }
+
+    Future<PageResult<PickupModels.VerifyLog>> listVerifyLogs(SqlClient client, String tenantId,
+                                                              List<Long> storeIds,
+                                                              int page, int pageSize) {
+        if (storeIds.isEmpty()) {
+            return Future.succeededFuture(new PageResult<>(List.of(), 0L, page, pageSize));
+        }
+        String marks = String.join(",", java.util.Collections.nCopies(storeIds.size(), "?"));
+        List<Object> baseArgs = new ArrayList<>();
+        baseArgs.add(tenantId);
+        baseArgs.addAll(storeIds);
+        String where = " WHERE tenant_id = ? AND store_id IN (" + marks + ")";
+        List<Object> dataArgs = new ArrayList<>(baseArgs);
+        dataArgs.add(pageSize);
+        dataArgs.add((page - 1) * pageSize);
+        return first(client, "SELECT COUNT(*) AS total FROM mall_pickup_verify_log" + where,
+                baseArgs.toArray()).compose(countRow -> {
+            long total = countRow == null ? 0L : countRow.getLong("total");
+            if (total == 0L) {
+                return Future.succeededFuture(new PageResult<>(List.of(), 0L, page, pageSize));
+            }
+            return query(client, """
+                    SELECT id, tenant_id, store_id, staff_id, operator_id, order_no,
+                           action, result, reason_code, channel, created_at
+                    FROM mall_pickup_verify_log
+                    """ + where + " ORDER BY id DESC LIMIT ? OFFSET ?", dataArgs.toArray())
+                    .map(rs -> new PageResult<>(rows(rs, PickupRepository::mapVerifyLog),
+                            total, page, pageSize));
+        });
+    }
+
+    private static CredentialRow mapCredential(Row row) {
+        return new CredentialRow(
+                row.getLong("id"),
+                row.getLong("order_id"),
+                row.getString("order_no"),
+                row.getLong("store_id"),
+                row.getLong("member_id"),
+                row.getString("token_hash"),
+                row.getString("short_code_hash"),
+                row.getString("short_code_salt"),
+                row.getString("status"),
+                row.getInteger("attempts"),
+                row.getInteger("max_attempts"),
+                instant(row, "expires_at"),
+                instant(row, "used_at"),
+                nullableLong(row, "used_by_staff_id"),
+                nullableLong(row, "used_by_operator_id"),
+                instant(row, "created_at"));
+    }
+
+    private static PickupModels.VerifyLog mapVerifyLog(Row row) {
+        return new PickupModels.VerifyLog(
+                row.getLong("id"),
+                row.getString("tenant_id"),
+                row.getLong("store_id"),
+                nullableLong(row, "staff_id"),
+                nullableLong(row, "operator_id"),
+                row.getString("order_no"),
+                row.getString("action"),
+                row.getString("result"),
+                row.getString("reason_code"),
+                row.getString("channel"),
+                instant(row, "created_at"));
+    }
+
+    private static Long nullableLong(Row row, String column) {
+        Object value = row.getValue(column);
+        return value == null ? null : ((Number) value).longValue();
     }
 
     static List<BusinessHours> decodeHours(String raw) {

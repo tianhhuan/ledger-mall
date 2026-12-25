@@ -307,6 +307,10 @@ final class MallHttpSupport {
                         new ApiException(401, "MALL_PAYMENT_SIGNATURE_INVALID", mall.getMessage());
                 case MEMBER_FROZEN -> new ApiException(403, "MALL_MEMBER_FROZEN", mall.getMessage());
                 case MERCHANT_SCOPE_DENIED -> new ApiException(403, "MALL_MERCHANT_SCOPE_DENIED", mall.getMessage());
+                case PICKUP_STAFF_NOT_AUTHORIZED ->
+                        new ApiException(403, "MALL_" + mall.code().name(), mall.getMessage());
+                case PICKUP_VERIFY_RATE_LIMITED ->
+                        new ApiException(429, "MALL_" + mall.code().name(), mall.getMessage());
                 case PRODUCT_PUBLISH_REJECTED ->
                         new ApiException(403, "MALL_PRODUCT_PUBLISH_REJECTED", mall.getMessage());
                 case MEMBER_NOT_FOUND, MERCHANT_NOT_FOUND, CATEGORY_NOT_FOUND, SPU_NOT_FOUND,
@@ -346,6 +350,9 @@ final class MallHttpSupport {
                         PICKUP_DISABLED, PICKUP_STORE_UNAVAILABLE, PICKUP_ITEM_NOT_SUPPORTED,
                         PICKUP_CROSS_STORE_NOT_SUPPORTED, PICKUP_NOT_SUPPORTED,
                         PICKUP_ORDER_NOT_SHIPPABLE,
+                        PICKUP_CREDENTIAL_INVALID, PICKUP_CREDENTIAL_EXPIRED, PICKUP_CREDENTIAL_USED,
+                        PICKUP_CREDENTIAL_ATTEMPTS_EXCEEDED, PICKUP_ORDER_NOT_VERIFIABLE,
+                        PICKUP_ORDER_HAS_OPEN_AFTER_SALE,
                         DISTRIBUTION_SELF_REFERRAL, DISTRIBUTION_CYCLE_DETECTED,
                         DISTRIBUTION_REFERRER_ALREADY_BOUND, CONFLICT ->
                         new ApiException(409, "MALL_" + mall.code().name(), mall.getMessage());

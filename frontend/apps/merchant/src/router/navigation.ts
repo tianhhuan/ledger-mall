@@ -104,6 +104,14 @@ export const MERCHANT_NAVIGATION: MerchantNavGroup[] = [
         allowedRoles: ['OWNER', 'OPERATOR'],
       },
       {
+        id: 'pickup-verify',
+        title: '移动扫码核销',
+        path: '/pickup/verify',
+        routeName: 'pickup-verify',
+        icon: 'pickup',
+        allowedRoles: ['OWNER', 'OPERATOR'],
+      },
+      {
         id: 'orders',
         title: '订单与多包裹发货',
         path: '/orders',

@@ -62,6 +62,9 @@ public interface OrderService {
 
     Future<OrderDetail> completeOrder(MallScope scope, long memberId, String orderNo);
 
+    Future<OrderDetail> completePickupOrder(MallScope scope, String orderNo, long credentialId,
+                                            long storeId, long staffId, long operatorId);
+
     Future<Void> autoConfirmOrder(MallScope scope, String orderNo);
 
     Future<PageResult<MallOrder>> listMemberOrders(MallScope scope, long memberId, ListOrdersQuery query);

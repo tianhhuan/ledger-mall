@@ -167,6 +167,7 @@ final class MallContractTest {
             "mallAdminGetAnalyticsReport",
             "mallAdminRecomputeAnalytics",
             "mallGetPickupOptions",
+            "mallIssuePickupCredential",
             "mallAdminGetPickupSetting",
             "mallAdminUpdatePickupSetting",
             "mallAdminListPickupStores",
@@ -397,6 +398,9 @@ final class MallContractTest {
             "mallMerchantCreatePickupStaff",
             "mallMerchantUpdatePickupStaff",
             "mallMerchantDisablePickupStaff",
+            "mallMerchantLookupPickupVerification",
+            "mallMerchantConfirmPickupVerification",
+            "mallMerchantListPickupVerificationLogs",
             // Slice S3 merchant seckill management (3 endpoints)
             "mallMerchantListSeckillActivities",
             "mallMerchantCreateSeckillActivity",
@@ -454,7 +458,7 @@ final class MallContractTest {
         List<Contract.Operation> mallOps = merged.operations().stream()
                 .filter(op -> op.extension() && op.path().startsWith("/api/v1/mall/"))
                 .toList();
-        assertEquals(260, mallOps.size());
+        assertEquals(261, mallOps.size());
         Set<String> expectedPathA = new java.util.HashSet<>(EXPECTED_OPERATIONS);
         expectedPathA.addAll(EXPECTED_B2C_OPERATIONS);
         assertEquals(expectedPathA, mallOps.stream().map(Contract.Operation::id).collect(Collectors.toSet()));
@@ -632,6 +636,7 @@ final class MallContractTest {
         assertSecured(byId.get("mallAdminGetAnalyticsReport"), "bearerAuth", "mall:analytics:read");
         assertSecured(byId.get("mallAdminRecomputeAnalytics"), "bearerAuth", "mall:analytics:write");
         assertPublic(byId.get("mallGetPickupOptions"));
+        assertSecured(byId.get("mallIssuePickupCredential"), "mallBearerAuth", null);
         assertSecured(byId.get("mallAdminGetPickupSetting"), "bearerAuth", "mall:pickup:read");
         assertSecured(byId.get("mallAdminUpdatePickupSetting"), "bearerAuth", "mall:pickup:write");
         assertSecured(byId.get("mallAdminListPickupStores"), "bearerAuth", "mall:pickup:read");
@@ -863,7 +868,7 @@ final class MallContractTest {
         List<Contract.Operation> mallOps = mergedB2b2c.operations().stream()
                 .filter(op -> op.extension() && op.path().startsWith("/api/v1/mall/"))
                 .toList();
-        assertEquals(370, mallOps.size());
+        assertEquals(374, mallOps.size());
 
         Set<String> expectedAll = new java.util.HashSet<>(EXPECTED_OPERATIONS);
         expectedAll.addAll(EXPECTED_B2B2C_OPERATIONS);
@@ -977,6 +982,9 @@ final class MallContractTest {
         assertSecured(byId.get("mallMerchantCreatePickupStaff"), "merchantBearerAuth", null);
         assertSecured(byId.get("mallMerchantUpdatePickupStaff"), "merchantBearerAuth", null);
         assertSecured(byId.get("mallMerchantDisablePickupStaff"), "merchantBearerAuth", null);
+        assertSecured(byId.get("mallMerchantLookupPickupVerification"), "merchantBearerAuth", null);
+        assertSecured(byId.get("mallMerchantConfirmPickupVerification"), "merchantBearerAuth", null);
+        assertSecured(byId.get("mallMerchantListPickupVerificationLogs"), "merchantBearerAuth", null);
         // Slice S3 merchant seckill routes (3 endpoints)
         assertSecured(byId.get("mallMerchantListSeckillActivities"), "merchantBearerAuth", null);
         assertSecured(byId.get("mallMerchantCreateSeckillActivity"), "merchantBearerAuth", null);

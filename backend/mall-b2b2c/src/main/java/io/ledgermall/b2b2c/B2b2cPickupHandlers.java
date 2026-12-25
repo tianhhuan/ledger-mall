@@ -29,7 +29,43 @@ final class B2b2cPickupHandlers {
                 Map.entry("mallMerchantReplacePickupStoreProducts", this::merchantReplaceProducts),
                 Map.entry("mallMerchantCreatePickupStaff", this::merchantCreateStaff),
                 Map.entry("mallMerchantUpdatePickupStaff", this::merchantUpdateStaff),
-                Map.entry("mallMerchantDisablePickupStaff", this::merchantDisableStaff));
+                Map.entry("mallMerchantDisablePickupStaff", this::merchantDisableStaff),
+                Map.entry("mallMerchantLookupPickupVerification", this::merchantLookupVerification),
+                Map.entry("mallMerchantConfirmPickupVerification", this::merchantConfirmVerification),
+                Map.entry("mallMerchantListPickupVerificationLogs", this::merchantListVerificationLogs));
+    }
+
+    private Future<JsonObject> merchantLookupVerification(RoutingContext ctx) {
+        MerchantPrincipal principal = B2b2cHttpSupport.requireMerchantPrincipal(ctx, B2b2cHttpSupport.OPS_ROLES);
+        JsonObject body = B2b2cHttpSupport.body(ctx);
+        String code = body == null ? null : body.getString("code");
+        Long storeId = B2b2cHttpSupport.parseOptionalId(
+                body == null ? null : body.getString("storeId"), "storeId");
+        return pickupService.lookupPickupVerification(
+                        B2b2cHttpSupport.merchantScope(principal), code, storeId)
+                .map(MallCoreJson::pickupVerificationPreview);
+    }
+
+    private Future<JsonObject> merchantConfirmVerification(RoutingContext ctx) {
+        MerchantPrincipal principal = B2b2cHttpSupport.requireMerchantPrincipal(ctx, B2b2cHttpSupport.OPS_ROLES);
+        JsonObject body = B2b2cHttpSupport.body(ctx);
+        String code = body == null ? null : body.getString("code");
+        Long storeId = B2b2cHttpSupport.parseOptionalId(
+                body == null ? null : body.getString("storeId"), "storeId");
+        return pickupService.confirmPickupVerification(
+                        B2b2cHttpSupport.merchantScope(principal), code, storeId)
+                .map(B2b2cJson::orderDetail);
+    }
+
+    private Future<JsonObject> merchantListVerificationLogs(RoutingContext ctx) {
+        MerchantPrincipal principal = B2b2cHttpSupport.requireMerchantPrincipal(ctx, B2b2cHttpSupport.OPS_ROLES);
+        Map<String, Object> params = B2b2cHttpSupport.parameters(ctx);
+        Long storeId = B2b2cHttpSupport.parseOptionalId((String) params.get("storeId"), "storeId");
+        int page = ((Number) params.getOrDefault("page", 1)).intValue();
+        int pageSize = ((Number) params.getOrDefault("pageSize", 20)).intValue();
+        return pickupService.listPickupVerificationLogs(
+                        B2b2cHttpSupport.merchantScope(principal), storeId, page, pageSize)
+                .map(MallCoreJson::pickupVerifyLogPage);
     }
 
     private Future<JsonObject> merchantGetSetting(RoutingContext ctx) {

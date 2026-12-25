@@ -37,6 +37,7 @@ import org.slf4j.LoggerFactory;
 
 import static io.ledgermall.core.internal.MallSql.checked;
 import static io.ledgermall.core.internal.MallSql.first;
+import static io.ledgermall.core.internal.MallSql.query;
 import static io.ledgermall.core.internal.MallSql.require;
 import static io.ledgermall.core.internal.MallSql.requireNonBlank;
 import static io.ledgermall.core.internal.OrderSupport.collectAccountSpecs;
@@ -102,7 +103,44 @@ final class OrderCompletionCoordinator {
                     return support.loadOrderDetail(scope.tenantId(), order);
                 }
                 return prepareOrderCompletion(scope, order)
-                        .compose(prep -> executeCompleteOrderTx(scope, memberId, normalizedOrderNo, prep, false));
+                        .compose(prep -> executeCompleteOrderTx(scope, memberId, normalizedOrderNo, prep, CompletionMode.BUYER, 0L, 0L, 0L, 0L));
+            });
+        });
+    }
+
+    Future<OrderDetail> completePickupOrder(MallScope scope, String orderNo, long credentialId,
+                                            long storeId, long staffId, long operatorId) {
+        return checked(() -> {
+            require(scope != null, "scope", "scope is required");
+            String normalizedOrderNo = requireNonBlank(orderNo, "orderNo", 64);
+            require(credentialId > 0L, "credentialId", "credentialId must be positive");
+            require(storeId > 0L, "storeId", "storeId must be positive");
+            require(staffId > 0L, "staffId", "staffId must be positive");
+            require(operatorId > 0L, "operatorId", "operatorId must be positive");
+            return repository.findOrderByNo(pool, scope.tenantId(), normalizedOrderNo).compose(order -> {
+                if (order == null) {
+                    return Future.failedFuture(new MallException(
+                            MallErrorCode.ORDER_NOT_FOUND, "orderNo", "Order not found: " + normalizedOrderNo));
+                }
+                if (order.fulfillmentType() != FulfillmentType.PICKUP
+                        || order.status() != OrderStatus.PICKUP_PENDING_VERIFY
+                        || order.pickupStoreId() == null || order.pickupStoreId() != storeId) {
+                    return Future.failedFuture(new MallException(
+                            MallErrorCode.PICKUP_ORDER_NOT_VERIFIABLE, "orderNo",
+                            "Pickup order is not verifiable at store " + storeId));
+                }
+                return afterSaleRepository.countInFlightByOrderId(pool, scope.tenantId(), order.id())
+                        .compose(inFlight -> {
+                            if (inFlight > 0L) {
+                                return Future.failedFuture(new MallException(
+                                        MallErrorCode.PICKUP_ORDER_HAS_OPEN_AFTER_SALE, "orderNo",
+                                        "Pickup order has an in-flight after-sale"));
+                            }
+                            return prepareOrderCompletion(scope, order, true)
+                                    .compose(prep -> executeCompleteOrderTx(scope, order.memberId(),
+                                            normalizedOrderNo, prep, CompletionMode.PICKUP_VERIFY,
+                                            credentialId, storeId, staffId, operatorId));
+                        });
             });
         });
     }
@@ -128,7 +166,8 @@ final class OrderCompletionCoordinator {
                             }
                             return prepareOrderCompletion(scope, order)
                                     .compose(prep -> executeCompleteOrderTx(
-                                            scope, order.memberId(), normalizedOrderNo, prep, true))
+                                            scope, order.memberId(), normalizedOrderNo, prep, CompletionMode.AUTO_CONFIRM,
+                                            0L, 0L, 0L, 0L))
                                     .mapEmpty();
                         });
             });
@@ -136,21 +175,36 @@ final class OrderCompletionCoordinator {
     }
 
     private Future<PreparedSettlement> prepareOrderCompletion(MallScope scope, MallOrder order) {
-        if (order.fulfillmentType() == FulfillmentType.PICKUP) {
-            return Future.failedFuture(new MallException(
-                    MallErrorCode.ORDER_STATE_CONFLICT, "status",
-                    "Pickup order requires store verification before completion"));
-        }
+        return prepareOrderCompletion(scope, order, false);
+    }
+
+    private Future<PreparedSettlement> prepareOrderCompletion(MallScope scope, MallOrder order,
+                                                              boolean pickupVerifyMode) {
         long remainingPay = order.payableAmountCents() - order.refundedAmountCents();
         if (remainingPay <= 0L) {
             return Future.failedFuture(new MallException(
                     MallErrorCode.ORDER_STATE_CONFLICT, "status",
-                    "Fully refunded order cannot be completed"));
+                    pickupVerifyMode ? "Fully refunded pickup order cannot be verified"
+                            : "Fully refunded order cannot be completed"));
         }
-        if (order.status() != OrderStatus.PAID && order.status() != OrderStatus.SHIPPED) {
-            return Future.failedFuture(new MallException(
-                    MallErrorCode.ORDER_STATE_CONFLICT, "status",
-                    "Order cannot be completed in status " + order.status()));
+        if (pickupVerifyMode) {
+            if (order.fulfillmentType() != FulfillmentType.PICKUP
+                    || order.status() != OrderStatus.PICKUP_PENDING_VERIFY) {
+                return Future.failedFuture(new MallException(
+                        MallErrorCode.PICKUP_ORDER_NOT_VERIFIABLE, "status",
+                        "Pickup order is not pending verification"));
+            }
+        } else {
+            if (order.fulfillmentType() == FulfillmentType.PICKUP) {
+                return Future.failedFuture(new MallException(
+                        MallErrorCode.ORDER_STATE_CONFLICT, "status",
+                        "Pickup order requires store verification before completion"));
+            }
+            if (order.status() != OrderStatus.PAID && order.status() != OrderStatus.SHIPPED) {
+                return Future.failedFuture(new MallException(
+                        MallErrorCode.ORDER_STATE_CONFLICT, "status",
+                        "Order cannot be completed in status " + order.status()));
+            }
         }
         return groupBuyRepository.findGroupByPayOrderNo(pool, scope.tenantId(), order.payOrderNo())
                 .compose(group -> {
@@ -237,19 +291,23 @@ final class OrderCompletionCoordinator {
                 });
     }
 
+    private enum CompletionMode { BUYER, AUTO_CONFIRM, PICKUP_VERIFY }
+
     private Future<OrderDetail> executeCompleteOrderTx(MallScope scope, long memberId, String orderNo,
-                                                       PreparedSettlement prep, boolean autoConfirmMode) {
+                                                       PreparedSettlement prep, CompletionMode mode,
+                                                       long credentialId, long storeId,
+                                                       long staffId, long operatorId) {
         return pool.withTransaction(conn -> {
             Future<Void> merchantLock = prep.merchantId() == 1L
                     ? Future.succeededFuture()
                     : first(conn, "SELECT id FROM mall_merchant WHERE id = ? FOR UPDATE", prep.merchantId()).mapEmpty();
             return merchantLock.compose(ignoredLock -> repository.lockOrderByNo(conn, scope.tenantId(), orderNo)
                     .compose(order -> {
-                        if (autoConfirmMode) {
+                        if (mode == CompletionMode.AUTO_CONFIRM) {
                             if (order == null || order.status() != OrderStatus.SHIPPED) {
                                 return Future.succeededFuture(null);
                             }
-                        } else {
+                        } else if (mode == CompletionMode.BUYER) {
                             if (order == null || order.memberId() != memberId) {
                                 return Future.failedFuture(new MallException(
                                         MallErrorCode.ORDER_NOT_FOUND, "orderNo", "Order not found: " + orderNo));
@@ -257,18 +315,30 @@ final class OrderCompletionCoordinator {
                             if (order.status() == OrderStatus.COMPLETED) {
                                 return support.loadOrderDetail(conn, scope.tenantId(), order);
                             }
+                        } else {
+                            if (order == null || order.fulfillmentType() != FulfillmentType.PICKUP
+                                    || order.status() != OrderStatus.PICKUP_PENDING_VERIFY
+                                    || order.pickupStoreId() == null || order.pickupStoreId() != storeId) {
+                                return Future.failedFuture(new MallException(
+                                        MallErrorCode.PICKUP_ORDER_NOT_VERIFIABLE, "orderNo",
+                                        "Pickup order is not pending verification"));
+                            }
                         }
                         long remainingPay = order.payableAmountCents() - order.refundedAmountCents();
                         if (remainingPay <= 0L) {
-                            if (autoConfirmMode) {
+                            if (mode == CompletionMode.AUTO_CONFIRM) {
                                 return Future.succeededFuture(null);
                             }
                             return Future.failedFuture(new MallException(
                                     MallErrorCode.ORDER_STATE_CONFLICT, "status",
-                                    "Fully refunded order cannot be completed"));
+                                    mode == CompletionMode.PICKUP_VERIFY
+                                            ? "Fully refunded pickup order cannot be verified"
+                                            : "Fully refunded order cannot be completed"));
                         }
-                        if (order.status() != OrderStatus.PAID && order.status() != OrderStatus.SHIPPED) {
-                            if (autoConfirmMode) {
+                        if (mode != CompletionMode.PICKUP_VERIFY
+                                && order.status() != OrderStatus.PAID
+                                && order.status() != OrderStatus.SHIPPED) {
+                            if (mode == CompletionMode.AUTO_CONFIRM) {
                                 return Future.succeededFuture(null);
                             }
                             return Future.failedFuture(new MallException(
@@ -283,17 +353,39 @@ final class OrderCompletionCoordinator {
                                     MallErrorCode.ORDER_STATE_CONFLICT, "status",
                                     "Order refundable amounts changed concurrently; please retry"));
                         }
-                        Future<Boolean> blockedByAfterSale = autoConfirmMode
+                        Future<Long> inFlightFuture = (mode == CompletionMode.AUTO_CONFIRM
+                                || mode == CompletionMode.PICKUP_VERIFY)
                                 ? afterSaleRepository.countInFlightByOrderId(conn, scope.tenantId(), order.id())
-                                        .map(cnt -> cnt > 0L)
-                                : Future.succeededFuture(false);
-                        return blockedByAfterSale.compose(blocked -> {
-                            if (Boolean.TRUE.equals(blocked)) {
+                                : Future.succeededFuture(0L);
+                        return inFlightFuture.compose(inFlight -> {
+                            if (mode == CompletionMode.AUTO_CONFIRM && inFlight > 0L) {
                                 LOG.info("Skipping auto-confirm in transaction for order {} due to in-flight after-sale",
                                         orderNo);
                                 return Future.succeededFuture(null);
                             }
-                            return repository.lockItemsByOrderId(conn, scope.tenantId(), order.id()).compose(items -> {
+                            if (mode == CompletionMode.PICKUP_VERIFY && inFlight > 0L) {
+                                return Future.failedFuture(new MallException(
+                                        MallErrorCode.PICKUP_ORDER_HAS_OPEN_AFTER_SALE, "orderNo",
+                                        "Pickup order has an in-flight after-sale"));
+                            }
+                            Future<Void> credentialFuture = mode == CompletionMode.PICKUP_VERIFY
+                                    ? query(conn, """
+                                            UPDATE mall_pickup_credential
+                                            SET status = 'USED', used_at = UTC_TIMESTAMP(3),
+                                                used_by_staff_id = ?, used_by_operator_id = ?,
+                                                updated_at = UTC_TIMESTAMP(3)
+                                            WHERE tenant_id = ? AND id = ? AND order_no = ? AND store_id = ?
+                                              AND status = 'ACTIVE' AND expires_at > UTC_TIMESTAMP(3)
+                                            """, staffId, operatorId, scope.tenantId(), credentialId,
+                                            orderNo, storeId).compose(rows -> rows.rowCount() == 1L
+                                                    ? Future.succeededFuture()
+                                                    : Future.failedFuture(new MallException(
+                                                            MallErrorCode.PICKUP_CREDENTIAL_INVALID, "code",
+                                                            "Pickup credential is no longer active or has expired")))
+                                    : Future.succeededFuture();
+                            return credentialFuture.compose(ignoredCredential ->
+                                    repository.lockItemsByOrderId(conn, scope.tenantId(), order.id())
+                                            .compose(items -> {
                                 if (order.status() == OrderStatus.PAID
                                         && items.stream().anyMatch(i -> i.itemType() == ItemType.PHYSICAL)) {
                                     return Future.failedFuture(new MallException(
@@ -350,7 +442,7 @@ final class OrderCompletionCoordinator {
                                                 conn, scope, order, prep.payOrder(), items, prep.resolvedAccounts()))
                                         .compose(ignored -> repository.findOrderById(conn, scope.tenantId(), order.id()))
                                         .compose(updated -> support.loadOrderDetail(conn, scope.tenantId(), updated));
-                            });
+                                    }));
                         });
                     }));
         });

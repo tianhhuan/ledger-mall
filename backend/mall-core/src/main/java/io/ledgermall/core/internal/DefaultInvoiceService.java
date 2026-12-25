@@ -275,6 +275,7 @@ public final class DefaultInvoiceService implements InvoiceService {
                         }
                         if (order.status() != OrderStatus.PAID
                                 && order.status() != OrderStatus.SHIPPED
+                                && order.status() != OrderStatus.PICKUP_PENDING_VERIFY
                                 && order.status() != OrderStatus.COMPLETED) {
                             return Future.failedFuture(new MallException(
                                     MallErrorCode.ORDER_STATE_CONFLICT, "status",

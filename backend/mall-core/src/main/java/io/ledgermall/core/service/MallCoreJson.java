@@ -342,6 +342,85 @@ public final class MallCoreJson {
                 .put("stores", stores);
     }
 
+    public static JsonObject pickupCredential(PickupModels.Credential c) {
+        return new JsonObject()
+                .put("orderNo", c.orderNo())
+                .put("storeId", Long.toUnsignedString(c.storeId()))
+                .put("storeName", c.storeName())
+                .put("storeAddress", c.storeAddress())
+                .put("shortCode", c.shortCode())
+                .put("credentialToken", c.credentialToken())
+                .put("expiresAt", utc(c.expiresAt()))
+                .put("serverTime", utc(c.serverTime()))
+                .put("maxAttempts", c.maxAttempts());
+    }
+
+    public static JsonObject pickupVerificationPreview(PickupModels.VerificationPreview p) {
+        var items = new JsonArray();
+        for (PickupModels.VerificationItem item : p.items()) {
+            items.add(new JsonObject()
+                    .put("id", Long.toUnsignedString(item.id()))
+                    .put("spuTitle", item.spuTitle())
+                    .put("skuName", item.skuName())
+                    .put("quantity", item.quantity())
+                    .put("refundedQty", item.refundedQty()));
+        }
+        var json = new JsonObject()
+                .put("orderNo", p.orderNo())
+                .put("orderStatus", p.orderStatus())
+                .put("fulfillmentType", p.fulfillmentType())
+                .put("merchantId", Long.toUnsignedString(p.merchantId()))
+                .put("storeId", Long.toUnsignedString(p.storeId()))
+                .put("storeName", p.storeName())
+                .put("storeAddress", p.storeAddress())
+                .put("buyerDisplayName", p.buyerDisplayName())
+                .put("payableAmountCents", p.payableAmountCents())
+                .put("refundedAmountCents", p.refundedAmountCents())
+                .put("items", items)
+                .put("credentialExpiresAt", utc(p.credentialExpiresAt()))
+                .put("attemptsRemaining", p.attemptsRemaining());
+        if (p.paidAt() != null) {
+            json.put("paidAt", utc(p.paidAt()));
+        }
+        return json;
+    }
+
+    public static JsonObject pickupVerifyLog(PickupModels.VerifyLog log) {
+        var json = new JsonObject()
+                .put("id", Long.toUnsignedString(log.id()))
+                .put("tenantId", log.tenantId())
+                .put("storeId", Long.toUnsignedString(log.storeId()))
+                .put("action", log.action())
+                .put("result", log.result())
+                .put("channel", log.channel())
+                .put("createdAt", utc(log.createdAt()));
+        if (log.staffId() != null) {
+            json.put("staffId", Long.toUnsignedString(log.staffId()));
+        }
+        if (log.operatorId() != null) {
+            json.put("operatorId", Long.toUnsignedString(log.operatorId()));
+        }
+        if (log.orderNo() != null) {
+            json.put("orderNo", log.orderNo());
+        }
+        if (log.reasonCode() != null) {
+            json.put("reasonCode", log.reasonCode());
+        }
+        return json;
+    }
+
+    public static JsonObject pickupVerifyLogPage(PageResult<PickupModels.VerifyLog> page) {
+        var items = new JsonArray();
+        for (PickupModels.VerifyLog log : page.items()) {
+            items.add(pickupVerifyLog(log));
+        }
+        return new JsonObject()
+                .put("items", items)
+                .put("total", page.total())
+                .put("page", page.page())
+                .put("pageSize", page.pageSize());
+    }
+
     public static JsonObject analyticsEventResult(RecordEventResult r) {
         return new JsonObject()
                 .put("eventId", r.eventId())

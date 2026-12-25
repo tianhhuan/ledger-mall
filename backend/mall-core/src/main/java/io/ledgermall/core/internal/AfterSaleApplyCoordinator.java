@@ -103,6 +103,7 @@ final class AfterSaleApplyCoordinator {
                                 if (order.status() != OrderStatus.PAID
                                         && order.status() != OrderStatus.PARTIALLY_SHIPPED
                                         && order.status() != OrderStatus.SHIPPED
+                                        && order.status() != OrderStatus.PICKUP_PENDING_VERIFY
                                         && order.status() != OrderStatus.COMPLETED) {
                                     return Future.failedFuture(new MallException(
                                             MallErrorCode.ORDER_STATE_CONFLICT, "status",
@@ -163,6 +164,7 @@ final class AfterSaleApplyCoordinator {
                                     if (order.status() != OrderStatus.PAID
                                             && order.status() != OrderStatus.PARTIALLY_SHIPPED
                                             && order.status() != OrderStatus.SHIPPED
+                                            && order.status() != OrderStatus.PICKUP_PENDING_VERIFY
                                             && order.status() != OrderStatus.COMPLETED) {
                                         return Future.failedFuture(new MallException(
                                                 MallErrorCode.ORDER_STATE_CONFLICT, "status",

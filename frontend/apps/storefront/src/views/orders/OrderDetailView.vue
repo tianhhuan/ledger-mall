@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   ArrowLeft,
@@ -36,11 +36,14 @@ import type {
   InvoiceRequestView,
   OrderDetailView,
   OrderItemView,
+  PickupCredentialView,
   ProductReviewView,
   ShipmentDetailView,
 } from '@/api/storefrontClient'
+import { createServerClock, formatServerCountdown, type ServerClockSnapshot } from '@ledgermall/api'
 import { getStorefrontApi, useMemberAuthStore } from '@/stores/auth'
 import { formatMerchantLabel } from '@/utils/cart'
+import { qrTextToSvgDataUri } from '@/utils/qrSvg'
 import OrderShipmentTracksDialog from './OrderShipmentTracksDialog.vue'
 import OrderAfterSaleDialog from './OrderAfterSaleDialog.vue'
 import OrderInvoiceDialog from './OrderInvoiceDialog.vue'
@@ -60,6 +63,12 @@ const shipments = shallowRef<ShipmentDetailView[]>([])
 const afterSales = shallowRef<AfterSaleView[]>([])
 const myOrderReviews = shallowRef<ProductReviewView[]>([])
 const orderInvoice = shallowRef<InvoiceRequestView | null>(null)
+const pickupCredential = shallowRef<PickupCredentialView | null>(null)
+const credentialLoading = ref(false)
+const credentialError = ref('')
+const credentialClock = shallowRef<ServerClockSnapshot | null>(null)
+const credentialTick = ref(Date.now())
+let credentialTimer: ReturnType<typeof setInterval> | undefined
 
 const reviewDialogOpen = ref(false)
 const reviewTargetItem = shallowRef<OrderItemView | null>(null)
@@ -72,14 +81,26 @@ const order = computed(() => detail.value?.order ?? null)
 const canConfirmReceipt = computed(() => order.value?.status === 'SHIPPED')
 const canApplyAfterSale = computed(() => {
   const s = order.value?.status
-  return s === 'PAID' || s === 'PARTIALLY_SHIPPED' || s === 'SHIPPED' || s === 'COMPLETED'
+  return s === 'PAID' || s === 'PARTIALLY_SHIPPED' || s === 'SHIPPED'
+    || s === 'PICKUP_PENDING_VERIFY' || s === 'COMPLETED'
 })
+const credentialRemainingMs = computed(() => {
+  void credentialTick.value
+  if (!pickupCredential.value || !credentialClock.value) return 0
+  return credentialClock.value.remainingMs(pickupCredential.value.expiresAt)
+})
+const credentialCountdown = computed(() =>
+  credentialRemainingMs.value > 0 ? formatServerCountdown(credentialRemainingMs.value) : '已过期',
+)
+function pickupQrDataUri(token: string): string {
+  try { return qrTextToSvgDataUri(token) } catch { return '' }
+}
 const invoicableCents = computed(() =>
   Math.max(0, (order.value?.payableAmountCents ?? 0) - (order.value?.refundedAmountCents ?? 0)),
 )
 const canManageInvoice = computed(() => {
   const s = order.value?.status
-  return Boolean(orderInvoice.value) || ((s === 'PAID' || s === 'SHIPPED' || s === 'COMPLETED') && invoicableCents.value > 0)
+  return Boolean(orderInvoice.value) || ((s === 'PAID' || s === 'SHIPPED' || s === 'COMPLETED' || s === 'PICKUP_PENDING_VERIFY') && invoicableCents.value > 0)
 })
 
 const reviewByItemId = computed<Record<string, ProductReviewView>>(() => {
@@ -93,6 +114,23 @@ const reviewByItemId = computed<Record<string, ProductReviewView>>(() => {
 function openReviewDialog(item: OrderItemView) {
   reviewTargetItem.value = item
   reviewDialogOpen.value = true
+}
+
+async function fetchPickupCredential() {
+  if (!orderNo.value) return
+  credentialLoading.value = true
+  credentialError.value = ''
+  try {
+    const cred = await api.issuePickupCredential(orderNo.value)
+    pickupCredential.value = cred
+    credentialClock.value = createServerClock(cred.serverTime, Date.now())
+    credentialTick.value = Date.now()
+  } catch (error) {
+    pickupCredential.value = null
+    credentialError.value = error instanceof Error ? error.message : '加载自提凭证失败'
+  } finally {
+    credentialLoading.value = false
+  }
 }
 
 async function fetchAll() {
@@ -117,6 +155,13 @@ async function fetchAll() {
     afterSales.value = asRes.items
     myOrderReviews.value = revRes.items
     orderInvoice.value = invRes
+    if (orderRes.order.fulfillmentType === 'PICKUP'
+        && orderRes.order.status === 'PICKUP_PENDING_VERIFY') {
+      await fetchPickupCredential()
+    } else {
+      pickupCredential.value = null
+      credentialError.value = ''
+    }
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '加载订单详情失败'
   } finally {
@@ -147,6 +192,10 @@ watch(orderNo, () => {
 
 onMounted(() => {
   void fetchAll()
+  credentialTimer = setInterval(() => { credentialTick.value = Date.now() }, 1000)
+})
+onUnmounted(() => {
+  if (credentialTimer) clearInterval(credentialTimer)
 })
 </script>
 
@@ -311,6 +360,40 @@ onMounted(() => {
           </CardContent>
         </Card>
       </div>
+
+      <Card v-if="order.fulfillmentType === 'PICKUP' && order.status === 'PICKUP_PENDING_VERIFY'" data-testid="pickup-credential-card">
+        <CardHeader class="flex flex-row flex-wrap items-center justify-between gap-2">
+          <div>
+            <CardTitle class="text-base">自提核销凭证</CardTitle>
+          </div>
+          <Button type="button" variant="outline" size="sm" :disabled="credentialLoading" data-testid="pickup-credential-refresh" @click="fetchPickupCredential">
+            <RefreshCw :class="{ 'animate-spin': credentialLoading }" /> 刷新凭证
+          </Button>
+        </CardHeader>
+        <CardContent class="space-y-3 p-4">
+          <p v-if="credentialError" class="text-xs text-danger">{{ credentialError }}</p>
+          <Skeleton v-else-if="credentialLoading && !pickupCredential" class="h-36 rounded-xl" />
+          <div v-else-if="pickupCredential" class="grid gap-4 sm:grid-cols-[140px_1fr]">
+            <div class="flex flex-col items-center gap-2 rounded-xl border border-border p-3">
+              <img v-if="pickupQrDataUri(pickupCredential.credentialToken)" :src="pickupQrDataUri(pickupCredential.credentialToken)" alt="自提凭证二维码" class="size-28" data-testid="pickup-qr-image" />
+              <span class="font-mono text-[10px] text-muted-foreground break-all">{{ pickupCredential.credentialToken }}</span>
+            </div>
+            <div class="space-y-2 text-sm">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="text-xs text-muted-foreground">自提短码</span>
+                <span class="font-mono text-2xl font-bold tracking-widest text-primary" data-testid="pickup-short-code">{{ pickupCredential.shortCode }}</span>
+              </div>
+              <div class="text-xs text-muted-foreground">门店：{{ pickupCredential.storeName }} · {{ pickupCredential.storeAddress }}</div>
+              <div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                <span>有效至 <UtcDateTime :value="pickupCredential.expiresAt" /></span>
+                <Badge variant="warning" data-testid="pickup-credential-countdown">剩余 {{ credentialCountdown }}</Badge>
+                <span>最多尝试 {{ pickupCredential.maxAttempts }} 次</span>
+              </div>
+              <p class="text-[11px] text-muted-foreground">凭证限时、限次；请勿转发二维码或短码，仅由门店授权核销员扫码/输入短码核验。</p>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
 
       <!-- Order Items -->
       <Card class="rounded-2xl border border-border shadow-panel">

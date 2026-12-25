@@ -177,6 +177,15 @@ export const merchantRoutes: RouteRecordRaw[] = [
         },
       },
       {
+        path: 'pickup/verify',
+        name: 'pickup-verify',
+        component: () => import('@/views/pickup/VerifyView.vue'),
+        meta: {
+          title: '移动扫码核销',
+          allowedRoles: ['OWNER', 'OPERATOR'],
+        },
+      },
+      {
         path: 'settlements',
         name: 'settlements',
         component: () => import('@/views/settlements/SettlementsView.vue'),

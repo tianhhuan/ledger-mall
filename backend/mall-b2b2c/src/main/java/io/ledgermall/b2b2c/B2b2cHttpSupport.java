@@ -278,8 +278,11 @@ final class B2b2cHttpSupport {
                         new ApiException(415, "MALL_" + mall.code().name(), mall.getMessage());
                 case INVALID_CREDENTIALS, PAYMENT_SIGNATURE_INVALID ->
                         new ApiException(401, "MALL_" + mall.code().name(), mall.getMessage());
-                case MEMBER_FROZEN, MERCHANT_SCOPE_DENIED, PRODUCT_PUBLISH_REJECTED ->
+                case MEMBER_FROZEN, MERCHANT_SCOPE_DENIED, PRODUCT_PUBLISH_REJECTED,
+                        PICKUP_STAFF_NOT_AUTHORIZED ->
                         new ApiException(403, "MALL_" + mall.code().name(), mall.getMessage());
+                case PICKUP_VERIFY_RATE_LIMITED ->
+                        new ApiException(429, "MALL_" + mall.code().name(), mall.getMessage());
                 case MEMBER_NOT_FOUND, MERCHANT_NOT_FOUND, CATEGORY_NOT_FOUND, SPU_NOT_FOUND,
                         SKU_NOT_FOUND, RESERVATION_NOT_FOUND, CART_ITEM_NOT_FOUND,
                         COUPON_TEMPLATE_NOT_FOUND, COUPON_NOT_FOUND, PAY_ORDER_NOT_FOUND,

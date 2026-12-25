@@ -404,6 +404,11 @@ export function createMiniappClient(options: CreateMiniappClientOptions = {}) {
     async getPickupOptions(query?: { merchantId?: string; spuIds?: string }): Promise<B2b2cComponents['schemas']['MallPickupOptionsView']> {
       return unwrapData(await client.GET('/api/v1/mall/pickup/options', { params: query ? { query } : undefined }))
     },
+    async issuePickupCredential(orderNo: string): Promise<B2b2cComponents['schemas']['MallPickupCredentialView']> {
+      return unwrapData(await client.POST('/api/v1/mall/orders/{orderNo}/pickup-credential', {
+        params: { path: { orderNo } },
+      }))
+    },
     async listStoreGroupBuyActivities(): Promise<B2b2cComponents['schemas']['MallGroupBuyActivityListResponse']> {
       return unwrapData(await client.GET('/api/v1/mall/group-buys/activities'))
     },

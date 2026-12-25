@@ -4226,6 +4226,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mall/orders/{orderNo}/pickup-credential": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** C 端展示/刷新自提凭证（限时短码与随机凭证串，仅哈希落库） */
+        post: operations["mallIssuePickupCredential"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mall/pickup/options": {
         parameters: {
             query?: never;
@@ -8584,6 +8601,67 @@ export interface components {
         MallUserCouponStatus: "AVAILABLE" | "LOCKED" | "USED" | "EXPIRED";
         /** @enum {string} */
         MallPayOrderStatus: "UNPAID" | "PAID" | "CLOSED";
+        MallPickupCredentialView: {
+            orderNo: string;
+            storeId: components["schemas"]["Id"];
+            storeName: string;
+            storeAddress: string;
+            shortCode: string;
+            credentialToken: string;
+            expiresAt: components["schemas"]["UtcTimestamp"];
+            serverTime: components["schemas"]["UtcTimestamp"];
+            maxAttempts: number;
+        };
+        MallPickupVerificationItemView: {
+            id: components["schemas"]["Id"];
+            spuTitle: string;
+            skuName: string;
+            quantity: number;
+            refundedQty: number;
+        };
+        MallPickupVerificationRequest: {
+            code: string;
+            storeId?: components["schemas"]["Id"];
+        };
+        MallPickupVerificationPreviewView: {
+            orderNo: string;
+            orderStatus: components["schemas"]["MallOrderStatus"];
+            fulfillmentType: components["schemas"]["MallFulfillmentType"];
+            merchantId: components["schemas"]["Id"];
+            storeId: components["schemas"]["Id"];
+            storeName: string;
+            storeAddress: string;
+            buyerDisplayName: string;
+            payableAmountCents: number;
+            refundedAmountCents: number;
+            /** Format: date-time */
+            paidAt?: string | null;
+            items: components["schemas"]["MallPickupVerificationItemView"][];
+            credentialExpiresAt: components["schemas"]["UtcTimestamp"];
+            attemptsRemaining: number;
+        };
+        MallPickupVerificationLogView: {
+            id: components["schemas"]["Id"];
+            tenantId: string;
+            storeId: components["schemas"]["Id"];
+            staffId?: string | null;
+            operatorId?: string | null;
+            orderNo?: string | null;
+            /** @enum {string} */
+            action: "LOOKUP" | "CONFIRM";
+            /** @enum {string} */
+            result: "SUCCESS" | "FAILED";
+            reasonCode?: string | null;
+            /** @enum {string} */
+            channel: "QR" | "SHORT_CODE";
+            createdAt: components["schemas"]["UtcTimestamp"];
+        };
+        MallPickupVerificationLogPage: {
+            items: components["schemas"]["MallPickupVerificationLogView"][];
+            total: number;
+            page: number;
+            pageSize: number;
+        };
         /** @enum {string} */
         MallFulfillmentType: "DELIVERY" | "PICKUP";
         /** @enum {string} */
@@ -19783,6 +19861,29 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MallRecordAnalyticsEventResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallIssuePickupCredential: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderNo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 自提凭证（短码、随机凭证串与过期时间）。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallPickupCredentialView"];
                 };
             };
             default: components["responses"]["Error"];

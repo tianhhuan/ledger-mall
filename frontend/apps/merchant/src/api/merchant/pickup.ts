@@ -14,6 +14,11 @@ export type PickupStoreProductsRequest = MerchantSchemas['MallPickupStoreProduct
 export type PickupStaffCreateRequest = MerchantSchemas['MallPickupStaffCreateRequest']
 export type PickupStaffUpdateRequest = MerchantSchemas['MallPickupStaffUpdateRequest']
 export type PickupSettingView = MerchantSchemas['MallPickupSettingView']
+export type PickupVerificationRequest = MerchantSchemas['MallPickupVerificationRequest']
+export type PickupVerificationPreviewView = MerchantSchemas['MallPickupVerificationPreviewView']
+export type PickupVerificationLogView = MerchantSchemas['MallPickupVerificationLogView']
+export type PickupVerificationLogPage = MerchantSchemas['MallPickupVerificationLogPage']
+export type PickupOrderDetailView = MerchantSchemas['MallOrderDetailView']
 
 export function createMerchantPickupApi({ client }: MerchantApiContext) {
   return {
@@ -78,6 +83,27 @@ export function createMerchantPickupApi({ client }: MerchantApiContext) {
       return unwrapData(
         await client.DELETE('/api/v1/mall/merchant/pickup/staff/{staffId}', {
           params: { path: { staffId } },
+        }),
+      )
+    },
+    async lookupPickupVerification(body: PickupVerificationRequest): Promise<PickupVerificationPreviewView> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/merchant/pickup/verification/lookup', { body }),
+      )
+    },
+    async confirmPickupVerification(body: PickupVerificationRequest): Promise<PickupOrderDetailView> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/merchant/pickup/verification/confirm', { body }),
+      )
+    },
+    async listPickupVerificationLogs(query?: {
+      storeId?: string
+      page?: number
+      pageSize?: number
+    }): Promise<PickupVerificationLogPage> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/merchant/pickup/verification/logs', {
+          params: { query },
         }),
       )
     },

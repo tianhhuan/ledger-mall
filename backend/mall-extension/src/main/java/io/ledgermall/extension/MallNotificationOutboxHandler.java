@@ -44,6 +44,7 @@ public final class MallNotificationOutboxHandler implements OutboxHandler {
 
     public static final List<String> SUPPORTED_TOPICS = List.of(
             DefaultOrderService.TOPIC_ORDER_PAID,
+            DefaultOrderService.TOPIC_ORDER_COMPLETED,
             DefaultShipmentService.TOPIC_ORDER_SHIPPED,
             AfterSaleService.TOPIC_AFTER_SALE_DECIDED,
             DefaultAfterSaleService.TOPIC_AFTER_SALE_REFUNDED,
@@ -89,6 +90,7 @@ public final class MallNotificationOutboxHandler implements OutboxHandler {
 
         return switch (event.topic()) {
             case DefaultOrderService.TOPIC_ORDER_PAID -> handleOrderPaid(tenantId, payload);
+            case DefaultOrderService.TOPIC_ORDER_COMPLETED -> handleOrderCompleted(tenantId, payload);
             case DefaultShipmentService.TOPIC_ORDER_SHIPPED -> handleOrderShipped(tenantId, payload);
             case AfterSaleService.TOPIC_AFTER_SALE_DECIDED -> handleAfterSaleDecided(tenantId, payload);
             case DefaultAfterSaleService.TOPIC_AFTER_SALE_REFUNDED -> handleAfterSaleRefunded(tenantId, payload);
@@ -161,6 +163,40 @@ public final class MallNotificationOutboxHandler implements OutboxHandler {
                                 "ORDER_PAID:" + payOrderNo + ":mall:" + buyerId));
                     }
                     return dispatchAll(commands);
+                });
+    }
+
+    private Future<Void> handleOrderCompleted(String tenantId, JsonObject payload) {
+        String orderNo = payload.getString("orderNo");
+        if (isBlank(orderNo)) {
+            return Future.succeededFuture();
+        }
+        return pool.preparedQuery("""
+                        SELECT member_id, fulfillment_type, pickup_store_name
+                        FROM mall_order
+                        WHERE tenant_id = ? AND order_no = ?
+                        """)
+                .execute(Tuple.of(tenantId, orderNo))
+                .compose(rs -> {
+                    if (!rs.iterator().hasNext()) {
+                        return Future.succeededFuture();
+                    }
+                    Row row = rs.iterator().next();
+                    long memberId = row.getLong("member_id");
+                    if (memberId <= 0L || !"PICKUP".equals(row.getString("fulfillment_type"))) {
+                        return Future.succeededFuture();
+                    }
+                    String storeName = nonBlankOrDefault(row.getString("pickup_store_name"), "自提门店");
+                    return dispatchAll(List.of(new NotificationDispatchCommand(
+                            tenantId,
+                            NotificationService.REALM_MALL,
+                            memberId,
+                            "PICKUP_VERIFIED",
+                            orderNo,
+                            "自提核销完成通知",
+                            "您的自提订单 " + orderNo + " 已在门店【" + storeName + "】完成核销，感谢惠顾。",
+                            new JsonObject().put("orderNo", orderNo).put("storeName", storeName),
+                            "PICKUP_VERIFIED:" + orderNo + ":mall:" + memberId)));
                 });
     }
 

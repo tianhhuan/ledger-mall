@@ -301,6 +301,13 @@ public final class DefaultOrderService implements OrderService {
     }
 
     @Override
+    public Future<OrderDetail> completePickupOrder(MallScope scope, String orderNo, long credentialId,
+                                                   long storeId, long staffId, long operatorId) {
+        return completionCoordinator.completePickupOrder(scope, orderNo, credentialId,
+                storeId, staffId, operatorId);
+    }
+
+    @Override
     public Future<Void> autoConfirmOrder(MallScope scope, String orderNo) {
         return completionCoordinator.autoConfirmOrder(scope, orderNo);
     }

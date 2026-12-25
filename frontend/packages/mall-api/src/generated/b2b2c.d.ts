@@ -4226,6 +4226,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mall/orders/{orderNo}/pickup-credential": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** C 端展示/刷新自提凭证（限时短码与随机凭证串，仅哈希落库） */
+        post: operations["mallIssuePickupCredential"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mall/pickup/options": {
         parameters: {
             query?: never;
@@ -7165,6 +7182,57 @@ export interface paths {
         };
         /** 商户端本店商品销售额排行 */
         get: operations["mallMerchantListProductSales"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/merchant/pickup/verification/lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 授权核销员扫码或输入短码核对自提订单（不消费凭证） */
+        post: operations["mallMerchantLookupPickupVerification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/merchant/pickup/verification/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 授权核销员确认核销自提订单并复用订单完成/通知/售后/结算事件 */
+        post: operations["mallMerchantConfirmPickupVerification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/merchant/pickup/verification/logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 商户端查询授权门店的核销记录（不保存明文凭证码） */
+        get: operations["mallMerchantListPickupVerificationLogs"];
         put?: never;
         post?: never;
         delete?: never;
@@ -10175,6 +10243,67 @@ export interface components {
         MallUserCouponStatus: "AVAILABLE" | "LOCKED" | "USED" | "EXPIRED";
         /** @enum {string} */
         MallPayOrderStatus: "UNPAID" | "PAID" | "CLOSED";
+        MallPickupCredentialView: {
+            orderNo: string;
+            storeId: components["schemas"]["Id"];
+            storeName: string;
+            storeAddress: string;
+            shortCode: string;
+            credentialToken: string;
+            expiresAt: components["schemas"]["UtcTimestamp"];
+            serverTime: components["schemas"]["UtcTimestamp"];
+            maxAttempts: number;
+        };
+        MallPickupVerificationItemView: {
+            id: components["schemas"]["Id"];
+            spuTitle: string;
+            skuName: string;
+            quantity: number;
+            refundedQty: number;
+        };
+        MallPickupVerificationRequest: {
+            code: string;
+            storeId?: components["schemas"]["Id"];
+        };
+        MallPickupVerificationPreviewView: {
+            orderNo: string;
+            orderStatus: components["schemas"]["MallOrderStatus"];
+            fulfillmentType: components["schemas"]["MallFulfillmentType"];
+            merchantId: components["schemas"]["Id"];
+            storeId: components["schemas"]["Id"];
+            storeName: string;
+            storeAddress: string;
+            buyerDisplayName: string;
+            payableAmountCents: number;
+            refundedAmountCents: number;
+            /** Format: date-time */
+            paidAt?: string | null;
+            items: components["schemas"]["MallPickupVerificationItemView"][];
+            credentialExpiresAt: components["schemas"]["UtcTimestamp"];
+            attemptsRemaining: number;
+        };
+        MallPickupVerificationLogView: {
+            id: components["schemas"]["Id"];
+            tenantId: string;
+            storeId: components["schemas"]["Id"];
+            staffId?: string | null;
+            operatorId?: string | null;
+            orderNo?: string | null;
+            /** @enum {string} */
+            action: "LOOKUP" | "CONFIRM";
+            /** @enum {string} */
+            result: "SUCCESS" | "FAILED";
+            reasonCode?: string | null;
+            /** @enum {string} */
+            channel: "QR" | "SHORT_CODE";
+            createdAt: components["schemas"]["UtcTimestamp"];
+        };
+        MallPickupVerificationLogPage: {
+            items: components["schemas"]["MallPickupVerificationLogView"][];
+            total: number;
+            page: number;
+            pageSize: number;
+        };
         /** @enum {string} */
         MallFulfillmentType: "DELIVERY" | "PICKUP";
         /** @enum {string} */
@@ -21719,6 +21848,29 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    mallIssuePickupCredential: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderNo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 自提凭证（短码、随机凭证串与过期时间）。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallPickupCredentialView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     mallGetPickupOptions: {
         parameters: {
             query?: {
@@ -26785,6 +26937,81 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MallProductSalesRankResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallMerchantLookupPickupVerification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallPickupVerificationRequest"];
+            };
+        };
+        responses: {
+            /** @description 核对成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallPickupVerificationPreviewView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallMerchantConfirmPickupVerification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallPickupVerificationRequest"];
+            };
+        };
+        responses: {
+            /** @description 核销完成。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallOrderDetailView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallMerchantListPickupVerificationLogs: {
+        parameters: {
+            query?: {
+                storeId?: components["schemas"]["Id"];
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallPickupVerificationLogPage"];
                 };
             };
             default: components["responses"]["Error"];

@@ -5239,6 +5239,38 @@
         }
       }
     },
+    "/api/v1/mall/orders/{orderNo}/pickup-credential" : {
+      "post" : {
+        "operationId" : "mallIssuePickupCredential",
+        "x-extension" : true,
+        "security" : [ {
+          "mallBearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "orderNo",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 64
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallPickupCredentialView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/api/v1/mall/pickup/options" : {
       "get" : {
         "operationId" : "mallGetPickupOptions",
@@ -11207,6 +11239,208 @@
       "MallPayOrderStatus" : {
         "type" : "string",
         "enum" : [ "UNPAID", "PAID", "CLOSED" ]
+      },
+      "MallPickupCredentialView" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "orderNo", "storeId", "storeName", "storeAddress", "shortCode", "credentialToken", "expiresAt", "serverTime", "maxAttempts" ],
+        "properties" : {
+          "orderNo" : {
+            "type" : "string"
+          },
+          "storeId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "storeName" : {
+            "type" : "string"
+          },
+          "storeAddress" : {
+            "type" : "string"
+          },
+          "shortCode" : {
+            "type" : "string",
+            "pattern" : "^[0-9]{6}$"
+          },
+          "credentialToken" : {
+            "type" : "string",
+            "minLength" : 16,
+            "maxLength" : 128
+          },
+          "expiresAt" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          },
+          "serverTime" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          },
+          "maxAttempts" : {
+            "type" : "integer",
+            "minimum" : 1
+          }
+        }
+      },
+      "MallPickupVerificationItemView" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "id", "spuTitle", "skuName", "quantity", "refundedQty" ],
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "spuTitle" : {
+            "type" : "string"
+          },
+          "skuName" : {
+            "type" : "string"
+          },
+          "quantity" : {
+            "type" : "integer",
+            "minimum" : 1
+          },
+          "refundedQty" : {
+            "type" : "integer",
+            "minimum" : 0
+          }
+        }
+      },
+      "MallPickupVerificationRequest" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "code" ],
+        "properties" : {
+          "code" : {
+            "type" : "string",
+            "minLength" : 1,
+            "maxLength" : 128
+          },
+          "storeId" : {
+            "$ref" : "#/components/schemas/Id"
+          }
+        }
+      },
+      "MallPickupVerificationPreviewView" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "orderNo", "orderStatus", "fulfillmentType", "merchantId", "storeId", "storeName", "storeAddress", "buyerDisplayName", "payableAmountCents", "refundedAmountCents", "items", "credentialExpiresAt", "attemptsRemaining" ],
+        "properties" : {
+          "orderNo" : {
+            "type" : "string"
+          },
+          "orderStatus" : {
+            "$ref" : "#/components/schemas/MallOrderStatus"
+          },
+          "fulfillmentType" : {
+            "$ref" : "#/components/schemas/MallFulfillmentType"
+          },
+          "merchantId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "storeId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "storeName" : {
+            "type" : "string"
+          },
+          "storeAddress" : {
+            "type" : "string"
+          },
+          "buyerDisplayName" : {
+            "type" : "string"
+          },
+          "payableAmountCents" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "refundedAmountCents" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "paidAt" : {
+            "type" : [ "string", "null" ],
+            "format" : "date-time",
+            "pattern" : "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
+          },
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/MallPickupVerificationItemView"
+            }
+          },
+          "credentialExpiresAt" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          },
+          "attemptsRemaining" : {
+            "type" : "integer",
+            "minimum" : 0
+          }
+        }
+      },
+      "MallPickupVerificationLogView" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "id", "tenantId", "storeId", "action", "result", "channel", "createdAt" ],
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "tenantId" : {
+            "type" : "string"
+          },
+          "storeId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "staffId" : {
+            "type" : [ "string", "null" ]
+          },
+          "operatorId" : {
+            "type" : [ "string", "null" ]
+          },
+          "orderNo" : {
+            "type" : [ "string", "null" ]
+          },
+          "action" : {
+            "type" : "string",
+            "enum" : [ "LOOKUP", "CONFIRM" ]
+          },
+          "result" : {
+            "type" : "string",
+            "enum" : [ "SUCCESS", "FAILED" ]
+          },
+          "reasonCode" : {
+            "type" : [ "string", "null" ]
+          },
+          "channel" : {
+            "type" : "string",
+            "enum" : [ "QR", "SHORT_CODE" ]
+          },
+          "createdAt" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          }
+        }
+      },
+      "MallPickupVerificationLogPage" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "items", "total", "page", "pageSize" ],
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/MallPickupVerificationLogView"
+            }
+          },
+          "total" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "page" : {
+            "type" : "integer",
+            "minimum" : 1
+          },
+          "pageSize" : {
+            "type" : "integer",
+            "minimum" : 1
+          }
+        }
       },
       "MallFulfillmentType" : {
         "type" : "string",

@@ -22,6 +22,21 @@
         <view v-if="error" class="error" @tap="reload">{{ error }} · 刷新</view>
       </view>
 
+      <view v-if="detail.order.fulfillmentType === 'PICKUP' && detail.order.status === 'PICKUP_PENDING_VERIFY'" class="card" data-testid="mini-pickup-credential-card">
+        <view class="section-head">
+          <text class="section-title">自提核销凭证</text>
+          <text class="link" data-testid="mini-pickup-credential-refresh" @tap="loadPickupCredential">刷新</text>
+        </view>
+        <view v-if="pickupCredentialError" class="error">{{ pickupCredentialError }}</view>
+        <template v-else-if="pickupCredential">
+          <text class="pickup-code" data-testid="mini-pickup-short-code">自提短码：{{ pickupCredential.shortCode }}</text>
+          <text class="meta">凭证串：{{ pickupCredential.credentialToken }}</text>
+          <text class="meta">门店：{{ pickupCredential.storeName }} · {{ pickupCredential.storeAddress }}</text>
+          <text class="meta">有效至：{{ formatUtcDateTime(pickupCredential.expiresAt) }}（最多尝试 {{ pickupCredential.maxAttempts }} 次）</text>
+        </template>
+        <text v-else class="meta">凭证加载中...</text>
+      </view>
+
       <view class="card">
         <view class="section-head">
           <text class="section-title">商品明细</text>
@@ -249,9 +264,21 @@ let applySignature = ''
 const applyTypeIndex = computed(() => afterSaleTypes.findIndex(t => t.value === applyForm.afterSaleType))
 const canApply = computed(() => {
   const s = detail.value?.order.status
-  return Boolean(s && ['PAID', 'PARTIALLY_SHIPPED', 'SHIPPED', 'COMPLETED'].includes(s) &&
+  return Boolean(s && ['PAID', 'PARTIALLY_SHIPPED', 'SHIPPED', 'PICKUP_PENDING_VERIFY', 'COMPLETED'].includes(s) &&
     detail.value!.items.some(item => item.quantity - item.refundedQty > 0))
 })
+const pickupCredential = ref<Awaited<ReturnType<typeof api.issuePickupCredential>> | null>(null)
+const pickupCredentialError = ref('')
+async function loadPickupCredential() {
+  if (!orderNo.value) return
+  pickupCredentialError.value = ''
+  try {
+    pickupCredential.value = await api.issuePickupCredential(orderNo.value)
+  } catch (e) {
+    pickupCredential.value = null
+    pickupCredentialError.value = e instanceof Error ? e.message : '加载自提凭证失败'
+  }
+}
 const eligibleItems = computed(() => (detail.value?.items ?? []).filter(item => item.quantity - item.refundedQty > 0))
 const reviewByItem = computed<Record<string, ProductReview>>(() => {
   const map: Record<string, ProductReview> = {}
@@ -278,6 +305,8 @@ function reset() {
   trackError.value = {}
   panel.value = 'none'
   activeAs.value = null
+  pickupCredential.value = null
+  pickupCredentialError.value = ''
   formError.value = ''
 }
 async function load(current: () => boolean) {
@@ -292,6 +321,12 @@ async function load(current: () => boolean) {
     ])
     if (!current()) return
     detail.value = orderDetail
+    if (orderDetail.order.fulfillmentType === 'PICKUP' && orderDetail.order.status === 'PICKUP_PENDING_VERIFY') {
+      void loadPickupCredential()
+    } else {
+      pickupCredential.value = null
+      pickupCredentialError.value = ''
+    }
     shipments.value = shipmentRes.items
     afterSales.value = asRes.items
     reviews.value = reviewRes.items
@@ -586,4 +621,5 @@ onLoad(query => {
 .error { color: #b91c1c; padding: 12rpx 0; }
 .footer-bar { position: fixed; left: 0; right: 0; bottom: 0; padding: 16rpx 24rpx; background: #fff; border-top: 1px solid #e2e8f0; }
 .empty-tip { text-align: center; padding: 60rpx 0; color: #64748b; }
+.pickup-code { display: block; font-size: 32rpx; font-weight: 700; color: #0f766e; letter-spacing: 4rpx; margin-bottom: 8rpx; }
 </style>

@@ -448,7 +448,7 @@ public final class MallExtension implements AdminExtension {
         var analyticsService = MallAnalyticsService.create(pool, scopePolicy);
         context.registerService(MallAnalyticsService.class, analyticsService);
 
-        var pickupService = PickupService.create(pool);
+        var pickupService = PickupService.create(pool, orderService);
         context.registerService(PickupService.class, pickupService);
 
         var invoiceGateways = context.getService(ElectronicInvoiceGateway.class)

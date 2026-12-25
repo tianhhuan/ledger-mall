@@ -26,6 +26,7 @@ final class MallPickupHandlers {
     Map<String, Function<RoutingContext, Future<?>>> handlers() {
         return Map.ofEntries(
                 Map.entry("mallGetPickupOptions", this::getPublicOptions),
+                Map.entry("mallIssuePickupCredential", this::issuePickupCredential),
                 Map.entry("mallAdminGetPickupSetting", this::adminGetSetting),
                 Map.entry("mallAdminUpdatePickupSetting", this::adminUpdateSetting),
                 Map.entry("mallAdminListPickupStores", this::adminListStores),
@@ -36,6 +37,14 @@ final class MallPickupHandlers {
                 Map.entry("mallAdminCreatePickupStaff", this::adminCreateStaff),
                 Map.entry("mallAdminUpdatePickupStaff", this::adminUpdateStaff),
                 Map.entry("mallAdminDisablePickupStaff", this::adminDisableStaff));
+    }
+
+    private Future<JsonObject> issuePickupCredential(RoutingContext ctx) {
+        MallPrincipal principal = MallHttpSupport.requireMallPrincipal(ctx);
+        String orderNo = ctx.pathParam("orderNo");
+        return pickupService.issuePickupCredential(
+                        MallHttpSupport.memberScope(principal), principal.id(), orderNo)
+                .map(MallCoreJson::pickupCredential);
     }
 
     private Future<JsonObject> getPublicOptions(RoutingContext ctx) {

@@ -2,6 +2,7 @@ package io.ledgermall.core.service;
 
 import io.ledgermall.core.internal.DefaultPickupService;
 import io.ledgermall.core.model.MallScope;
+import io.ledgermall.core.model.OrderDetail;
 import io.ledgermall.core.model.PageResult;
 import io.ledgermall.core.model.PickupModels;
 import io.vertx.core.Future;
@@ -34,7 +35,16 @@ public interface PickupService {
 
     Future<PickupModels.Options> getStorefrontOptions(MallScope scope, Long merchantId, List<Long> spuIds);
 
-    static PickupService create(Pool pool) {
-        return new DefaultPickupService(pool);
+    Future<PickupModels.Credential> issuePickupCredential(MallScope scope, long memberId, String orderNo);
+
+    Future<PickupModels.VerificationPreview> lookupPickupVerification(MallScope scope, String code, Long storeId);
+
+    Future<OrderDetail> confirmPickupVerification(MallScope scope, String code, Long storeId);
+
+    Future<PageResult<PickupModels.VerifyLog>> listPickupVerificationLogs(MallScope scope, Long storeId,
+                                                                           int page, int pageSize);
+
+    static PickupService create(Pool pool, OrderService orderService) {
+        return new DefaultPickupService(pool, orderService);
     }
 }
