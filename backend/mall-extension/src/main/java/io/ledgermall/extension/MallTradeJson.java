@@ -13,6 +13,7 @@ import io.ledgermall.core.model.OrderPromoAllocation;
 import io.ledgermall.core.model.PageResult;
 import io.ledgermall.core.model.PayOrder;
 import io.ledgermall.core.model.PayOrderDetail;
+import io.ledgermall.core.model.PickupModels;
 import io.ledgermall.core.model.PaymentCallbackResult;
 import io.ledgermall.core.model.PlaceOrderResult;
 import io.ledgermall.core.model.UserCoupon;
@@ -170,11 +171,39 @@ final class MallTradeJson {
                 .put("couponNos", new JsonArray(preview.couponNos()))
                 .put("pointsUsed", preview.pointsUsed())
                 .put("pointsDiscountCents", preview.pointsDiscountCents())
+                .put("fulfillmentType", preview.fulfillmentType())
                 .put("groups", groups);
         if (preview.couponNo() != null) {
             json.put("couponNo", preview.couponNo());
         }
+        if (preview.pickupStore() != null) {
+            json.put("pickupStore", pickupStoreSnapshot(preview.pickupStore()));
+        }
         return json;
+    }
+
+    static JsonObject pickupStoreSnapshot(PickupModels.StoreSnapshot snapshot) {
+        var hours = new JsonArray();
+        for (PickupModels.BusinessHours h : snapshot.businessHours()) {
+            hours.add(new JsonObject()
+                    .put("dayOfWeek", h.dayOfWeek())
+                    .put("openTime", h.openTime())
+                    .put("closeTime", h.closeTime())
+                    .put("closed", h.closed()));
+        }
+        return new JsonObject()
+                .put("storeId", Long.toUnsignedString(snapshot.storeId()))
+                .put("storeNo", snapshot.storeNo())
+                .put("merchantId", Long.toUnsignedString(snapshot.merchantId()))
+                .put("name", snapshot.name())
+                .put("contactName", snapshot.contactName())
+                .put("contactMobile", snapshot.contactMobile())
+                .put("provinceName", snapshot.provinceName())
+                .put("cityName", snapshot.cityName())
+                .put("districtName", snapshot.districtName())
+                .put("detailAddress", snapshot.detailAddress())
+                .put("regionCode", snapshot.regionCode())
+                .put("businessHours", hours);
     }
 
     static JsonObject payOrder(PayOrder payOrder) {
@@ -266,6 +295,7 @@ final class MallTradeJson {
                 .put("payOrderNo", order.payOrderNo())
                 .put("memberId", Long.toUnsignedString(order.memberId()))
                 .put("merchantId", Long.toUnsignedString(order.merchantId()))
+                .put("fulfillmentType", order.fulfillmentType().name())
                 .put("goodsAmountCents", order.goodsAmountCents())
                 .put("shippingAmountCents", order.shippingAmountCents())
                 .put("totalDiscountCents", order.totalDiscountCents())
@@ -320,6 +350,32 @@ final class MallTradeJson {
         }
         if (order.closeReason() != null) {
             json.put("closeReason", order.closeReason());
+        }
+        if (order.fulfillmentType() == io.ledgermall.core.model.FulfillmentType.PICKUP
+                && order.pickupStoreId() != null) {
+            var hours = new JsonArray();
+            if (order.pickupStoreBusinessHoursJson() != null
+                    && !order.pickupStoreBusinessHoursJson().isBlank()) {
+                try {
+                    hours = new JsonArray(order.pickupStoreBusinessHoursJson());
+                } catch (RuntimeException ignored) {
+                    hours = new JsonArray();
+                }
+            }
+            json.put("pickupStore", new JsonObject()
+                    .put("storeId", Long.toUnsignedString(order.pickupStoreId()))
+                    .put("storeNo", order.pickupStoreNo())
+                    .put("merchantId", Long.toUnsignedString(
+                            order.pickupStoreMerchantId() == null ? 0L : order.pickupStoreMerchantId()))
+                    .put("name", order.pickupStoreName())
+                    .put("contactName", order.pickupStoreContactName())
+                    .put("contactMobile", order.pickupStoreContactMobile())
+                    .put("provinceName", order.receiverProvince() == null ? "" : order.receiverProvince())
+                    .put("cityName", order.receiverCity() == null ? "" : order.receiverCity())
+                    .put("districtName", order.receiverDistrict() == null ? "" : order.receiverDistrict())
+                    .put("detailAddress", order.receiverAddress() == null ? order.pickupStoreAddress() : order.receiverAddress())
+                    .put("regionCode", order.pickupStoreRegionCode() == null ? "DEFAULT" : order.pickupStoreRegionCode())
+                    .put("businessHours", hours));
         }
         return json;
     }

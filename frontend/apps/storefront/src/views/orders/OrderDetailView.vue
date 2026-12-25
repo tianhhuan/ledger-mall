@@ -250,12 +250,29 @@ onMounted(() => {
           <CardHeader>
             <CardTitle class="flex items-center gap-2 text-base">
               <MapPin class="size-4 text-primary" />
-              <span>收货信息</span>
+              <span>{{ order.fulfillmentType === 'PICKUP' ? '自提门店快照' : '收货信息' }}</span>
             </CardTitle>
           </CardHeader>
           <CardContent class="space-y-1.5 text-sm">
-            <div>{{ order.receiverName }} · {{ order.receiverMobile }}</div>
-            <div class="text-xs text-muted-foreground">{{ order.receiverAddress }}</div>
+            <template v-if="order.fulfillmentType === 'PICKUP' && order.pickupStore">
+              <div data-testid="order-pickup-store">
+                {{ order.pickupStore.name }}（{{ order.pickupStore.storeNo }}） · {{ order.pickupStore.contactName }} {{ order.pickupStore.contactMobile }}
+              </div>
+              <div class="text-xs text-muted-foreground">
+                {{ order.pickupStore.provinceName }} {{ order.pickupStore.cityName }} {{ order.pickupStore.districtName }} {{ order.pickupStore.detailAddress }}
+              </div>
+              <div class="text-xs text-muted-foreground">
+                营业时间：
+                <span v-for="h in order.pickupStore.businessHours" :key="h.dayOfWeek" class="mr-1">
+                  周{{ h.dayOfWeek }} {{ h.closed ? '休息' : `${h.openTime}-${h.closeTime}` }}
+                </span>
+              </div>
+              <div class="text-xs text-muted-foreground">自提订单免运费，支付后进入待核销状态，由门店核销后完成。</div>
+            </template>
+            <template v-else>
+              <div>{{ order.receiverName }} · {{ order.receiverMobile }}</div>
+              <div class="text-xs text-muted-foreground">{{ order.receiverAddress }}</div>
+            </template>
             <div v-if="order.buyerRemark" class="text-xs text-muted-foreground">
               买家备注：{{ order.buyerRemark }}
             </div>

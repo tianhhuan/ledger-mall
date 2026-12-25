@@ -2,6 +2,7 @@ package io.ledgermall.core.internal;
 
 import io.ledgermall.core.error.MallErrorCode;
 import io.ledgermall.core.error.MallException;
+import io.ledgermall.core.model.FulfillmentType;
 import io.ledgermall.core.model.GroupBuyGroupStatus;
 import io.ledgermall.core.model.ItemType;
 import io.ledgermall.core.model.MallOrder;
@@ -135,6 +136,11 @@ final class OrderCompletionCoordinator {
     }
 
     private Future<PreparedSettlement> prepareOrderCompletion(MallScope scope, MallOrder order) {
+        if (order.fulfillmentType() == FulfillmentType.PICKUP) {
+            return Future.failedFuture(new MallException(
+                    MallErrorCode.ORDER_STATE_CONFLICT, "status",
+                    "Pickup order requires store verification before completion"));
+        }
         long remainingPay = order.payableAmountCents() - order.refundedAmountCents();
         if (remainingPay <= 0L) {
             return Future.failedFuture(new MallException(

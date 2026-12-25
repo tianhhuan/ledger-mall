@@ -3702,6 +3702,309 @@ paths:
                 $ref: '#/components/schemas/MallRecordAnalyticsEventResponse'
         default:
           $ref: '#/components/responses/Error'
+  /api/v1/mall/pickup/options:
+    get:
+      tags:
+        - MallPickup
+      operationId: mallGetPickupOptions
+      summary: C 端查询门店自提可用性与可提门店列表（平台开关默认关闭）
+      x-extension: true
+      security: [{}]
+      parameters:
+        - name: merchantId
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: spuIds
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 1024
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallPickupOptionsView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/pickup/settings:
+    get:
+      tags:
+        - MallPickup
+      operationId: mallAdminGetPickupSetting
+      summary: B 端查询平台自提开关（默认关闭直到核销能力完成）
+      x-extension: true
+      x-permission: mall:pickup:read
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallPickupSettingView'
+        default:
+          $ref: '#/components/responses/Error'
+    put:
+      tags:
+        - MallPickup
+      operationId: mallAdminUpdatePickupSetting
+      summary: B 端开启/关闭门店自提（默认关闭）
+      x-extension: true
+      x-permission: mall:pickup:write
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallPickupSettingUpdateRequest'
+      responses:
+        '200':
+          description: 更新成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallPickupSettingView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/pickup/stores:
+    get:
+      tags:
+        - MallPickup
+      operationId: mallAdminListPickupStores
+      summary: B 端分页查询门店（平台/商户门店与营业时间、可提商品、核销人员）
+      x-extension: true
+      x-permission: mall:pickup:read
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: merchantId
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/MallPickupStoreStatus'
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: pageSize
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallPickupStorePage'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      tags:
+        - MallPickup
+      operationId: mallAdminCreatePickupStore
+      summary: B 端创建自提门店
+      x-extension: true
+      x-permission: mall:pickup:write
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallPickupStoreCreateRequest'
+      responses:
+        '201':
+          description: 创建成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallPickupStoreView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/pickup/stores/{storeId}:
+    get:
+      tags:
+        - MallPickup
+      operationId: mallAdminGetPickupStore
+      summary: B 端查询门店详情（含营业时间、可提商品与核销人员）
+      x-extension: true
+      x-permission: mall:pickup:read
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: storeId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallPickupStoreView'
+        default:
+          $ref: '#/components/responses/Error'
+    put:
+      tags:
+        - MallPickup
+      operationId: mallAdminUpdatePickupStore
+      summary: B 端更新门店基础信息、营业时间与启停状态（乐观锁）
+      x-extension: true
+      x-permission: mall:pickup:write
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: storeId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallPickupStoreUpdateRequest'
+      responses:
+        '200':
+          description: 更新成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallPickupStoreView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/pickup/stores/{storeId}/products:
+    put:
+      tags:
+        - MallPickup
+      operationId: mallAdminReplacePickupStoreProducts
+      summary: B 端替换门店可提商品（SPU 范围）
+      x-extension: true
+      x-permission: mall:pickup:write
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: storeId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallPickupStoreProductsRequest'
+      responses:
+        '200':
+          description: 更新成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallPickupStoreView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/pickup/stores/{storeId}/staff:
+    post:
+      tags:
+        - MallPickup
+      operationId: mallAdminCreatePickupStaff
+      summary: B 端新增门店核销人员
+      x-extension: true
+      x-permission: mall:pickup:write
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: storeId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallPickupStaffCreateRequest'
+      responses:
+        '201':
+          description: 创建成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallPickupStaffView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/pickup/staff/{staffId}:
+    put:
+      tags:
+        - MallPickup
+      operationId: mallAdminUpdatePickupStaff
+      summary: B 端更新门店核销人员（乐观锁）
+      x-extension: true
+      x-permission: mall:pickup:write
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: staffId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallPickupStaffUpdateRequest'
+      responses:
+        '200':
+          description: 更新成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallPickupStaffView'
+        default:
+          $ref: '#/components/responses/Error'
+    delete:
+      tags:
+        - MallPickup
+      operationId: mallAdminDisablePickupStaff
+      summary: B 端停用门店核销人员（保留审计记录）
+      x-extension: true
+      x-permission: mall:pickup:write
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: staffId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: 已停用。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallPickupStaffView'
+        default:
+          $ref: '#/components/responses/Error'
   /api/v1/mall/admin/analytics/report:
     get:
       tags:
@@ -8269,6 +8572,449 @@ components:
       - UNPAID
       - PAID
       - CLOSED
+    MallFulfillmentType:
+      type: string
+      enum:
+        - DELIVERY
+        - PICKUP
+    MallPickupStoreStatus:
+      type: string
+      enum:
+        - ACTIVE
+        - DISABLED
+    MallPickupStaffStatus:
+      type: string
+      enum:
+        - ACTIVE
+        - DISABLED
+    MallPickupStaffRole:
+      type: string
+      enum:
+        - VERIFIER
+        - MANAGER
+    MallPickupBusinessHoursView:
+      type: object
+      additionalProperties: false
+      required:
+        - dayOfWeek
+        - openTime
+        - closeTime
+        - closed
+      properties:
+        dayOfWeek:
+          type: integer
+          minimum: 1
+          maximum: 7
+        openTime:
+          type: string
+          pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+        closeTime:
+          type: string
+          pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+        closed:
+          type: boolean
+    MallPickupStaffView:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - tenantId
+        - merchantId
+        - storeId
+        - staffNo
+        - name
+        - mobile
+        - roleCode
+        - status
+        - version
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        tenantId:
+          type: string
+        merchantId:
+          $ref: '#/components/schemas/Id'
+        storeId:
+          $ref: '#/components/schemas/Id'
+        staffNo:
+          type: string
+        name:
+          type: string
+        mobile:
+          type: string
+        roleCode:
+          $ref: '#/components/schemas/MallPickupStaffRole'
+        operatorId:
+          type:
+            - string
+            - 'null'
+        status:
+          $ref: '#/components/schemas/MallPickupStaffStatus'
+        version:
+          type: integer
+          minimum: 1
+        createdAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+        updatedAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+    MallPickupStoreView:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - tenantId
+        - merchantId
+        - storeNo
+        - name
+        - contactName
+        - contactMobile
+        - provinceName
+        - cityName
+        - districtName
+        - detailAddress
+        - regionCode
+        - businessHours
+        - status
+        - version
+        - createdAt
+        - updatedAt
+        - productSpuIds
+        - staff
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        tenantId:
+          type: string
+        merchantId:
+          $ref: '#/components/schemas/Id'
+        storeNo:
+          type: string
+        name:
+          type: string
+        contactName:
+          type: string
+        contactMobile:
+          type: string
+        provinceName:
+          type: string
+        cityName:
+          type: string
+        districtName:
+          type: string
+        detailAddress:
+          type: string
+        regionCode:
+          type: string
+        businessHours:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallPickupBusinessHoursView'
+        status:
+          $ref: '#/components/schemas/MallPickupStoreStatus'
+        version:
+          type: integer
+          minimum: 1
+        createdAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+        updatedAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+        productSpuIds:
+          type: array
+          items:
+            $ref: '#/components/schemas/Id'
+        staff:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallPickupStaffView'
+    MallPickupStorePage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - total
+        - page
+        - pageSize
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallPickupStoreView'
+        total:
+          type: integer
+          minimum: 0
+        page:
+          type: integer
+          minimum: 1
+        pageSize:
+          type: integer
+          minimum: 1
+    MallPickupStoreSnapshotView:
+      type: object
+      additionalProperties: false
+      required:
+        - storeId
+        - storeNo
+        - merchantId
+        - name
+        - contactName
+        - contactMobile
+        - provinceName
+        - cityName
+        - districtName
+        - detailAddress
+        - regionCode
+        - businessHours
+      properties:
+        storeId:
+          $ref: '#/components/schemas/Id'
+        storeNo:
+          type: string
+        merchantId:
+          $ref: '#/components/schemas/Id'
+        name:
+          type: string
+        contactName:
+          type: string
+        contactMobile:
+          type: string
+        provinceName:
+          type: string
+        cityName:
+          type: string
+        districtName:
+          type: string
+        detailAddress:
+          type: string
+        regionCode:
+          type: string
+        businessHours:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallPickupBusinessHoursView'
+    MallPickupStoreCreateRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - storeNo
+        - name
+        - contactName
+        - contactMobile
+        - provinceName
+        - cityName
+        - districtName
+        - detailAddress
+        - businessHours
+      properties:
+        merchantId:
+          type:
+            - string
+            - 'null'
+        storeNo:
+          type: string
+          minLength: 1
+          maxLength: 64
+        name:
+          type: string
+          minLength: 1
+          maxLength: 128
+        contactName:
+          type: string
+          minLength: 1
+          maxLength: 100
+        contactMobile:
+          type: string
+          minLength: 1
+          maxLength: 32
+        provinceName:
+          type: string
+          minLength: 1
+          maxLength: 100
+        cityName:
+          type: string
+          minLength: 1
+          maxLength: 100
+        districtName:
+          type: string
+          minLength: 1
+          maxLength: 100
+        detailAddress:
+          type: string
+          minLength: 1
+          maxLength: 255
+        regionCode:
+          type:
+            - string
+            - 'null'
+          maxLength: 32
+        businessHours:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallPickupBusinessHoursView'
+        status:
+          $ref: '#/components/schemas/MallPickupStoreStatus'
+    MallPickupStoreUpdateRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - version
+        - name
+        - contactName
+        - contactMobile
+        - provinceName
+        - cityName
+        - districtName
+        - detailAddress
+        - businessHours
+      properties:
+        version:
+          type: integer
+          minimum: 1
+        name:
+          type: string
+          minLength: 1
+          maxLength: 128
+        contactName:
+          type: string
+          minLength: 1
+          maxLength: 100
+        contactMobile:
+          type: string
+          minLength: 1
+          maxLength: 32
+        provinceName:
+          type: string
+          minLength: 1
+          maxLength: 100
+        cityName:
+          type: string
+          minLength: 1
+          maxLength: 100
+        districtName:
+          type: string
+          minLength: 1
+          maxLength: 100
+        detailAddress:
+          type: string
+          minLength: 1
+          maxLength: 255
+        regionCode:
+          type:
+            - string
+            - 'null'
+          maxLength: 32
+        businessHours:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallPickupBusinessHoursView'
+        status:
+          $ref: '#/components/schemas/MallPickupStoreStatus'
+    MallPickupStoreProductsRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - spuIds
+      properties:
+        spuIds:
+          type: array
+          items:
+            $ref: '#/components/schemas/Id'
+    MallPickupStaffCreateRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - staffNo
+        - name
+        - mobile
+        - roleCode
+      properties:
+        staffNo:
+          type: string
+          minLength: 1
+          maxLength: 64
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        mobile:
+          type: string
+          minLength: 1
+          maxLength: 32
+        roleCode:
+          $ref: '#/components/schemas/MallPickupStaffRole'
+        operatorId:
+          type:
+            - string
+            - 'null'
+        status:
+          $ref: '#/components/schemas/MallPickupStaffStatus'
+    MallPickupStaffUpdateRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - version
+        - name
+        - mobile
+        - roleCode
+      properties:
+        version:
+          type: integer
+          minimum: 1
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        mobile:
+          type: string
+          minLength: 1
+          maxLength: 32
+        roleCode:
+          $ref: '#/components/schemas/MallPickupStaffRole'
+        operatorId:
+          type:
+            - string
+            - 'null'
+        status:
+          $ref: '#/components/schemas/MallPickupStaffStatus'
+    MallPickupSettingView:
+      type: object
+      additionalProperties: false
+      required:
+        - enabled
+        - version
+      properties:
+        enabled:
+          type: boolean
+        version:
+          type: integer
+          minimum: 0
+        updatedAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+    MallPickupSettingUpdateRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - enabled
+      properties:
+        enabled:
+          type: boolean
+        version:
+          type: integer
+          minimum: 0
+    MallPickupOptionsView:
+      type: object
+      additionalProperties: false
+      required:
+        - pickupEnabled
+        - stores
+      properties:
+        pickupEnabled:
+          type: boolean
+        stores:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallPickupStoreView'
     MallOrderStatus:
       type: string
       enum:
@@ -8276,6 +9022,7 @@ components:
       - PAID
       - PARTIALLY_SHIPPED
       - SHIPPED
+      - PICKUP_PENDING_VERIFY
       - COMPLETED
       - CLOSED
     MallUpsertCartItemRequest:
@@ -8688,6 +9435,13 @@ components:
           - string
           - 'null'
           maxLength: 32
+        fulfillmentType:
+          $ref: '#/components/schemas/MallFulfillmentType'
+        pickupStoreId:
+          type:
+          - string
+          - 'null'
+          pattern: ^[1-9][0-9]{0,19}$
         captchaId:
           type:
           - string
@@ -8804,6 +9558,7 @@ components:
       - platformDiscountCents
       - merchantDiscountCents
       - payAmountCents
+      - fulfillmentType
       - groups
       properties:
         currency:
@@ -8826,6 +9581,10 @@ components:
         payAmountCents:
           type: integer
           minimum: 0
+        fulfillmentType:
+          $ref: '#/components/schemas/MallFulfillmentType'
+        pickupStore:
+          $ref: '#/components/schemas/MallPickupStoreSnapshotView'
         couponNo:
           type:
           - string
@@ -8949,6 +9708,13 @@ components:
           - string
           - 'null'
           maxLength: 32
+        fulfillmentType:
+          $ref: '#/components/schemas/MallFulfillmentType'
+        pickupStoreId:
+          type:
+          - string
+          - 'null'
+          pattern: ^[1-9][0-9]{0,19}$
         captchaId:
           type:
           - string
@@ -9112,6 +9878,7 @@ components:
       - payOrderNo
       - memberId
       - merchantId
+      - fulfillmentType
       - goodsAmountCents
       - shippingAmountCents
       - totalDiscountCents
@@ -9146,6 +9913,10 @@ components:
           $ref: '#/components/schemas/Id'
         merchantId:
           $ref: '#/components/schemas/Id'
+        fulfillmentType:
+          $ref: '#/components/schemas/MallFulfillmentType'
+        pickupStore:
+          $ref: '#/components/schemas/MallPickupStoreSnapshotView'
         goodsAmountCents:
           type: integer
           minimum: 0

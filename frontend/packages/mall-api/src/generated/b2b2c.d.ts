@@ -4226,6 +4226,129 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mall/pickup/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** C 端查询门店自提可用性与可提门店列表（平台开关默认关闭） */
+        get: operations["mallGetPickupOptions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/pickup/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** B 端查询平台自提开关（默认关闭直到核销能力完成） */
+        get: operations["mallAdminGetPickupSetting"];
+        /** B 端开启/关闭门店自提（默认关闭） */
+        put: operations["mallAdminUpdatePickupSetting"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/pickup/stores": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** B 端分页查询门店（平台/商户门店与营业时间、可提商品、核销人员） */
+        get: operations["mallAdminListPickupStores"];
+        put?: never;
+        /** B 端创建自提门店 */
+        post: operations["mallAdminCreatePickupStore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/pickup/stores/{storeId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** B 端查询门店详情（含营业时间、可提商品与核销人员） */
+        get: operations["mallAdminGetPickupStore"];
+        /** B 端更新门店基础信息、营业时间与启停状态（乐观锁） */
+        put: operations["mallAdminUpdatePickupStore"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/pickup/stores/{storeId}/products": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** B 端替换门店可提商品（SPU 范围） */
+        put: operations["mallAdminReplacePickupStoreProducts"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/pickup/stores/{storeId}/staff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** B 端新增门店核销人员 */
+        post: operations["mallAdminCreatePickupStaff"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/pickup/staff/{staffId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** B 端更新门店核销人员（乐观锁） */
+        put: operations["mallAdminUpdatePickupStaff"];
+        post?: never;
+        /** B 端停用门店核销人员（保留审计记录） */
+        delete: operations["mallAdminDisablePickupStaff"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mall/admin/analytics/report": {
         parameters: {
             query?: never;
@@ -7045,6 +7168,111 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/merchant/pickup/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 商户查询平台自提开关状态 */
+        get: operations["mallMerchantGetPickupSetting"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/merchant/pickup/stores": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 商户端分页查询本店自提门店 */
+        get: operations["mallMerchantListPickupStores"];
+        put?: never;
+        /** 商户端创建本店自提门店 */
+        post: operations["mallMerchantCreatePickupStore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/merchant/pickup/stores/{storeId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 商户端查询本店自提门店详情 */
+        get: operations["mallMerchantGetPickupStore"];
+        /** 商户端更新本店自提门店（乐观锁） */
+        put: operations["mallMerchantUpdatePickupStore"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/merchant/pickup/stores/{storeId}/products": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 商户端替换本店自提门店可提商品 */
+        put: operations["mallMerchantReplacePickupStoreProducts"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/merchant/pickup/stores/{storeId}/staff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 商户端新增本店核销人员 */
+        post: operations["mallMerchantCreatePickupStaff"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/merchant/pickup/staff/{staffId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 商户端更新本店核销人员（乐观锁） */
+        put: operations["mallMerchantUpdatePickupStaff"];
+        post?: never;
+        /** 商户端停用本店核销人员 */
+        delete: operations["mallMerchantDisablePickupStaff"];
         options?: never;
         head?: never;
         patch?: never;
@@ -9948,7 +10176,136 @@ export interface components {
         /** @enum {string} */
         MallPayOrderStatus: "UNPAID" | "PAID" | "CLOSED";
         /** @enum {string} */
-        MallOrderStatus: "PENDING_PAYMENT" | "PAID" | "PARTIALLY_SHIPPED" | "SHIPPED" | "COMPLETED" | "CLOSED";
+        MallFulfillmentType: "DELIVERY" | "PICKUP";
+        /** @enum {string} */
+        MallPickupStoreStatus: "ACTIVE" | "DISABLED";
+        /** @enum {string} */
+        MallPickupStaffStatus: "ACTIVE" | "DISABLED";
+        /** @enum {string} */
+        MallPickupStaffRole: "VERIFIER" | "MANAGER";
+        MallPickupBusinessHoursView: {
+            dayOfWeek: number;
+            openTime: string;
+            closeTime: string;
+            closed: boolean;
+        };
+        MallPickupStaffView: {
+            id: components["schemas"]["Id"];
+            tenantId: string;
+            merchantId: components["schemas"]["Id"];
+            storeId: components["schemas"]["Id"];
+            staffNo: string;
+            name: string;
+            mobile: string;
+            roleCode: components["schemas"]["MallPickupStaffRole"];
+            operatorId?: string | null;
+            status: components["schemas"]["MallPickupStaffStatus"];
+            version: number;
+            createdAt: components["schemas"]["UtcTimestamp"];
+            updatedAt: components["schemas"]["UtcTimestamp"];
+        };
+        MallPickupStoreView: {
+            id: components["schemas"]["Id"];
+            tenantId: string;
+            merchantId: components["schemas"]["Id"];
+            storeNo: string;
+            name: string;
+            contactName: string;
+            contactMobile: string;
+            provinceName: string;
+            cityName: string;
+            districtName: string;
+            detailAddress: string;
+            regionCode: string;
+            businessHours: components["schemas"]["MallPickupBusinessHoursView"][];
+            status: components["schemas"]["MallPickupStoreStatus"];
+            version: number;
+            createdAt: components["schemas"]["UtcTimestamp"];
+            updatedAt: components["schemas"]["UtcTimestamp"];
+            productSpuIds: components["schemas"]["Id"][];
+            staff: components["schemas"]["MallPickupStaffView"][];
+        };
+        MallPickupStorePage: {
+            items: components["schemas"]["MallPickupStoreView"][];
+            total: number;
+            page: number;
+            pageSize: number;
+        };
+        MallPickupStoreSnapshotView: {
+            storeId: components["schemas"]["Id"];
+            storeNo: string;
+            merchantId: components["schemas"]["Id"];
+            name: string;
+            contactName: string;
+            contactMobile: string;
+            provinceName: string;
+            cityName: string;
+            districtName: string;
+            detailAddress: string;
+            regionCode: string;
+            businessHours: components["schemas"]["MallPickupBusinessHoursView"][];
+        };
+        MallPickupStoreCreateRequest: {
+            merchantId?: string | null;
+            storeNo: string;
+            name: string;
+            contactName: string;
+            contactMobile: string;
+            provinceName: string;
+            cityName: string;
+            districtName: string;
+            detailAddress: string;
+            regionCode?: string | null;
+            businessHours: components["schemas"]["MallPickupBusinessHoursView"][];
+            status?: components["schemas"]["MallPickupStoreStatus"];
+        };
+        MallPickupStoreUpdateRequest: {
+            version: number;
+            name: string;
+            contactName: string;
+            contactMobile: string;
+            provinceName: string;
+            cityName: string;
+            districtName: string;
+            detailAddress: string;
+            regionCode?: string | null;
+            businessHours: components["schemas"]["MallPickupBusinessHoursView"][];
+            status?: components["schemas"]["MallPickupStoreStatus"];
+        };
+        MallPickupStoreProductsRequest: {
+            spuIds: components["schemas"]["Id"][];
+        };
+        MallPickupStaffCreateRequest: {
+            staffNo: string;
+            name: string;
+            mobile: string;
+            roleCode: components["schemas"]["MallPickupStaffRole"];
+            operatorId?: string | null;
+            status?: components["schemas"]["MallPickupStaffStatus"];
+        };
+        MallPickupStaffUpdateRequest: {
+            version: number;
+            name: string;
+            mobile: string;
+            roleCode: components["schemas"]["MallPickupStaffRole"];
+            operatorId?: string | null;
+            status?: components["schemas"]["MallPickupStaffStatus"];
+        };
+        MallPickupSettingView: {
+            enabled: boolean;
+            version: number;
+            updatedAt?: components["schemas"]["UtcTimestamp"];
+        };
+        MallPickupSettingUpdateRequest: {
+            enabled: boolean;
+            version?: number;
+        };
+        MallPickupOptionsView: {
+            pickupEnabled: boolean;
+            stores: components["schemas"]["MallPickupStoreView"][];
+        };
+        /** @enum {string} */
+        MallOrderStatus: "PENDING_PAYMENT" | "PAID" | "PARTIALLY_SHIPPED" | "SHIPPED" | "PICKUP_PENDING_VERIFY" | "COMPLETED" | "CLOSED";
         MallUpsertCartItemRequest: {
             skuId: components["schemas"]["Id"];
             quantity: number;
@@ -10071,6 +10428,8 @@ export interface components {
             seckillActivityId?: string | null;
             addressId?: string | null;
             receiverRegionCode?: string | null;
+            fulfillmentType?: components["schemas"]["MallFulfillmentType"];
+            pickupStoreId?: string | null;
             captchaId?: string | null;
             captchaCode?: string | null;
         };
@@ -10111,6 +10470,8 @@ export interface components {
             platformDiscountCents: number;
             merchantDiscountCents: number;
             payAmountCents: number;
+            fulfillmentType: components["schemas"]["MallFulfillmentType"];
+            pickupStore?: components["schemas"]["MallPickupStoreSnapshotView"];
             couponNo?: string | null;
             couponNos?: string[];
             pointsUsed?: number;
@@ -10141,6 +10502,8 @@ export interface components {
             buyerRemark?: string | null;
             ttlSeconds?: number;
             receiverRegionCode?: string | null;
+            fulfillmentType?: components["schemas"]["MallFulfillmentType"];
+            pickupStoreId?: string | null;
             captchaId?: string | null;
             captchaCode?: string | null;
         };
@@ -10195,6 +10558,8 @@ export interface components {
             payOrderNo: string;
             memberId: components["schemas"]["Id"];
             merchantId: components["schemas"]["Id"];
+            fulfillmentType: components["schemas"]["MallFulfillmentType"];
+            pickupStore?: components["schemas"]["MallPickupStoreSnapshotView"];
             goodsAmountCents: number;
             shippingAmountCents: number;
             totalDiscountCents: number;
@@ -21354,6 +21719,281 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    mallGetPickupOptions: {
+        parameters: {
+            query?: {
+                merchantId?: components["schemas"]["Id"];
+                spuIds?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallPickupOptionsView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminGetPickupSetting: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallPickupSettingView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminUpdatePickupSetting: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallPickupSettingUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description 更新成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallPickupSettingView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminListPickupStores: {
+        parameters: {
+            query?: {
+                merchantId?: components["schemas"]["Id"];
+                status?: components["schemas"]["MallPickupStoreStatus"];
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallPickupStorePage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminCreatePickupStore: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallPickupStoreCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description 创建成功。 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallPickupStoreView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminGetPickupStore: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                storeId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallPickupStoreView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminUpdatePickupStore: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                storeId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallPickupStoreUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description 更新成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallPickupStoreView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminReplacePickupStoreProducts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                storeId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallPickupStoreProductsRequest"];
+            };
+        };
+        responses: {
+            /** @description 更新成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallPickupStoreView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminCreatePickupStaff: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                storeId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallPickupStaffCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description 创建成功。 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallPickupStaffView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminUpdatePickupStaff: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                staffId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallPickupStaffUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description 更新成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallPickupStaffView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminDisablePickupStaff: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                staffId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已停用。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallPickupStaffView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     mallAdminGetAnalyticsReport: {
         parameters: {
             query?: {
@@ -26145,6 +26785,231 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MallProductSalesRankResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallMerchantGetPickupSetting: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallPickupSettingView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallMerchantListPickupStores: {
+        parameters: {
+            query?: {
+                status?: components["schemas"]["MallPickupStoreStatus"];
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallPickupStorePage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallMerchantCreatePickupStore: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallPickupStoreCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description 创建成功。 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallPickupStoreView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallMerchantGetPickupStore: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                storeId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallPickupStoreView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallMerchantUpdatePickupStore: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                storeId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallPickupStoreUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description 更新成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallPickupStoreView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallMerchantReplacePickupStoreProducts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                storeId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallPickupStoreProductsRequest"];
+            };
+        };
+        responses: {
+            /** @description 更新成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallPickupStoreView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallMerchantCreatePickupStaff: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                storeId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallPickupStaffCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description 创建成功。 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallPickupStaffView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallMerchantUpdatePickupStaff: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                staffId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallPickupStaffUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description 更新成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallPickupStaffView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallMerchantDisablePickupStaff: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                staffId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已停用。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallPickupStaffView"];
                 };
             };
             default: components["responses"]["Error"];

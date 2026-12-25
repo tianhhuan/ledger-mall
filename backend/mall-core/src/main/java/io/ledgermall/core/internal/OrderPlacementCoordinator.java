@@ -12,7 +12,9 @@ import io.ledgermall.core.internal.OrderSupport.CheckoutPlan;
 import io.ledgermall.core.internal.OrderSupport.SeckillCheckoutPlan;
 import io.ledgermall.core.internal.OrderSupport.SeckillLinePlan;
 import io.ledgermall.core.model.GroupBuyCheckoutPlan;
+import io.ledgermall.core.model.FulfillmentType;
 import io.ledgermall.core.model.MallOrder;
+import io.ledgermall.core.model.PickupModels;
 import io.ledgermall.core.model.MallScope;
 import io.ledgermall.core.model.OrderDetail;
 import io.ledgermall.core.model.OrderItem;
@@ -129,6 +131,16 @@ final class OrderPlacementCoordinator {
             int ttlSeconds = command.ttlSeconds() == null ? DEFAULT_TTL_SECONDS : command.ttlSeconds();
             require(ttlSeconds >= 1 && ttlSeconds <= MAX_TTL_SECONDS, "ttlSeconds",
                     "ttlSeconds must be between 1 and " + MAX_TTL_SECONDS);
+            FulfillmentType fulfillmentType = command.fulfillmentType() == null
+                    ? FulfillmentType.DELIVERY : command.fulfillmentType();
+            Long pickupStoreId = command.pickupStoreId();
+            if (fulfillmentType == FulfillmentType.PICKUP) {
+                require(pickupStoreId != null && pickupStoreId > 0L, "pickupStoreId",
+                        "pickupStoreId is required for pickup fulfillment");
+            } else {
+                require(pickupStoreId == null, "pickupStoreId",
+                        "pickupStoreId is only allowed for pickup fulfillment");
+            }
 
             Future<Void> channelCheckFuture = Future.succeededFuture();
             if (!DefaultOrderService.LEDGER_BALANCE_CHANNEL.equals(payChannel)) {
@@ -155,17 +167,21 @@ final class OrderPlacementCoordinator {
                                     .map(details -> new PlaceOrderResult(existing, details, null, true))
                                     .compose(res -> completePlaceOrderPhaseC(scope, res, openId, returnUrl));
                         }
-                        return support.resolveAddressSnapshot(
+                        Future<AddressSnapshot> addressFuture = fulfillmentType == FulfillmentType.PICKUP
+                                ? Future.succeededFuture(null)
+                                : support.resolveAddressSnapshot(
                                         scope.tenantId(), memberId, command.addressId(),
                                         command.receiverName(), command.receiverMobile(), command.receiverAddress(),
                                         command.receiverProvince(), command.receiverCity(), command.receiverDistrict(),
-                                        explicitRegionCode, true)
+                                        explicitRegionCode, true);
+                        return addressFuture
                                 .compose(addressSnap -> pricingPlanner.buildCheckoutPlan(
                                                 scope, memberId, command.items(),
                                                 command.fromCart(), command.couponNo(), command.couponNos(),
                                                 command.pointsToUse(), command.seckillActivityId(),
                                                 command.groupBuyItemId(), command.groupBuyGroupId(),
-                                                addressSnap.candidateRegionCodes())
+                                                addressSnap == null ? List.of() : addressSnap.candidateRegionCodes(),
+                                                fulfillmentType, pickupStoreId)
                                         .recover(cause -> repository.findPayOrderByIdempotencyKey(
                                                         pool, scope.tenantId(), memberId, idempotencyKey)
                                                 .compose(replayed -> {
@@ -175,6 +191,29 @@ final class OrderPlacementCoordinator {
                                                     return Future.failedFuture(cause);
                                                 }))
                                         .compose(plan -> {
+                                            AddressSnapshot effectiveAddress = addressSnap;
+                                            if (fulfillmentType == FulfillmentType.PICKUP) {
+                                                PickupModels.StoreSnapshot pickup = plan.pickupStore();
+                                                if (pickup == null) {
+                                                    return Future.failedFuture(new MallException(
+                                                            MallErrorCode.PICKUP_STORE_NOT_FOUND, "pickupStoreId",
+                                                            "Pickup store snapshot is missing"));
+                                                }
+                                                if (plan.preview().groups().size() != 1) {
+                                                    return Future.failedFuture(new MallException(
+                                                            MallErrorCode.PICKUP_CROSS_STORE_NOT_SUPPORTED, "items",
+                                                            "Pickup orders cannot combine products from multiple merchants"));
+                                                }
+                                                String fullAddress = String.join(" ",
+                                                        pickup.provinceName(), pickup.cityName(),
+                                                        pickup.districtName(), pickup.detailAddress()).strip();
+                                                effectiveAddress = new AddressSnapshot(
+                                                        null, pickup.contactName(), pickup.contactMobile(),
+                                                        fullAddress, pickup.provinceName(), pickup.cityName(),
+                                                        pickup.districtName(), pickup.regionCode(),
+                                                        List.of(pickup.regionCode()));
+                                            }
+                                            AddressSnapshot finalAddress = effectiveAddress;
                                             boolean needsHold = DefaultOrderService.LEDGER_BALANCE_CHANNEL.equals(payChannel)
                                                     && plan.preview().payAmountCents() > 0L;
                                             Future<Map<String, String>> accountsFuture = needsHold
@@ -187,7 +226,7 @@ final class OrderPlacementCoordinator {
                                                             .compose(reservedLua -> executePlaceOrderTx(
                                                                     scope, memberId, idempotencyKey, payChannel,
                                                                     tradeType, openId, returnUrl, ttlSeconds,
-                                                                    addressSnap, buyerRemark,
+                                                                    finalAddress, buyerRemark,
                                                                     command.fromCart(), plan, resolvedAccounts)
                                                                     .recover(cause -> releaseSeckillLuaIfReserved(
                                                                                     scope, memberId, reservedLua)
@@ -328,7 +367,8 @@ final class OrderPlacementCoordinator {
                                     // Step 4: Insert L2 mall_order -> L3 mall_order_item -> mall_order_promo_allocation
                                     Future<List<OrderDetail>> ordersFuture = groupReserveFuture.compose(ignored ->
                                             insertOrdersAndItems(conn, scope.tenantId(), memberId, payOrder, preview,
-                                                    checkoutPlan.layerAllocationsBySku(), addressSnap, buyerRemark));
+                                                    checkoutPlan.layerAllocationsBySku(), addressSnap, buyerRemark,
+                                                    checkoutPlan.pickupStore()));
 
                                     return ordersFuture.compose(orderDetails -> {
                                         // Step 5: Ledger hold if LEDGER_BALANCE and payAmount > 0
@@ -394,7 +434,8 @@ final class OrderPlacementCoordinator {
             SqlConnection conn, String tenantId, long memberId,
             PayOrder payOrder, OrderPreviewResult preview,
             Map<Long, List<StackedLayerAllocation>> layerAllocationsBySku,
-            AddressSnapshot addressSnap, String buyerRemark) {
+            AddressSnapshot addressSnap, String buyerRemark,
+            PickupModels.StoreSnapshot pickupStore) {
         Future<List<OrderDetail>> chain = Future.succeededFuture(new ArrayList<>(preview.groups().size()));
         for (OrderPreviewGroup group : preview.groups()) {
             String orderNo = idGenerator.nextId("ORD");
@@ -405,7 +446,8 @@ final class OrderPlacementCoordinator {
                             group.merchantDiscountCents(), group.payableAmountCents(),
                             addressSnap.receiverName(), addressSnap.receiverMobile(), addressSnap.receiverAddress(),
                             addressSnap.addressId(), addressSnap.province(), addressSnap.city(),
-                            addressSnap.district(), addressSnap.regionCode(), buyerRemark)
+                            addressSnap.district(), addressSnap.regionCode(), buyerRemark,
+                            FulfillmentType.valueOf(preview.fulfillmentType()), pickupStore)
                     .compose(order -> insertGroupItems(conn, tenantId, order, group, layerAllocationsBySku)
                             .map(detail -> {
                                 details.add(detail);

@@ -5,6 +5,7 @@ import io.ledgermall.core.command.CreateShipmentCommand;
 import io.ledgermall.core.command.CreateShipmentItemInput;
 import io.ledgermall.core.error.MallErrorCode;
 import io.ledgermall.core.error.MallException;
+import io.ledgermall.core.model.FulfillmentType;
 import io.ledgermall.core.model.GroupBuyGroupStatus;
 import io.ledgermall.core.model.ItemType;
 import io.ledgermall.core.model.MallScope;
@@ -84,6 +85,11 @@ public final class DefaultShipmentService implements ShipmentService {
                             return Future.failedFuture(new MallException(
                                     MallErrorCode.ORDER_NOT_FOUND, "orderNo",
                                     "Order not found: " + normalizedOrderNo));
+                        }
+                        if (order.fulfillmentType() == FulfillmentType.PICKUP) {
+                            return Future.failedFuture(new MallException(
+                                    MallErrorCode.PICKUP_ORDER_NOT_SHIPPABLE, "orderNo",
+                                    "Pickup order cannot be shipped or uploaded as express delivery"));
                         }
                         return groupBuyRepository.findGroupByPayOrderNo(
                                         conn, scope.tenantId(), order.payOrderNo())

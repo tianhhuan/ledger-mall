@@ -11,6 +11,7 @@ export interface AdminNavItem {
   icon:
     | 'overview'
     | 'analytics'
+    | 'pickup'
     | 'reconcile'
     | 'members'
     | 'categories'
@@ -63,6 +64,15 @@ export const ADMIN_NAVIGATION: AdminNavGroup[] = [
         icon: 'analytics',
         requiredModule: 'mall',
         requiredPermission: 'mall:analytics:read',
+      },
+      {
+        id: 'pickup-stores',
+        title: '门店自提管理',
+        path: '/pickup',
+        routeName: 'pickup-stores',
+        icon: 'pickup',
+        requiredModule: 'mall',
+        requiredPermission: 'mall:pickup:read',
       },
       {
         id: 'ops-reconcile',

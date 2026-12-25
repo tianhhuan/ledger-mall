@@ -8,6 +8,7 @@ export interface MerchantNavItem {
   icon:
     | 'overview'
     | 'analytics'
+    | 'pickup'
     | 'operators'
     | 'products'
     | 'shipping'
@@ -92,6 +93,14 @@ export const MERCHANT_NAVIGATION: MerchantNavGroup[] = [
         path: '/group-buy',
         routeName: 'group-buy',
         icon: 'groupBuy',
+        allowedRoles: ['OWNER', 'OPERATOR'],
+      },
+      {
+        id: 'pickup-stores',
+        title: '门店自提管理',
+        path: '/pickup',
+        routeName: 'pickup-stores',
+        icon: 'pickup',
         allowedRoles: ['OWNER', 'OPERATOR'],
       },
       {

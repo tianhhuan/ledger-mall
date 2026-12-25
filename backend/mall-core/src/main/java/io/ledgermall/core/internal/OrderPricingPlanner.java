@@ -6,6 +6,7 @@ import io.ledgermall.core.error.MallErrorCode;
 import io.ledgermall.core.error.MallException;
 import io.ledgermall.core.internal.OrderRepository.SkuSnapshot;
 import io.ledgermall.core.internal.OrderSupport.CheckoutPlan;
+import io.ledgermall.core.model.FulfillmentType;
 import io.ledgermall.core.model.GroupBuyActivity;
 import io.ledgermall.core.internal.OrderSupport.SeckillCheckoutPlan;
 import io.ledgermall.core.internal.OrderSupport.SeckillLinePlan;
@@ -18,6 +19,7 @@ import io.ledgermall.core.model.MallScope;
 import io.ledgermall.core.model.OrderPreviewGroup;
 import io.ledgermall.core.model.OrderPreviewLine;
 import io.ledgermall.core.model.OrderPreviewResult;
+import io.ledgermall.core.model.PickupModels;
 import io.ledgermall.core.model.SeckillActivity;
 import io.ledgermall.core.model.SeckillActivityStatus;
 import io.ledgermall.core.model.SeckillItem;
@@ -78,6 +80,7 @@ final class OrderPricingPlanner {
     private final ShippingTemplateRepository shippingTemplateRepository;
     private final SeckillRepository seckillRepository;
     private final GroupBuyRepository groupBuyRepository;
+    private final PickupRepository pickupRepository = new PickupRepository();
     private final OrderSupport support;
 
     OrderPricingPlanner(Pool pool,
@@ -110,12 +113,31 @@ final class OrderPricingPlanner {
             require(memberId > 0, "memberId", "memberId must be positive");
             require(command != null, "command", "command is required");
             String explicitRegionCode = normalizeRegionCode(command.receiverRegionCode());
+            FulfillmentType fulfillmentType = command.fulfillmentType() == null
+                    ? FulfillmentType.DELIVERY : command.fulfillmentType();
+            Long pickupStoreId = command.pickupStoreId();
+            if (fulfillmentType == FulfillmentType.PICKUP) {
+                if (pickupStoreId == null || pickupStoreId <= 0L) {
+                    return Future.failedFuture(new MallException(
+                            MallErrorCode.INVALID_ARGUMENT, "pickupStoreId",
+                            "pickupStoreId is required for pickup fulfillment"));
+                }
+                return buildCheckoutPlan(scope, memberId, command.items(), command.fromCart(),
+                        command.couponNo(), command.couponNos(), command.pointsToUse(),
+                        command.seckillActivityId(), null, null,
+                        List.of(), fulfillmentType, pickupStoreId).map(CheckoutPlan::preview);
+            }
+            if (pickupStoreId != null) {
+                return Future.failedFuture(new MallException(
+                        MallErrorCode.INVALID_ARGUMENT, "pickupStoreId",
+                        "pickupStoreId is only allowed for pickup fulfillment"));
+            }
             return support.resolveAddressSnapshot(scope.tenantId(), memberId, command.addressId(),
                     null, null, null, null, null, null, explicitRegionCode, false)
                     .compose(snap -> buildCheckoutPlan(scope, memberId, command.items(), command.fromCart(),
                             command.couponNo(), command.couponNos(), command.pointsToUse(),
                             command.seckillActivityId(), null, null,
-                            snap.candidateRegionCodes()).map(CheckoutPlan::preview));
+                            snap.candidateRegionCodes(), fulfillmentType, null).map(CheckoutPlan::preview));
         });
     }
 
@@ -123,11 +145,14 @@ final class OrderPricingPlanner {
                                            boolean fromCart, String rawCouponNo, List<String> rawCouponNos,
                                            long pointsToUse, Long seckillActivityId,
                                            Long groupBuyItemId, Long groupBuyGroupId,
-                                           List<String> regionCodes) {
+                                           List<String> regionCodes,
+                                           FulfillmentType fulfillmentType, Long pickupStoreId) {
         if (pointsToUse < 0L) {
             return Future.failedFuture(new MallException(
                     MallErrorCode.INVALID_ARGUMENT, "pointsToUse", "pointsToUse must be >= 0"));
         }
+        FulfillmentType effectiveFulfillment = fulfillmentType == null
+                ? FulfillmentType.DELIVERY : fulfillmentType;
         return repository.findMemberStatus(pool, scope.tenantId(), memberId).compose(memberStatus -> {
             if (memberStatus == null) {
                 return Future.failedFuture(new MallException(
@@ -152,7 +177,7 @@ final class OrderPricingPlanner {
                         .compose(snapshots -> evaluateAndPrice(
                                 scope, memberId, sortedInputs, snapshots, rawCouponNo, rawCouponNos,
                                 pointsToUse, seckillActivityId, groupBuyItemId, groupBuyGroupId,
-                                regionCodes));
+                                regionCodes, effectiveFulfillment, pickupStoreId));
             });
         });
     }
@@ -161,7 +186,8 @@ final class OrderPricingPlanner {
                                                   Map<Long, SkuSnapshot> snapshots, String rawCouponNo,
                                                   List<String> rawCouponNos, long pointsToUse,
                                                   Long seckillActivityId, Long groupBuyItemId,
-                                                  Long groupBuyGroupId, List<String> regionCodes) {
+                                                  Long groupBuyGroupId, List<String> regionCodes,
+                                                  FulfillmentType fulfillmentType, Long pickupStoreId) {
         if (seckillActivityId != null && groupBuyItemId != null) {
             return Future.failedFuture(new MallException(
                     MallErrorCode.INVALID_ARGUMENT, "groupBuyItemId",
@@ -172,6 +198,26 @@ final class OrderPricingPlanner {
                     MallErrorCode.INVALID_ARGUMENT, "groupBuyItemId",
                     "groupBuyItemId is required when joining a group-buy group"));
         }
+        if (fulfillmentType == FulfillmentType.PICKUP) {
+            if (seckillActivityId != null || groupBuyItemId != null) {
+                return Future.failedFuture(new MallException(
+                        MallErrorCode.PICKUP_NOT_SUPPORTED, "fulfillmentType",
+                        "Pickup fulfillment is not supported for seckill or group-buy orders"));
+            }
+            if (pickupStoreId == null || pickupStoreId <= 0L) {
+                return Future.failedFuture(new MallException(
+                        MallErrorCode.INVALID_ARGUMENT, "pickupStoreId",
+                        "pickupStoreId is required for pickup fulfillment"));
+            }
+            return resolvePickupStoreSnapshot(scope, pickupStoreId, sortedInputs, snapshots)
+                    .compose(pickupStore -> priceRegular(scope, memberId, sortedInputs, snapshots,
+                            rawCouponNo, rawCouponNos, pointsToUse, regionCodes, pickupStore));
+        }
+        if (pickupStoreId != null) {
+            return Future.failedFuture(new MallException(
+                    MallErrorCode.INVALID_ARGUMENT, "pickupStoreId",
+                    "pickupStoreId is only allowed for pickup fulfillment"));
+        }
         if (seckillActivityId != null) {
             return evaluateSeckillAndPrice(scope, memberId, sortedInputs, snapshots,
                     rawCouponNo, rawCouponNos, pointsToUse, seckillActivityId, regionCodes);
@@ -180,7 +226,73 @@ final class OrderPricingPlanner {
             return evaluateGroupBuyAndPrice(scope, memberId, sortedInputs, snapshots,
                     rawCouponNo, rawCouponNos, pointsToUse, groupBuyItemId, groupBuyGroupId, regionCodes);
         }
+        return priceRegular(scope, memberId, sortedInputs, snapshots, rawCouponNo, rawCouponNos,
+                pointsToUse, regionCodes, null);
+    }
 
+    private Future<PickupModels.StoreSnapshot> resolvePickupStoreSnapshot(
+            MallScope scope, long pickupStoreId, List<OrderLineInput> sortedInputs,
+            Map<Long, SkuSnapshot> snapshots) {
+        String tenantId = scope.tenantId();
+        return pickupRepository.findSetting(pool, tenantId).compose(setting -> {
+            if (!setting.enabled()) {
+                return Future.failedFuture(new MallException(
+                        MallErrorCode.PICKUP_DISABLED, "fulfillmentType",
+                        "Pickup fulfillment is disabled"));
+            }
+            return pickupRepository.findStoreById(pool, tenantId, pickupStoreId, true).compose(store -> {
+                if (store == null) {
+                    return Future.failedFuture(new MallException(
+                            MallErrorCode.PICKUP_STORE_NOT_FOUND, "pickupStoreId",
+                            "Pickup store not found: " + pickupStoreId));
+                }
+                if (store.status() != PickupModels.StoreStatus.ACTIVE) {
+                    return Future.failedFuture(new MallException(
+                            MallErrorCode.PICKUP_STORE_UNAVAILABLE, "pickupStoreId",
+                            "Pickup store is disabled: " + pickupStoreId));
+                }
+                var merchantIds = new TreeSet<Long>();
+                var spuIds = new TreeSet<Long>();
+                for (OrderLineInput input : sortedInputs) {
+                    SkuSnapshot snap = snapshots.get(input.skuId());
+                    if (snap == null) {
+                        return Future.failedFuture(new MallException(
+                                MallErrorCode.SKU_NOT_FOUND, "skuId", "SKU not found: " + input.skuId()));
+                    }
+                    if (snap.itemType() != ItemType.PHYSICAL) {
+                        return Future.failedFuture(new MallException(
+                                MallErrorCode.PICKUP_ITEM_NOT_SUPPORTED, "items",
+                                "Virtual items are not supported for pickup: " + input.skuId()));
+                    }
+                    merchantIds.add(snap.merchantId());
+                    spuIds.add(snap.spuId());
+                }
+                if (merchantIds.size() != 1) {
+                    return Future.failedFuture(new MallException(
+                            MallErrorCode.PICKUP_CROSS_STORE_NOT_SUPPORTED, "items",
+                            "Pickup orders cannot combine products from multiple merchants"));
+                }
+                long merchantId = merchantIds.iterator().next();
+                if (store.merchantId() > 0L && store.merchantId() != merchantId) {
+                    return Future.failedFuture(new MallException(
+                            MallErrorCode.PICKUP_STORE_UNAVAILABLE, "pickupStoreId",
+                            "Pickup store does not belong to the order merchant"));
+                }
+                if (!store.productSpuIds().containsAll(spuIds)) {
+                    return Future.failedFuture(new MallException(
+                            MallErrorCode.PICKUP_ITEM_NOT_SUPPORTED, "items",
+                            "Order items are not supported by pickup store " + pickupStoreId));
+                }
+                return Future.succeededFuture(PickupRepository.snapshotOf(store));
+            });
+        });
+    }
+
+    private Future<CheckoutPlan> priceRegular(MallScope scope, long memberId, List<OrderLineInput> sortedInputs,
+                                              Map<Long, SkuSnapshot> snapshots, String rawCouponNo,
+                                              List<String> rawCouponNos, long pointsToUse,
+                                              List<String> regionCodes,
+                                              PickupModels.StoreSnapshot pickupStore) {
         var lineSpecs = new ArrayList<OrderLineSpec>(sortedInputs.size());
         var merchantIds = new TreeSet<Long>();
         var shippingTemplateIds = new TreeSet<Long>();
@@ -223,7 +335,7 @@ final class OrderPricingPlanner {
                                     .map(stacked -> assembleCheckoutPlan(
                                             splitPlan, snapshots, coupons, stacked.result(),
                                             stacked.pointsUsed(), stacked.pointsDiscountCents(),
-                                            null, null, templatesById, regionCodes)));
+                                            null, null, templatesById, regionCodes, pickupStore)));
                 }));
     }
 
@@ -315,7 +427,7 @@ final class OrderPricingPlanner {
                                     .map(splitPlan -> assembleCheckoutPlan(
                                             splitPlan, snapshots, List.of(), null, 0L, 0L,
                                             new SeckillCheckoutPlan(activity, reservedSeckillSpecs), null,
-                                            templatesById, regionCodes)));
+                                            templatesById, regionCodes, null)));
                 });
     }
 
@@ -422,7 +534,7 @@ final class OrderPricingPlanner {
                                         splitPlan, snapshots, List.of(), null, 0L, 0L,
                                         null, new GroupBuyCheckoutPlan(activity, item,
                                                 groupBuyGroupId, input.quantity(), unitPrice),
-                                        templatesById, regionCodes)));
+                                        templatesById, regionCodes, null)));
             });
         });
     }
@@ -618,7 +730,8 @@ final class OrderPricingPlanner {
                                                      SeckillCheckoutPlan seckillPlan,
                                                      GroupBuyCheckoutPlan groupBuyPlan,
                                                      Map<Long, ShippingTemplateDetail> templatesById,
-                                                     List<String> regionCodes) {
+                                                     List<String> regionCodes,
+                                                     PickupModels.StoreSnapshot pickupStore) {
         var summaryBySku = new LinkedHashMap<Long, StackedLineSummary>();
         var layerAllocsBySku = new LinkedHashMap<Long, List<StackedLayerAllocation>>();
         if (promoResult != null) {
@@ -668,8 +781,9 @@ final class OrderPricingPlanner {
                         line.quantity(), line.subtotalCents(), lineDiscount, linePlatform, lineMerchant,
                         linePayable));
             }
-            long groupShipping = ShippingFeeCalculator.calculateWithCandidates(
-                    shippingLines, templatesById, regionCodes);
+            long groupShipping = pickupStore != null ? 0L
+                    : ShippingFeeCalculator.calculateWithCandidates(
+                            shippingLines, templatesById, regionCodes);
             long groupPayable = Math.addExact(groupGoods - groupDiscount, groupShipping);
             totalGoods = Math.addExact(totalGoods, groupGoods);
             totalShipping = Math.addExact(totalShipping, groupShipping);
@@ -688,8 +802,9 @@ final class OrderPricingPlanner {
         var preview = new OrderPreviewResult(
                 DefaultOrderService.DEFAULT_CURRENCY, totalGoods, totalShipping, totalDiscount,
                 totalPlatformDiscount, totalMerchantDiscount, payAmount, primaryCouponNo, couponNos,
-                pointsUsed, pointsDiscountCents, previewGroups);
-        return new CheckoutPlan(preview, coupons, layerAllocsBySku, seckillPlan, groupBuyPlan);
+                pointsUsed, pointsDiscountCents, previewGroups,
+                pickupStore == null ? "DELIVERY" : "PICKUP", pickupStore);
+        return new CheckoutPlan(preview, coupons, layerAllocsBySku, seckillPlan, groupBuyPlan, pickupStore);
     }
 
     private static List<OrderLineInput> validateAndSortInputs(List<OrderLineInput> inputs) {

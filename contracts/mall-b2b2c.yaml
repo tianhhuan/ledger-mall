@@ -2755,6 +2755,253 @@ paths:
         default:
           $ref: '#/components/responses/Error'
 
+  /api/v1/mall/merchant/pickup/settings:
+    get:
+      tags:
+        - MallMerchantOperations
+      operationId: mallMerchantGetPickupSetting
+      summary: 商户查询平台自提开关状态
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallPickupSettingView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/merchant/pickup/stores:
+    get:
+      tags:
+        - MallMerchantOperations
+      operationId: mallMerchantListPickupStores
+      summary: 商户端分页查询本店自提门店
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/MallPickupStoreStatus'
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: pageSize
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallPickupStorePage'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      tags:
+        - MallMerchantOperations
+      operationId: mallMerchantCreatePickupStore
+      summary: 商户端创建本店自提门店
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallPickupStoreCreateRequest'
+      responses:
+        '201':
+          description: 创建成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallPickupStoreView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/merchant/pickup/stores/{storeId}:
+    get:
+      tags:
+        - MallMerchantOperations
+      operationId: mallMerchantGetPickupStore
+      summary: 商户端查询本店自提门店详情
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - name: storeId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallPickupStoreView'
+        default:
+          $ref: '#/components/responses/Error'
+    put:
+      tags:
+        - MallMerchantOperations
+      operationId: mallMerchantUpdatePickupStore
+      summary: 商户端更新本店自提门店（乐观锁）
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - name: storeId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallPickupStoreUpdateRequest'
+      responses:
+        '200':
+          description: 更新成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallPickupStoreView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/merchant/pickup/stores/{storeId}/products:
+    put:
+      tags:
+        - MallMerchantOperations
+      operationId: mallMerchantReplacePickupStoreProducts
+      summary: 商户端替换本店自提门店可提商品
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - name: storeId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallPickupStoreProductsRequest'
+      responses:
+        '200':
+          description: 更新成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallPickupStoreView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/merchant/pickup/stores/{storeId}/staff:
+    post:
+      tags:
+        - MallMerchantOperations
+      operationId: mallMerchantCreatePickupStaff
+      summary: 商户端新增本店核销人员
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - name: storeId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallPickupStaffCreateRequest'
+      responses:
+        '201':
+          description: 创建成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallPickupStaffView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/merchant/pickup/staff/{staffId}:
+    put:
+      tags:
+        - MallMerchantOperations
+      operationId: mallMerchantUpdatePickupStaff
+      summary: 商户端更新本店核销人员（乐观锁）
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - name: staffId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallPickupStaffUpdateRequest'
+      responses:
+        '200':
+          description: 更新成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallPickupStaffView'
+        default:
+          $ref: '#/components/responses/Error'
+    delete:
+      tags:
+        - MallMerchantOperations
+      operationId: mallMerchantDisablePickupStaff
+      summary: 商户端停用本店核销人员
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - name: staffId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: 已停用。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallPickupStaffView'
+        default:
+          $ref: '#/components/responses/Error'
+
   /api/v1/mall/merchant/analytics/report:
     get:
       tags:

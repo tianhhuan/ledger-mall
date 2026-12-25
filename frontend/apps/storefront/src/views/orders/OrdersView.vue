@@ -27,6 +27,7 @@ const STATUS_TABS: Array<{ key: '' | OrderStatus; label: string }> = [
   { key: '', label: '全部' },
   { key: 'PENDING_PAYMENT', label: '待支付' },
   { key: 'PAID', label: '待发货' },
+  { key: 'PICKUP_PENDING_VERIFY', label: '待自提核销' },
   { key: 'SHIPPED', label: '待收货' },
   { key: 'COMPLETED', label: '已完成' },
   { key: 'CLOSED', label: '已关闭' },

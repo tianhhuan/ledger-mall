@@ -24,6 +24,7 @@ import io.ledgermall.core.model.AfterSaleDecision;
 import io.ledgermall.core.model.AfterSaleStatus;
 import io.ledgermall.core.model.AfterSaleType;
 import io.ledgermall.core.model.MallScope;
+import io.ledgermall.core.model.FulfillmentType;
 import io.ledgermall.core.model.OrderStatus;
 import io.ledgermall.core.model.ShippingChargeType;
 import io.ledgermall.core.model.ShippingTemplateStatus;
@@ -144,9 +145,12 @@ final class MallTradeHandlers {
                 body.getString("seckillActivityId"), "seckillActivityId");
         Long addressId = MallHttpSupport.parseOptionalId(body.getString("addressId"), "addressId");
         String receiverRegionCode = body.getString("receiverRegionCode");
+        FulfillmentType fulfillmentType = MallHttpSupport.parseEnum(body.getString("fulfillmentType"),
+                FulfillmentType.class, "fulfillmentType", FulfillmentType.DELIVERY);
+        Long pickupStoreId = MallHttpSupport.parseOptionalId(body.getString("pickupStoreId"), "pickupStoreId");
         return orderService.previewOrder(MallHttpSupport.memberScope(principal), principal.id(),
                         new PreviewOrderCommand(items, fromCart, couponNo, couponNos, pointsToUse,
-                                seckillActivityId, addressId, receiverRegionCode))
+                                seckillActivityId, addressId, receiverRegionCode, fulfillmentType, pickupStoreId))
                 .map(MallJson::orderPreview);
     }
 
@@ -161,6 +165,9 @@ final class MallTradeHandlers {
                 body.getString("seckillActivityId"), "seckillActivityId");
         Integer ttlSeconds = body.getInteger("ttlSeconds");
         Long addressId = MallHttpSupport.parseOptionalId(body.getString("addressId"), "addressId");
+        FulfillmentType fulfillmentType = MallHttpSupport.parseEnum(body.getString("fulfillmentType"),
+                FulfillmentType.class, "fulfillmentType", FulfillmentType.DELIVERY);
+        Long pickupStoreId = MallHttpSupport.parseOptionalId(body.getString("pickupStoreId"), "pickupStoreId");
         var scope = MallHttpSupport.memberScope(principal);
         String payChannel = body.getString("payChannel");
         String tradeType = body.getString("tradeType");
@@ -192,7 +199,11 @@ final class MallTradeHandlers {
                 body.getString("receiverDistrict"),
                 body.getString("buyerRemark"),
                 ttlSeconds,
-                body.getString("receiverRegionCode")))).map(MallJson::placeOrderResult);
+                body.getString("receiverRegionCode"),
+                null,
+                null,
+                fulfillmentType,
+                pickupStoreId))).map(MallJson::placeOrderResult);
     }
 
     private Future<JsonObject> listMyOrders(RoutingContext ctx) {

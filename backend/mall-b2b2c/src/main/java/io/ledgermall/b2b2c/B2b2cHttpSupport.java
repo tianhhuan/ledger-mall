@@ -290,6 +290,7 @@ final class B2b2cHttpSupport {
                         SECKILL_ACTIVITY_NOT_FOUND, SECKILL_ITEM_NOT_FOUND,
                         GROUP_BUY_ACTIVITY_NOT_FOUND, GROUP_BUY_ITEM_NOT_FOUND,
                         GROUP_BUY_GROUP_NOT_FOUND,
+                        PICKUP_STORE_NOT_FOUND,
                         OPS_SLOT_NOT_FOUND, AGREEMENT_NOT_FOUND,
                         INVOICE_TITLE_NOT_FOUND, INVOICE_NOT_FOUND ->
                         new ApiException(404, "MALL_" + mall.code().name(), mall.getMessage());

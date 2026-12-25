@@ -9,6 +9,7 @@ import {
   LayoutDashboard,
   LayoutGrid,
   Landmark,
+  MapPin,
   Package,
   Percent,
   ReceiptText,
@@ -50,6 +51,7 @@ const modeLabel = computed(() => {
 const iconMap: Record<AdminNavItem['icon'], unknown> = {
   overview: LayoutDashboard,
   analytics: TrendingUp,
+  pickup: MapPin,
   reconcile: Scale,
   members: Users,
   categories: FolderTree,

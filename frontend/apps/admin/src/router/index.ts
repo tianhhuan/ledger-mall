@@ -70,6 +70,16 @@ export const adminRoutes: RouteRecordRaw[] = [
         },
       },
       {
+        path: 'pickup',
+        name: 'pickup-stores',
+        component: () => import('@/views/ops/PickupStoresView.vue'),
+        meta: {
+          title: '门店自提管理',
+          requiredModule: 'mall',
+          requiredPermission: 'mall:pickup:read',
+        },
+      },
+      {
         path: 'ops/reconcile',
         name: 'ops-reconcile',
         component: () => import('@/views/ops/ReconcileView.vue'),

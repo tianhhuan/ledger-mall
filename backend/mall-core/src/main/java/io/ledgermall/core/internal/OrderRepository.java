@@ -2,6 +2,7 @@ package io.ledgermall.core.internal;
 
 import io.ledgermall.core.command.ListOrdersQuery;
 import io.ledgermall.core.command.OrderLineInput;
+import io.ledgermall.core.model.FulfillmentType;
 import io.ledgermall.core.model.ItemType;
 import io.ledgermall.core.model.MallOrder;
 import io.ledgermall.core.model.OrderItem;
@@ -10,6 +11,7 @@ import io.ledgermall.core.model.OrderStatus;
 import io.ledgermall.core.model.PageResult;
 import io.ledgermall.core.model.PayOrder;
 import io.ledgermall.core.model.PayOrderStatus;
+import io.ledgermall.core.model.PickupModels;
 import io.ledgermall.core.service.SqlMerchantGuard.SqlFilterClause;
 import io.ledgermall.core.spi.PromoAllocationStrategy.FundingParty;
 import io.vertx.core.Future;
@@ -42,6 +44,9 @@ final class OrderRepository {
 
     private static final String ORDER_COLUMNS = """
             id, tenant_id, order_no, pay_order_id, pay_order_no, member_id, merchant_id,
+            fulfillment_type, pickup_store_id, pickup_store_merchant_id, pickup_store_no, pickup_store_name,
+            pickup_store_address, pickup_store_contact_name, pickup_store_contact_mobile,
+            pickup_store_region_code, pickup_store_business_hours_json,
             goods_amount_cents, shipping_amount_cents, total_discount_cents,
             platform_discount_cents, merchant_discount_cents, payable_amount_cents,
             refunded_amount_cents, shipping_refunded_cents, settled_platform_promo_cents,
@@ -354,18 +359,38 @@ final class OrderRepository {
                                   long payableAmountCents, String receiverName, String receiverMobile,
                                   String receiverAddress, Long receiverAddressId, String receiverProvince,
                                   String receiverCity, String receiverDistrict, String receiverRegionCode,
-                                  String buyerRemark) {
+                                  String buyerRemark, FulfillmentType fulfillmentType,
+                                  PickupModels.StoreSnapshot pickupStore) {
         var now = now();
+        FulfillmentType fulfillment = fulfillmentType == null ? FulfillmentType.DELIVERY : fulfillmentType;
+        Long pickupStoreId = pickupStore == null ? null : pickupStore.storeId();
+        Long pickupMerchantId = pickupStore == null ? null : pickupStore.merchantId();
+        String pickupStoreNo = pickupStore == null ? null : pickupStore.storeNo();
+        String pickupStoreName = pickupStore == null ? null : pickupStore.name();
+        String pickupStoreAddress = pickupStore == null ? null
+                : String.join(" ", pickupStore.provinceName(), pickupStore.cityName(),
+                        pickupStore.districtName(), pickupStore.detailAddress()).strip();
+        String pickupContactName = pickupStore == null ? null : pickupStore.contactName();
+        String pickupContactMobile = pickupStore == null ? null : pickupStore.contactMobile();
+        String pickupRegionCode = pickupStore == null ? null : pickupStore.regionCode();
+        String pickupHoursJson = pickupStore == null ? null : PickupRepository.encodeHours(pickupStore.businessHours());
         return query(conn, """
                 INSERT INTO mall_order
                     (tenant_id, order_no, pay_order_id, pay_order_no, member_id, merchant_id,
+                     fulfillment_type, pickup_store_id, pickup_store_merchant_id, pickup_store_no, pickup_store_name,
+                     pickup_store_address, pickup_store_contact_name, pickup_store_contact_mobile,
+                     pickup_store_region_code, pickup_store_business_hours_json,
                      goods_amount_cents, shipping_amount_cents, total_discount_cents,
                      platform_discount_cents, merchant_discount_cents, payable_amount_cents,
                      refunded_amount_cents, status, receiver_name, receiver_mobile,
                      receiver_address, receiver_address_id, receiver_province, receiver_city,
                      receiver_district, receiver_region_code, buyer_remark, version, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'PENDING_PAYMENT', ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'PENDING_PAYMENT',
+                        ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
                 """, tenantId, orderNo, payOrderId, payOrderNo, memberId, merchantId,
+                fulfillment.name(), pickupStoreId, pickupMerchantId == null ? 0L : pickupMerchantId, pickupStoreNo, pickupStoreName,
+                pickupStoreAddress, pickupContactName, pickupContactMobile,
+                pickupRegionCode, pickupHoursJson,
                 goodsAmountCents, shippingAmountCents, totalDiscountCents,
                 platformDiscountCents, merchantDiscountCents, payableAmountCents,
                 receiverName, receiverMobile, receiverAddress, receiverAddressId,
@@ -459,7 +484,8 @@ final class OrderRepository {
     Future<Void> markOrdersPaid(SqlConnection conn, String tenantId, String payOrderNo) {
         return query(conn, """
                 UPDATE mall_order
-                SET status = 'PAID',
+                SET status = CASE WHEN fulfillment_type = 'PICKUP'
+                        THEN 'PICKUP_PENDING_VERIFY' ELSE 'PAID' END,
                     paid_at = UTC_TIMESTAMP(3),
                     version = version + 1,
                     updated_at = UTC_TIMESTAMP(3)
@@ -767,6 +793,16 @@ final class OrderRepository {
                 row.getString("pay_order_no"),
                 row.getLong("member_id"),
                 row.getLong("merchant_id"),
+                FulfillmentType.valueOf(row.getString("fulfillment_type")),
+                nullableLong(row, "pickup_store_id"),
+                nullableLong(row, "pickup_store_merchant_id"),
+                row.getString("pickup_store_no"),
+                row.getString("pickup_store_name"),
+                row.getString("pickup_store_address"),
+                row.getString("pickup_store_contact_name"),
+                row.getString("pickup_store_contact_mobile"),
+                row.getString("pickup_store_region_code"),
+                jsonColumnString(row, "pickup_store_business_hours_json"),
                 row.getLong("goods_amount_cents"),
                 row.getLong("shipping_amount_cents"),
                 row.getLong("total_discount_cents"),
@@ -798,6 +834,28 @@ final class OrderRepository {
                 row.getLong("version"),
                 instant(row, "created_at"),
                 instant(row, "updated_at"));
+    }
+
+    private static String jsonColumnString(Row row, String column) {
+        Object value = row.getValue(column);
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof io.vertx.core.json.JsonArray arr) {
+            return arr.encode();
+        }
+        if (value instanceof io.vertx.core.json.JsonObject obj) {
+            return obj.encode();
+        }
+        if (value instanceof byte[] bytes) {
+            return new String(bytes, java.nio.charset.StandardCharsets.UTF_8);
+        }
+        return String.valueOf(value);
+    }
+
+    private static Long nullableLong(Row row, String column) {
+        Object value = row.getValue(column);
+        return value == null ? null : ((Number) value).longValue();
     }
 
     private static OrderItem mapOrderItem(Row row) {

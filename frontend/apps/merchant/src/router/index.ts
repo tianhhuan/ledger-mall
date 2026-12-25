@@ -168,6 +168,15 @@ export const merchantRoutes: RouteRecordRaw[] = [
         },
       },
       {
+        path: 'pickup',
+        name: 'pickup-stores',
+        component: () => import('@/views/shipping/PickupStoresView.vue'),
+        meta: {
+          title: '门店自提管理',
+          allowedRoles: ['OWNER', 'OPERATOR'],
+        },
+      },
+      {
         path: 'settlements',
         name: 'settlements',
         component: () => import('@/views/settlements/SettlementsView.vue'),

@@ -9,6 +9,7 @@ import io.ledgermall.core.model.OrderDetail;
 import io.ledgermall.core.model.OrderItem;
 import io.ledgermall.core.model.OrderPreviewResult;
 import io.ledgermall.core.model.OrderPromoAllocation;
+import io.ledgermall.core.model.PickupModels;
 import io.ledgermall.core.model.PayOrder;
 import io.ledgermall.core.model.PayOrderStatus;
 import io.ledgermall.core.model.SeckillActivity;
@@ -244,7 +245,8 @@ final class OrderSupport {
     record CheckoutPlan(OrderPreviewResult preview, List<UserCoupon> coupons,
                         Map<Long, List<StackedLayerAllocation>> layerAllocationsBySku,
                         SeckillCheckoutPlan seckillPlan,
-                        GroupBuyCheckoutPlan groupBuyPlan) {}
+                        GroupBuyCheckoutPlan groupBuyPlan,
+                        PickupModels.StoreSnapshot pickupStore) {}
 
     record AddressSnapshot(
             Long addressId,

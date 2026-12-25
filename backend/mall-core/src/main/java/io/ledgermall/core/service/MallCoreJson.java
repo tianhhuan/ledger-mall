@@ -32,6 +32,7 @@ import io.ledgermall.core.model.MediaAsset;
 import io.ledgermall.core.model.OpsConfigModels.OpsSlot;
 import io.ledgermall.core.model.OpsConfigModels.PlatformAgreement;
 import io.ledgermall.core.model.PageResult;
+import io.ledgermall.core.model.PickupModels;
 import io.ledgermall.core.model.ProductReview;
 import io.ledgermall.core.model.ProductSalesRankItem;
 import io.ledgermall.core.model.SeckillActivity;
@@ -226,6 +227,119 @@ public final class MallCoreJson {
                 .put("paidOrderCount", ov.paidOrderCount())
                 .put("itemPayableAmountCents", ov.itemPayableAmountCents())
                 .put("trend", trend);
+    }
+
+    public static JsonArray pickupBusinessHours(List<PickupModels.BusinessHours> hours) {
+        var arr = new JsonArray();
+        if (hours != null) {
+            for (PickupModels.BusinessHours h : hours) {
+                arr.add(new JsonObject()
+                        .put("dayOfWeek", h.dayOfWeek())
+                        .put("openTime", h.openTime())
+                        .put("closeTime", h.closeTime())
+                        .put("closed", h.closed()));
+            }
+        }
+        return arr;
+    }
+
+    public static JsonObject pickupSetting(PickupModels.Setting setting) {
+        var json = new JsonObject()
+                .put("enabled", setting.enabled())
+                .put("version", setting.version());
+        if (setting.updatedAt() != null) {
+            json.put("updatedAt", utc(setting.updatedAt()));
+        }
+        return json;
+    }
+
+    public static JsonObject pickupStaff(PickupModels.Staff staff) {
+        var json = new JsonObject()
+                .put("id", Long.toUnsignedString(staff.id()))
+                .put("tenantId", staff.tenantId())
+                .put("merchantId", Long.toUnsignedString(staff.merchantId()))
+                .put("storeId", Long.toUnsignedString(staff.storeId()))
+                .put("staffNo", staff.staffNo())
+                .put("name", staff.name())
+                .put("mobile", staff.mobile())
+                .put("roleCode", staff.roleCode().name())
+                .put("status", staff.status().name())
+                .put("version", staff.version())
+                .put("createdAt", utc(staff.createdAt()))
+                .put("updatedAt", utc(staff.updatedAt()));
+        if (staff.operatorId() != null) {
+            json.put("operatorId", Long.toUnsignedString(staff.operatorId()));
+        }
+        return json;
+    }
+
+    public static JsonObject pickupStore(PickupModels.Store store) {
+        var products = new JsonArray();
+        for (Long spuId : store.productSpuIds()) {
+            products.add(Long.toUnsignedString(spuId));
+        }
+        var staff = new JsonArray();
+        for (PickupModels.Staff s : store.staff()) {
+            staff.add(pickupStaff(s));
+        }
+        return new JsonObject()
+                .put("id", Long.toUnsignedString(store.id()))
+                .put("tenantId", store.tenantId())
+                .put("merchantId", Long.toUnsignedString(store.merchantId()))
+                .put("storeNo", store.storeNo())
+                .put("name", store.name())
+                .put("contactName", store.contactName())
+                .put("contactMobile", store.contactMobile())
+                .put("provinceName", store.provinceName())
+                .put("cityName", store.cityName())
+                .put("districtName", store.districtName())
+                .put("detailAddress", store.detailAddress())
+                .put("regionCode", store.regionCode())
+                .put("businessHours", pickupBusinessHours(store.businessHours()))
+                .put("status", store.status().name())
+                .put("version", store.version())
+                .put("createdAt", utc(store.createdAt()))
+                .put("updatedAt", utc(store.updatedAt()))
+                .put("productSpuIds", products)
+                .put("staff", staff);
+    }
+
+    public static JsonObject pickupStorePage(PageResult<PickupModels.Store> page) {
+        var items = new JsonArray();
+        for (PickupModels.Store store : page.items()) {
+            items.add(pickupStore(store));
+        }
+        return new JsonObject()
+                .put("items", items)
+                .put("total", page.total())
+                .put("page", page.page())
+                .put("pageSize", page.pageSize());
+    }
+
+    public static JsonObject pickupStoreSnapshot(PickupModels.StoreSnapshot snapshot) {
+        return new JsonObject()
+                .put("storeId", Long.toUnsignedString(snapshot.storeId()))
+                .put("storeNo", snapshot.storeNo())
+                .put("merchantId", Long.toUnsignedString(snapshot.merchantId()))
+                .put("name", snapshot.name())
+                .put("contactName", snapshot.contactName())
+                .put("contactMobile", snapshot.contactMobile())
+                .put("provinceName", snapshot.provinceName())
+                .put("cityName", snapshot.cityName())
+                .put("districtName", snapshot.districtName())
+                .put("detailAddress", snapshot.detailAddress())
+                .put("regionCode", snapshot.regionCode())
+                .put("businessHours", pickupBusinessHours(snapshot.businessHours()));
+    }
+
+    public static JsonObject pickupOptions(PickupModels.Options options) {
+        var stores = new JsonArray();
+        for (PickupModels.Store store : options.stores()) {
+            stores.add(pickupStore(store));
+        }
+        return new JsonObject()
+                .put("pickupEnabled", options.pickupEnabled())
+                .put("stores", stores);
     }
 
     public static JsonObject analyticsEventResult(RecordEventResult r) {

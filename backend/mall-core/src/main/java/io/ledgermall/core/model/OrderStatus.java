@@ -8,6 +8,7 @@ public enum OrderStatus {
     PAID,
     PARTIALLY_SHIPPED,
     SHIPPED,
+    PICKUP_PENDING_VERIFY,
     COMPLETED,
     CLOSED
 }

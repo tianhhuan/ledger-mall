@@ -21,6 +21,7 @@ import io.ledgermall.core.service.NotificationService;
 import io.ledgermall.core.service.NotificationTemplateService;
 import io.ledgermall.core.service.OpsConfigService;
 import io.ledgermall.core.service.OrderService;
+import io.ledgermall.core.service.PickupService;
 import io.ledgermall.core.service.ProductReviewService;
 import io.ledgermall.core.service.ProductService;
 import io.ledgermall.core.service.RegionService;
@@ -50,6 +51,7 @@ final class MallHttpHandlers {
     private final MallNotificationHandlers notificationHandlers;
     private final MallRiskHandlers riskHandlers;
     private final MallInvoiceHandlers invoiceHandlers;
+    private final MallPickupHandlers pickupHandlers;
     private final MallMemberOAuthHandlers memberOAuthHandlers;
     private final MallMetricsService metricsService;
     private final MallRateLimiter rateLimiter;
@@ -94,6 +96,7 @@ final class MallHttpHandlers {
                      InvoiceService invoiceService,
                      MemberOAuthService memberOAuthService,
                      WechatOAuthClient wechatOAuthClient,
+                     PickupService pickupService,
                      io.vertx.redis.client.Redis redis,
                      String redisPrefix,
                      Pool pool,
@@ -145,6 +148,7 @@ final class MallHttpHandlers {
                 notificationService, notificationTemplateService, notificationDeliveryOpsService);
         this.riskHandlers = new MallRiskHandlers(captchaService, riskService, rateLimiter);
         this.invoiceHandlers = new MallInvoiceHandlers(invoiceService);
+        this.pickupHandlers = new MallPickupHandlers(pickupService);
         this.memberOAuthHandlers = new MallMemberOAuthHandlers(
                 memberOAuthService, wechatOAuthClient, authenticator, redis, redisPrefix);
         this.memberSegmentHandlers = new MallMemberSegmentHandlers(pool);
@@ -167,6 +171,7 @@ final class MallHttpHandlers {
         operations.putAll(riskHandlers.handlers());
         operations.putAll(invoiceHandlers.handlers());
         operations.putAll(memberOAuthHandlers.handlers());
+        operations.putAll(pickupHandlers.handlers());
         return operations.entrySet().stream().collect(Collectors.toUnmodifiableMap(
                 Map.Entry::getKey,
                 entry -> ctx -> {

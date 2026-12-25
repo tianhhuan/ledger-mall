@@ -8,6 +8,7 @@ import { createAdminCatalogApi } from './admin/catalog'
 import { createAdminMarketingApi } from './admin/marketing'
 import { createAdminInvoiceApi } from './adminInvoiceApi'
 import { createAdminOpsApi } from './admin/ops'
+import { createAdminPickupApi } from './admin/pickup'
 import type { AdminApiContext, CreateAdminApiOptions } from './admin/shared'
 import { createAdminTradeApi } from './admin/trade'
 
@@ -16,6 +17,7 @@ export * from './admin/catalog'
 export * from './admin/trade'
 export * from './admin/marketing'
 export * from './admin/ops'
+export * from './admin/pickup'
 export * from './adminInvoiceApi'
 
 export function createAdminApi(options: CreateAdminApiOptions = {}) {
@@ -53,6 +55,7 @@ export function createAdminApi(options: CreateAdminApiOptions = {}) {
     ...createAdminTradeApi(ctx),
     ...createAdminMarketingApi(ctx),
     ...createAdminInvoiceApi(ctx),
+    ...createAdminPickupApi(ctx),
   }
 }
 

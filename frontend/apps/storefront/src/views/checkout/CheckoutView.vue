@@ -29,6 +29,7 @@ import type {
   OrderPreviewResponse,
   PaymentChannelView,
   PaymentTradeType,
+  PickupStoreView,
   UserCouponView,
 } from '@/api/storefrontClient'
 import { getStorefrontApi, useMemberAuthStore } from '@/stores/auth'
@@ -66,6 +67,14 @@ const tradeType = ref<PaymentTradeType>('NATIVE')
 const openId = ref(auth.wechatOpenId || '')
 const preview = shallowRef<OrderPreviewResponse | null>(null)
 const orderIdempotencyKey = ref(createIdempotencyKey('ord'))
+const fulfillmentType = ref<'DELIVERY' | 'PICKUP'>('DELIVERY')
+const pickupEnabled = ref(false)
+const pickupStores = shallowRef<PickupStoreView[]>([])
+const pickupStoreId = ref('')
+const isPickup = computed(() => fulfillmentType.value === 'PICKUP' && pickupEnabled.value)
+const selectedPickupStore = computed(() =>
+  pickupStores.value.find((store) => store.id === pickupStoreId.value) ?? null,
+)
 
 const selectedChannelMeta = computed(() =>
   availableChannels.value.find((ch) => ch.channelCode === payChannel.value),
@@ -186,6 +195,9 @@ async function runPreview() {
       couponNo: couponNos.length === 1 ? couponNos[0] : null,
       couponNos: couponNos.length > 0 ? couponNos : undefined,
       ...(effectivePointsToUse.value > 0 ? { pointsToUse: effectivePointsToUse.value } : {}),
+      ...(isPickup.value
+        ? { fulfillmentType: 'PICKUP' as const, pickupStoreId: pickupStoreId.value }
+        : {}),
       receiverRegionCode: addressForm.receiverRegionCode.trim() || null,
     })
   } catch (error) {
@@ -200,7 +212,7 @@ async function initCheckout() {
   errorMessage.value = ''
   loadSavedAddress()
   try {
-    const [coupons, channels, addrBook] = await Promise.all([
+    const [coupons, channels, addrBook, cartRes] = await Promise.all([
       api.listMyCoupons('AVAILABLE').catch(() => [] as UserCouponView[]),
       api.listPaymentChannels().catch(() => [] as PaymentChannelView[]),
       api.listAddresses().catch(() => null),
@@ -212,6 +224,23 @@ async function initCheckout() {
     const defaultAddr = savedAddressBook.value.find((a) => a.isDefault) ?? savedAddressBook.value[0]
     if (defaultAddr) {
       selectAddressBookItem(defaultAddr)
+    }
+    try {
+      const spuIds = Array.from(new Set((cartRes?.items ?? [])
+        .filter((item) => item.selected)
+        .map((item) => item.spuId)))
+      const pickupOptions = await api.getPickupOptions(
+        spuIds.length > 0 ? { spuIds: spuIds.join(',') } : undefined,
+      )
+      pickupEnabled.value = Boolean(pickupOptions?.pickupEnabled)
+      pickupStores.value = Array.isArray(pickupOptions?.stores) ? pickupOptions.stores : []
+      if (pickupEnabled.value && pickupStores.value.length > 0 && !pickupStoreId.value) {
+        pickupStoreId.value = pickupStores.value[0].id
+      }
+    } catch {
+      pickupEnabled.value = false
+      pickupStores.value = []
+      fulfillmentType.value = 'DELIVERY'
     }
     await runPreview()
   } catch (error) {
@@ -263,9 +292,29 @@ function handlePointsChange() {
   void runPreview()
 }
 
+function selectFulfillment(next: 'DELIVERY' | 'PICKUP') {
+  if (next === 'PICKUP' && !pickupEnabled.value) return
+  fulfillmentType.value = next
+  orderIdempotencyKey.value = createIdempotencyKey('ord')
+  if (next === 'PICKUP' && !pickupStoreId.value && pickupStores.value.length > 0) {
+    pickupStoreId.value = pickupStores.value[0].id
+  }
+  void runPreview()
+}
+
+function selectPickupStore(storeId: string) {
+  pickupStoreId.value = storeId
+  orderIdempotencyKey.value = createIdempotencyKey('ord')
+  void runPreview()
+}
+
 async function handlePlaceOrder() {
   submitError.value = ''
-  if (!selectedAddressId.value) {
+  if (isPickup.value && !pickupStoreId.value) {
+    submitError.value = '请选择自提门店'
+    return
+  }
+  if (!isPickup.value && !selectedAddressId.value) {
     if (
       !addressForm.province.trim() ||
       !addressForm.city.trim() ||
@@ -279,7 +328,7 @@ async function handlePlaceOrder() {
     }
   }
 
-  saveAddress()
+  if (!isPickup.value) saveAddress()
 
   try {
     const originUrl =
@@ -297,14 +346,18 @@ async function handlePlaceOrder() {
       ...(needsTradeType.value ? { tradeType: tradeType.value } : {}),
       ...(needsOpenId.value && openId.value.trim() ? { openId: openId.value.trim() } : {}),
       ...(needsTradeType.value && originUrl ? { returnUrl: originUrl } : {}),
-      ...(selectedAddressId.value
-        ? { addressId: selectedAddressId.value }
+      ...(isPickup.value
+        ? { fulfillmentType: 'PICKUP' as const, pickupStoreId: pickupStoreId.value }
         : {
-            receiverName: addressForm.receiverName.trim(),
-            receiverMobile: addressForm.receiverMobile.trim(),
-            receiverAddress: fullReceiverAddress.value,
+            ...(selectedAddressId.value
+              ? { addressId: selectedAddressId.value }
+              : {
+                  receiverName: addressForm.receiverName.trim(),
+                  receiverMobile: addressForm.receiverMobile.trim(),
+                  receiverAddress: fullReceiverAddress.value,
+                }),
+            receiverRegionCode: addressForm.receiverRegionCode.trim() || null,
           }),
-      receiverRegionCode: addressForm.receiverRegionCode.trim() || null,
       buyerRemark: addressForm.buyerRemark.trim() || null,
     })
     paySession.savePlacement(placed)
@@ -361,10 +414,78 @@ onMounted(() => {
     </EmptyState>
 
     <div v-else-if="preview" class="grid gap-6 lg:grid-cols-3">
-      <!-- Left 2 Columns: Address, Coupon, Split Preview -->
+      <!-- Left 2 Columns: Fulfillment, Address, Coupon, Split Preview -->
       <div class="space-y-5 lg:col-span-2">
+        <Card data-testid="checkout-fulfillment-card" class="rounded-2xl border border-border shadow-panel">
+          <CardHeader class="pb-2">
+            <CardTitle class="text-base">履约方式</CardTitle>
+            <CardDescription class="text-xs">平台自提能力默认关闭；开启后可选择可提门店，自提订单免运费并保存门店快照。</CardDescription>
+          </CardHeader>
+          <CardContent class="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              size="sm"
+              :variant="fulfillmentType === 'DELIVERY' ? 'default' : 'outline'"
+              data-testid="checkout-fulfillment-delivery"
+              @click="selectFulfillment('DELIVERY')"
+            >快递配送</Button>
+            <Button
+              type="button"
+              size="sm"
+              :variant="isPickup ? 'default' : 'outline'"
+              :disabled="!pickupEnabled"
+              data-testid="checkout-fulfillment-pickup"
+              @click="selectFulfillment('PICKUP')"
+            >门店自提{{ pickupEnabled ? '' : '（暂未开放）' }}</Button>
+          </CardContent>
+        </Card>
+
+        <Card v-if="isPickup" data-testid="checkout-pickup-stores-card" class="rounded-2xl border border-border shadow-panel">
+          <CardHeader class="pb-2">
+            <CardTitle class="text-base">选择自提门店</CardTitle>
+            <CardDescription class="text-xs">仅展示当前商品可提且营业中的门店；跨店组合不支持自提。</CardDescription>
+          </CardHeader>
+          <CardContent class="space-y-2">
+            <EmptyState
+              v-if="pickupStores.length === 0"
+              title="暂无可提门店"
+              description="请切换为快递配送，或联系商家维护自提门店与可提商品。"
+            />
+            <button
+              v-for="store in pickupStores"
+              :key="store.id"
+              type="button"
+              :data-testid="`checkout-pickup-store-${store.id}`"
+              class="flex w-full flex-col items-start gap-1 rounded-xl border p-3 text-left transition-all"
+              :class="pickupStoreId === store.id
+                ? 'border-primary bg-primary/5 ring-1 ring-primary'
+                : 'border-border bg-card hover:border-primary/40'"
+              @click="selectPickupStore(store.id)"
+            >
+              <div class="flex w-full items-center justify-between gap-2">
+                <span class="text-sm font-semibold text-foreground">{{ store.name }}（{{ store.storeNo }}）</span>
+                <CheckCircle2 v-if="pickupStoreId === store.id" class="size-3.5 text-primary" />
+              </div>
+              <span class="text-xs text-muted-foreground">
+                {{ store.provinceName }} {{ store.cityName }} {{ store.districtName }} {{ store.detailAddress }}
+              </span>
+              <span class="text-xs text-muted-foreground">
+                联系人 {{ store.contactName }} · {{ store.contactMobile }}
+              </span>
+              <span class="text-[11px] text-muted-foreground">
+                <template v-for="h in store.businessHours" :key="h.dayOfWeek">
+                  周{{ h.dayOfWeek }} {{ h.closed ? '休息' : `${h.openTime}-${h.closeTime}` }}；
+                </template>
+              </span>
+            </button>
+            <p v-if="selectedPickupStore" class="text-[11px] text-muted-foreground">
+              已选门店：{{ selectedPickupStore.name }}，自提订单不产生运费。
+            </p>
+          </CardContent>
+        </Card>
+
         <!-- Receiver Address -->
-        <Card class="rounded-2xl border border-border shadow-panel">
+        <Card v-if="!isPickup" class="rounded-2xl border border-border shadow-panel">
           <CardHeader class="flex flex-row items-center justify-between gap-2">
             <div>
               <CardTitle class="flex items-center gap-2 text-base">

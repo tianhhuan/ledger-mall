@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import {
   LayoutDashboard,
+  MapPin,
   Package,
   Paintbrush,
   ReceiptText,
@@ -36,6 +37,7 @@ const navGroups = computed(() =>
 const iconMap: Record<MerchantNavItem['icon'], unknown> = {
   overview: LayoutDashboard,
   analytics: TrendingUp,
+  pickup: MapPin,
   operators: Users,
   products: Package,
   shipping: Truck,

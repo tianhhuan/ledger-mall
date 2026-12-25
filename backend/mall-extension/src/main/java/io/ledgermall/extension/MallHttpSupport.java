@@ -319,6 +319,7 @@ final class MallHttpSupport {
                         SECKILL_ACTIVITY_NOT_FOUND, SECKILL_ITEM_NOT_FOUND,
                         GROUP_BUY_ACTIVITY_NOT_FOUND, GROUP_BUY_ITEM_NOT_FOUND,
                         GROUP_BUY_GROUP_NOT_FOUND,
+                        PICKUP_STORE_NOT_FOUND,
                         OPS_SLOT_NOT_FOUND, AGREEMENT_NOT_FOUND,
                         INVOICE_TITLE_NOT_FOUND, INVOICE_NOT_FOUND ->
                         new ApiException(404, "MALL_" + mall.code().name(), mall.getMessage());
@@ -342,6 +343,9 @@ final class MallHttpSupport {
                         GROUP_BUY_GROUP_FULL, GROUP_BUY_GROUP_EXPIRED, GROUP_BUY_ALREADY_JOINED,
                         GROUP_BUY_LIMIT_EXCEEDED, GROUP_BUY_OUT_OF_STOCK, GROUP_BUY_NOT_READY,
                         GROUP_BUY_PROMO_NOT_ALLOWED,
+                        PICKUP_DISABLED, PICKUP_STORE_UNAVAILABLE, PICKUP_ITEM_NOT_SUPPORTED,
+                        PICKUP_CROSS_STORE_NOT_SUPPORTED, PICKUP_NOT_SUPPORTED,
+                        PICKUP_ORDER_NOT_SHIPPABLE,
                         DISTRIBUTION_SELF_REFERRAL, DISTRIBUTION_CYCLE_DETECTED,
                         DISTRIBUTION_REFERRER_ALREADY_BOUND, CONFLICT ->
                         new ApiException(409, "MALL_" + mall.code().name(), mall.getMessage());

@@ -38,6 +38,7 @@ import io.ledgermall.core.service.NotificationService;
 import io.ledgermall.core.service.NotificationTemplateService;
 import io.ledgermall.core.service.OpsConfigService;
 import io.ledgermall.core.service.OrderService;
+import io.ledgermall.core.service.PickupService;
 import io.ledgermall.core.service.ProductReviewService;
 import io.ledgermall.core.service.ProductService;
 import io.ledgermall.core.service.RegionService;
@@ -447,6 +448,9 @@ public final class MallExtension implements AdminExtension {
         var analyticsService = MallAnalyticsService.create(pool, scopePolicy);
         context.registerService(MallAnalyticsService.class, analyticsService);
 
+        var pickupService = PickupService.create(pool);
+        context.registerService(PickupService.class, pickupService);
+
         var invoiceGateways = context.getService(ElectronicInvoiceGateway.class)
                 .map(List::of)
                 .orElseGet(List::of);
@@ -482,6 +486,7 @@ public final class MallExtension implements AdminExtension {
         GuaranteeCatalogService guaranteeCatalogService = context.requireService(GuaranteeCatalogService.class);
         ProductReviewService productReviewService = context.requireService(ProductReviewService.class);
         MallAnalyticsService analyticsService = context.requireService(MallAnalyticsService.class);
+        PickupService pickupService = context.requireService(PickupService.class);
         SeckillService seckillService = context.requireService(SeckillService.class);
         GroupBuyService groupBuyService = context.requireService(GroupBuyService.class);
         DistributionService distributionService = context.requireService(DistributionService.class);
@@ -581,7 +586,7 @@ public final class MallExtension implements AdminExtension {
                 metricsService, outboxOpsService, notificationService,
                 notificationTemplateService, notificationDeliveryOpsService,
                 authenticator, rateLimiter, captchaService, riskService, searchRebuildService,
-                invoiceService, memberOAuthService, wechatOAuthClient, redis, redisPrefix, pool, vertx);
+                invoiceService, memberOAuthService, wechatOAuthClient, pickupService, redis, redisPrefix, pool, vertx);
         LOG.info("MallExtension initialized with scopePolicy={} and {} contract handlers",
                 scopePolicy.getClass().getSimpleName(), httpHandlers.handlers().size());
     }

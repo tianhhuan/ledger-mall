@@ -37,6 +37,7 @@ const STATUS_MAP: Record<string, StatusPreset> = {
   PAID: { label: '已支付/已打款', variant: 'success' },
   PARTIALLY_SHIPPED: { label: '部分发货', variant: 'info' },
   SHIPPED: { label: '已发货', variant: 'info' },
+  PICKUP_PENDING_VERIFY: { label: '待自提核销', variant: 'warning' },
   DELIVERED: { label: '已签收', variant: 'success' },
   COMPLETED: { label: '已完成', variant: 'success' },
 

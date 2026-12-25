@@ -8,6 +8,7 @@ import { createMerchantAuthApi } from './merchant/auth'
 import { createMerchantCatalogApi } from './merchant/catalog'
 import { createMerchantFinanceApi } from './merchant/finance'
 import { createMerchantMarketingApi } from './merchant/marketing'
+import { createMerchantPickupApi } from './merchant/pickup'
 import { createMerchantInvoiceApi } from './merchantInvoiceApi'
 import type { CreateMerchantApiOptions, MerchantApiContext } from './merchant/shared'
 import { createMerchantTradeApi } from './merchant/trade'
@@ -18,6 +19,7 @@ export * from './merchant/catalog'
 export * from './merchant/trade'
 export * from './merchant/finance'
 export * from './merchant/marketing'
+export * from './merchant/pickup'
 export * from './merchantInvoiceApi'
 
 export function createMerchantApi(options: CreateMerchantApiOptions = {}) {
@@ -50,6 +52,7 @@ export function createMerchantApi(options: CreateMerchantApiOptions = {}) {
     ...createMerchantFinanceApi(ctx),
     ...createMerchantInvoiceApi(ctx),
     ...createMerchantMarketingApi(ctx),
+    ...createMerchantPickupApi(ctx),
   }
 }
 

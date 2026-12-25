@@ -8,8 +8,16 @@
         <text class="status">{{ statusLabels[detail.order.status] || detail.order.status }}</text>
         <text class="meta">订单号：{{ detail.order.orderNo }}</text>
         <text class="meta">下单时间：{{ formatUtcDateTime(detail.order.createdAt) }}</text>
-        <text class="meta">收件人：{{ detail.order.receiverName }} {{ detail.order.receiverMobile }}</text>
-        <text class="meta">地址：{{ detail.order.receiverAddress }}</text>
+        <template v-if="detail.order.fulfillmentType === 'PICKUP' && detail.order.pickupStore">
+          <text class="meta" data-testid="mini-order-pickup-store">自提门店：{{ detail.order.pickupStore.name }}（{{ detail.order.pickupStore.storeNo }}）</text>
+          <text class="meta">门店地址：{{ detail.order.pickupStore.provinceName }} {{ detail.order.pickupStore.cityName }} {{ detail.order.pickupStore.districtName }} {{ detail.order.pickupStore.detailAddress }}</text>
+          <text class="meta">联系人：{{ detail.order.pickupStore.contactName }} {{ detail.order.pickupStore.contactMobile }}</text>
+          <text class="meta">营业时间：{{ detail.order.pickupStore.businessHours.map(h => `周${h.dayOfWeek} ${h.closed ? '休息' : h.openTime + '-' + h.closeTime}`).join('；') }}</text>
+        </template>
+        <template v-else>
+          <text class="meta">收件人：{{ detail.order.receiverName }} {{ detail.order.receiverMobile }}</text>
+          <text class="meta">地址：{{ detail.order.receiverAddress }}</text>
+        </template>
         <text class="meta">实付：{{ formatCents(detail.order.payableAmountCents) }}</text>
         <view v-if="error" class="error" @tap="reload">{{ error }} · 刷新</view>
       </view>
@@ -197,7 +205,7 @@ type ProductReview = Awaited<ReturnType<typeof api.listMyReviews>>['items'][numb
 
 const statusLabels: Record<string, string> = {
   PENDING_PAYMENT: '待支付', PAID: '待发货', PARTIALLY_SHIPPED: '部分发货', SHIPPED: '已发货',
-  COMPLETED: '已完成', CLOSED: '已关闭',
+  PICKUP_PENDING_VERIFY: '待自提核销', COMPLETED: '已完成', CLOSED: '已关闭',
 }
 const afterSaleTypes = [
   { value: 'REFUND_ONLY' as const, label: '仅退款' },
