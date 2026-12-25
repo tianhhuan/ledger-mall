@@ -103,6 +103,7 @@ describe('Merchant Portal role guards, B2C isolation, 401 eviction, onboarding &
       filterMerchantNavigation(MERCHANT_NAVIGATION, 'OWNER').flatMap((g) => g.items.map((i) => i.path)),
     ).toEqual([
       '/',
+      '/analytics',
       '/operators',
       '/products',
       '/shipping-templates',
@@ -120,11 +121,11 @@ describe('Merchant Portal role guards, B2C isolation, 401 eviction, onboarding &
 
     expect(
       filterMerchantNavigation(MERCHANT_NAVIGATION, 'OPERATOR').flatMap((g) => g.items.map((i) => i.path)),
-    ).toEqual(['/', '/products', '/shipping-templates', '/coupons', '/group-buy', '/orders', '/after-sales', '/invoices', '/shop-layout', '/reviews'])
+    ).toEqual(['/', '/analytics', '/products', '/shipping-templates', '/coupons', '/group-buy', '/orders', '/after-sales', '/invoices', '/shop-layout', '/reviews'])
 
     expect(
       filterMerchantNavigation(MERCHANT_NAVIGATION, 'FINANCE').flatMap((g) => g.items.map((i) => i.path)),
-    ).toEqual(['/', '/settlements', '/payout-accounts', '/withdrawals'])
+    ).toEqual(['/', '/analytics', '/settlements', '/payout-accounts', '/withdrawals'])
 
     const roleMatrix: Array<{
       role: MerchantRole
@@ -135,6 +136,7 @@ describe('Merchant Portal role guards, B2C isolation, 401 eviction, onboarding &
         role: 'OWNER',
         allowed: [
           '/',
+          '/analytics',
           '/operators',
           '/products',
           '/shipping-templates',
@@ -152,12 +154,12 @@ describe('Merchant Portal role guards, B2C isolation, 401 eviction, onboarding &
       },
       {
         role: 'OPERATOR',
-        allowed: ['/', '/products', '/shipping-templates', '/coupons', '/group-buy', '/orders', '/after-sales', '/invoices', '/shop-layout', '/reviews'],
+        allowed: ['/', '/analytics', '/products', '/shipping-templates', '/coupons', '/group-buy', '/orders', '/after-sales', '/invoices', '/shop-layout', '/reviews'],
         forbidden: ['/operators', '/settlements', '/payout-accounts', '/withdrawals'],
       },
       {
         role: 'FINANCE',
-        allowed: ['/', '/settlements', '/payout-accounts', '/withdrawals'],
+        allowed: ['/', '/analytics', '/settlements', '/payout-accounts', '/withdrawals'],
         forbidden: ['/operators', '/products', '/shipping-templates', '/coupons', '/group-buy', '/orders', '/after-sales', '/invoices'],
       },
     ]

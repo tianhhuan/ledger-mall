@@ -34,6 +34,7 @@ import type {
 import { getStorefrontApi, useMemberAuthStore } from '@/stores/auth'
 import { useCartStore } from '@/stores/cart'
 import { usePaySessionStore } from '@/stores/paySession'
+import { trackStorefrontEvent } from '@/utils/analytics'
 import { formatMerchantLabel } from '@/utils/cart'
 import { resolveRecommendedTradeType } from '@/utils/wechat'
 
@@ -307,6 +308,7 @@ async function handlePlaceOrder() {
       buyerRemark: addressForm.buyerRemark.trim() || null,
     })
     paySession.savePlacement(placed)
+    trackStorefrontEvent(api, 'CHECKOUT_START')
     void cart.fetchCart().catch(() => {})
     toast.success(`下单成功，支付单号 ${placed.payOrder.payOrderNo}`)
     await router.replace({

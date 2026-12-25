@@ -102,6 +102,7 @@ import { ApiError, createServerClock, formatCents, formatServerCountdown, type S
 import { miniappApi } from '../../api/uniClient'
 import MemberLogin from '../../components/MemberLogin.vue'
 import { useMemberPage } from '../../utils/memberPage'
+import { trackMiniEvent } from '../../utils/analytics'
 
 type SpuDetail = Awaited<ReturnType<typeof miniappApi.getSpuDetail>>
 type SkuItem = SpuDetail['skus'][number]
@@ -245,6 +246,7 @@ async function loadDetail(spuId: string) {
       ? res.skus.find(s => s.id === preferredGroupBuySkuId && available(s))
       : undefined
     selectedSkuId.value = preferred?.id ?? res.skus.find(available)?.id ?? ''
+    trackMiniEvent('PRODUCT_VIEW', { spuId: res.spu.id, skuId: selectedSkuId.value || undefined })
     void loadGroupActivities()
   } catch (err) {
     uni.showToast({
@@ -273,6 +275,7 @@ async function addToCart() {
     const next = (existing?.quantity ?? 0) + quantity.value
     if (next > (existing?.availableQty ?? sku.availableQty)) throw new Error('含购物车商品已超过库存')
     await miniappApi.upsertCartItem(sku.id, next, true)
+    trackMiniEvent('ADD_TO_CART', { spuId: detail.value?.spu.id, skuId: sku.id })
     uni.showToast({ title: '已加入购物车', icon: 'success' })
   } catch (err) {
     uni.showToast({

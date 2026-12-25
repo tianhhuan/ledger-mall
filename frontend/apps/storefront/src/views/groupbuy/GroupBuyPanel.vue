@@ -33,6 +33,7 @@ import type {
 import { getStorefrontApi, useMemberAuthStore } from '@/stores/auth'
 import { usePaySessionStore } from '@/stores/paySession'
 import { copyTextToClipboard, groupBuyShareLink } from '@/utils/groupBuy'
+import { trackStorefrontEvent } from '@/utils/analytics'
 
 const props = defineProps<{ skuId: string }>()
 
@@ -191,6 +192,10 @@ async function handlePlace(entry: GroupEntry, group?: GroupBuyPendingGroupView) 
     })
     idempotencyKey.value = createIdempotencyKey('gb')
     paySession.savePlacement(placed.order)
+    trackStorefrontEvent(api, 'CHECKOUT_START', {
+      spuId: entry.item.spuId,
+      skuId: entry.item.skuId,
+    })
     toast.success(group ? '参团下单成功，请完成支付' : '开团下单成功，请完成支付')
     await router.replace({
       name: 'pay',

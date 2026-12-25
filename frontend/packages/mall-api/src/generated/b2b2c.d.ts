@@ -4209,6 +4209,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mall/analytics/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** C 端记录商品浏览/加购/结算埋点事件（按 eventId 幂等去重） */
+        post: operations["mallRecordAnalyticsEvent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/analytics/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** B 端经营分析日报（交易/退款/会员复购/发券核销/拼团成团率与埋点漏斗） */
+        get: operations["mallAdminGetAnalyticsReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/analytics/recompute": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** B 端按日期区间历史重算经营分析日聚合（幂等替换，不重复累计） */
+        post: operations["mallAdminRecomputeAnalytics"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mall/admin/orders/export.csv": {
         parameters: {
             query?: never;
@@ -6991,6 +7042,23 @@ export interface paths {
         };
         /** 商户端本店商品销售额排行 */
         get: operations["mallMerchantListProductSales"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/merchant/analytics/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 商户端经营分析日报（仅本店交易/退款/复购/发券核销/拼团与埋点漏斗） */
+        get: operations["mallMerchantGetAnalyticsReport"];
         put?: never;
         post?: never;
         delete?: never;
@@ -10895,6 +10963,118 @@ export interface components {
             paidOrderCount: number;
             itemPayableAmountCents: number;
             trend: components["schemas"]["MallFinancialOverviewTrendPoint"][];
+        };
+        /** @enum {string} */
+        MallAnalyticsClientEventType: "PRODUCT_VIEW" | "ADD_TO_CART" | "CHECKOUT_START";
+        MallRecordAnalyticsEventRequest: {
+            eventId: string;
+            eventType: components["schemas"]["MallAnalyticsClientEventType"];
+            visitorId?: string;
+            spuId?: components["schemas"]["Id"];
+            skuId?: components["schemas"]["Id"];
+            occurredAt?: components["schemas"]["UtcTimestamp"];
+        };
+        MallRecordAnalyticsEventResponse: {
+            eventId: string;
+            eventType: components["schemas"]["MallAnalyticsClientEventType"];
+            duplicate: boolean;
+            merchantId: components["schemas"]["Id"];
+            occurredAt: components["schemas"]["UtcTimestamp"];
+            receivedAt: components["schemas"]["UtcTimestamp"];
+        };
+        MallAnalyticsDailyPoint: {
+            date: string;
+            paidGmvCents: number;
+            paidOrderCount: number;
+            itemPayableCents: number;
+            paidMemberCount: number;
+            repeatMemberCount: number;
+            refundTotalCents: number;
+            refundCount: number;
+            netTurnoverCents: number;
+            couponIssuedCount: number;
+            couponUsedCount: number;
+            groupCreatedCount: number;
+            groupSucceededCount: number;
+            groupFailedCount: number;
+            productViewVisitors: number;
+            addToCartVisitors: number;
+            checkoutVisitors: number;
+            paidVisitors: number;
+        };
+        MallAnalyticsFunnel: {
+            productViewVisitors: number;
+            addToCartVisitors: number;
+            checkoutVisitors: number;
+            paidVisitors: number;
+            viewToCartRateBps: number;
+            cartToCheckoutRateBps: number;
+            checkoutToPaidRateBps: number;
+            viewToPaidRateBps: number;
+        };
+        MallAnalyticsMemberRankItem: {
+            memberId: components["schemas"]["Id"];
+            nickname: string;
+            paidOrderCount: number;
+            paidGmvCents: number;
+            refundTotalCents: number;
+            netSpendCents: number;
+            repeatPurchaser: boolean;
+        };
+        MallAnalyticsCouponRankItem: {
+            templateId: components["schemas"]["Id"];
+            templateName: string;
+            issuedCount: number;
+            usedCount: number;
+            redemptionRateBps: number;
+        };
+        MallAnalyticsGroupBuyRankItem: {
+            activityId: components["schemas"]["Id"];
+            activityTitle: string;
+            createdGroups: number;
+            succeededGroups: number;
+            failedGroups: number;
+            successRateBps: number;
+        };
+        MallAnalyticsReportView: {
+            from: components["schemas"]["UtcTimestamp"];
+            to: components["schemas"]["UtcTimestamp"];
+            merchantId?: string | null;
+            dataUpdatedAt: components["schemas"]["UtcTimestamp"];
+            paidGmvCents: number;
+            paidOrderCount: number;
+            itemPayableCents: number;
+            refundTotalCents: number;
+            refundCount: number;
+            netTurnoverCents: number;
+            paidMemberCount: number;
+            repeatMemberCount: number;
+            repeatPurchaseRateBps: number;
+            couponIssuedCount: number;
+            couponUsedCount: number;
+            couponRedemptionRateBps: number;
+            groupCreatedCount: number;
+            groupSucceededCount: number;
+            groupFailedCount: number;
+            groupSuccessRateBps: number;
+            daily: components["schemas"]["MallAnalyticsDailyPoint"][];
+            productRanking: components["schemas"]["MallProductSalesRankItem"][];
+            memberRanking: components["schemas"]["MallAnalyticsMemberRankItem"][];
+            couponRanking: components["schemas"]["MallAnalyticsCouponRankItem"][];
+            groupBuyRanking: components["schemas"]["MallAnalyticsGroupBuyRankItem"][];
+            funnel: components["schemas"]["MallAnalyticsFunnel"];
+        };
+        MallAnalyticsRecomputeRequest: {
+            from?: components["schemas"]["UtcTimestamp"];
+            to?: components["schemas"]["UtcTimestamp"];
+            merchantId?: components["schemas"]["Id"];
+        };
+        MallAnalyticsRecomputeResponse: {
+            from: components["schemas"]["UtcTimestamp"];
+            to: components["schemas"]["UtcTimestamp"];
+            merchantId?: string | null;
+            recomputedRows: number;
+            dataUpdatedAt: components["schemas"]["UtcTimestamp"];
         };
         MallProductSalesRankItem: {
             spuId: components["schemas"]["Id"];
@@ -21149,6 +21329,81 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    mallRecordAnalyticsEvent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallRecordAnalyticsEventRequest"];
+            };
+        };
+        responses: {
+            /** @description 记录成功或幂等重放。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallRecordAnalyticsEventResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminGetAnalyticsReport: {
+        parameters: {
+            query?: {
+                from?: components["schemas"]["UtcTimestamp"];
+                to?: components["schemas"]["UtcTimestamp"];
+                merchantId?: components["schemas"]["Id"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功（含 dataUpdatedAt 与日聚合重算结果）。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallAnalyticsReportView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminRecomputeAnalytics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallAnalyticsRecomputeRequest"];
+            };
+        };
+        responses: {
+            /** @description 重算完成。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallAnalyticsRecomputeResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     mallAdminExportOrdersCsv: {
         parameters: {
             query?: {
@@ -25890,6 +26145,30 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MallProductSalesRankResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallMerchantGetAnalyticsReport: {
+        parameters: {
+            query?: {
+                from?: components["schemas"]["UtcTimestamp"];
+                to?: components["schemas"]["UtcTimestamp"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功（含 dataUpdatedAt）。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallAnalyticsReportView"];
                 };
             };
             default: components["responses"]["Error"];

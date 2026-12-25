@@ -71,6 +71,7 @@ import {
 import { miniappApi as api } from '@/api/uniClient'
 import MemberLogin from '../../components/MemberLogin.vue'
 import { invokeWechatJsapiPay } from '../../utils/wechatAuth'
+import { trackMiniEvent } from '../../utils/analytics'
 
 type ShareView = Awaited<ReturnType<typeof api.getGroupBuyGroupShare>>
 type ActivityDetail = Awaited<ReturnType<typeof api.getStoreGroupBuyActivity>>
@@ -200,6 +201,7 @@ async function submitOrder(mode: 'join' | 'open') {
       ...receiverPayload(address),
     })
     idempotencyKey = createIdempotencyKey('gb')
+    trackMiniEvent('CHECKOUT_START')
     if (openId) {
       const params = placed.order.paymentInitiation?.extraParams ??
         (await api.getPayOrder(placed.order.payOrder.payOrderNo)).paymentInitiation?.extraParams

@@ -3,6 +3,15 @@ package io.ledgermall.core.service;
 import io.ledgermall.core.model.DistributionModels.DistributionConfig;
 import io.ledgermall.core.model.DistributionModels.DistributionOrder;
 import io.ledgermall.core.model.DistributionModels.DistributorProfile;
+import io.ledgermall.core.model.AnalyticsModels;
+import io.ledgermall.core.model.AnalyticsModels.CouponRankItem;
+import io.ledgermall.core.model.AnalyticsModels.DailyPoint;
+import io.ledgermall.core.model.AnalyticsModels.Funnel;
+import io.ledgermall.core.model.AnalyticsModels.GroupBuyRankItem;
+import io.ledgermall.core.model.AnalyticsModels.MemberRankItem;
+import io.ledgermall.core.model.AnalyticsModels.RecordEventResult;
+import io.ledgermall.core.model.AnalyticsModels.RecomputeResult;
+import io.ledgermall.core.model.AnalyticsModels.Report;
 import io.ledgermall.core.model.FinancialOverview;
 import io.ledgermall.core.model.GroupBuyActivity;
 import io.ledgermall.core.model.GroupBuyActivityDetail;
@@ -217,6 +226,134 @@ public final class MallCoreJson {
                 .put("paidOrderCount", ov.paidOrderCount())
                 .put("itemPayableAmountCents", ov.itemPayableAmountCents())
                 .put("trend", trend);
+    }
+
+    public static JsonObject analyticsEventResult(RecordEventResult r) {
+        return new JsonObject()
+                .put("eventId", r.eventId())
+                .put("eventType", r.eventType().name())
+                .put("duplicate", r.duplicate())
+                .put("merchantId", r.merchantId())
+                .put("occurredAt", utc(r.occurredAt()))
+                .put("receivedAt", utc(r.receivedAt()));
+    }
+
+    public static JsonObject analyticsDailyPoint(DailyPoint p) {
+        return new JsonObject()
+                .put("date", p.date())
+                .put("paidGmvCents", p.paidGmvCents())
+                .put("paidOrderCount", p.paidOrderCount())
+                .put("itemPayableCents", p.itemPayableCents())
+                .put("paidMemberCount", p.paidMemberCount())
+                .put("repeatMemberCount", p.repeatMemberCount())
+                .put("refundTotalCents", p.refundTotalCents())
+                .put("refundCount", p.refundCount())
+                .put("netTurnoverCents", p.netTurnoverCents())
+                .put("couponIssuedCount", p.couponIssuedCount())
+                .put("couponUsedCount", p.couponUsedCount())
+                .put("groupCreatedCount", p.groupCreatedCount())
+                .put("groupSucceededCount", p.groupSucceededCount())
+                .put("groupFailedCount", p.groupFailedCount())
+                .put("productViewVisitors", p.productViewVisitors())
+                .put("addToCartVisitors", p.addToCartVisitors())
+                .put("checkoutVisitors", p.checkoutVisitors())
+                .put("paidVisitors", p.paidVisitors());
+    }
+
+    public static JsonObject analyticsFunnel(Funnel f) {
+        return new JsonObject()
+                .put("productViewVisitors", f.productViewVisitors())
+                .put("addToCartVisitors", f.addToCartVisitors())
+                .put("checkoutVisitors", f.checkoutVisitors())
+                .put("paidVisitors", f.paidVisitors())
+                .put("viewToCartRateBps", f.viewToCartRateBps())
+                .put("cartToCheckoutRateBps", f.cartToCheckoutRateBps())
+                .put("checkoutToPaidRateBps", f.checkoutToPaidRateBps())
+                .put("viewToPaidRateBps", f.viewToPaidRateBps());
+    }
+
+    public static JsonObject analyticsReport(Report r) {
+        var daily = new JsonArray();
+        for (DailyPoint p : r.daily()) {
+            daily.add(analyticsDailyPoint(p));
+        }
+        var products = new JsonArray();
+        for (ProductSalesRankItem item : r.productRanking()) {
+            products.add(new JsonObject()
+                    .put("spuId", Long.toUnsignedString(item.spuId()))
+                    .put("spuTitle", item.spuTitle())
+                    .put("soldQty", item.soldQty())
+                    .put("refundedQty", item.refundedQty())
+                    .put("payableAmountCents", item.payableAmountCents())
+                    .put("refundedAmountCents", item.refundedAmountCents())
+                    .put("netSalesCents", item.netSalesCents()));
+        }
+        var members = new JsonArray();
+        for (MemberRankItem item : r.memberRanking()) {
+            members.add(new JsonObject()
+                    .put("memberId", Long.toUnsignedString(item.memberId()))
+                    .put("nickname", item.nickname())
+                    .put("paidOrderCount", item.paidOrderCount())
+                    .put("paidGmvCents", item.paidGmvCents())
+                    .put("refundTotalCents", item.refundTotalCents())
+                    .put("netSpendCents", item.netSpendCents())
+                    .put("repeatPurchaser", item.repeatPurchaser()));
+        }
+        var coupons = new JsonArray();
+        for (CouponRankItem item : r.couponRanking()) {
+            coupons.add(new JsonObject()
+                    .put("templateId", Long.toUnsignedString(item.templateId()))
+                    .put("templateName", item.templateName())
+                    .put("issuedCount", item.issuedCount())
+                    .put("usedCount", item.usedCount())
+                    .put("redemptionRateBps", item.redemptionRateBps()));
+        }
+        var groups = new JsonArray();
+        for (GroupBuyRankItem item : r.groupBuyRanking()) {
+            groups.add(new JsonObject()
+                    .put("activityId", Long.toUnsignedString(item.activityId()))
+                    .put("activityTitle", item.activityTitle())
+                    .put("createdGroups", item.createdGroups())
+                    .put("succeededGroups", item.succeededGroups())
+                    .put("failedGroups", item.failedGroups())
+                    .put("successRateBps", item.successRateBps()));
+        }
+        return new JsonObject()
+                .put("from", utc(r.from()))
+                .put("to", utc(r.to()))
+                .put("merchantId", r.merchantId() == null ? null : Long.toUnsignedString(r.merchantId()))
+                .put("dataUpdatedAt", utc(r.dataUpdatedAt()))
+                .put("paidGmvCents", r.paidGmvCents())
+                .put("paidOrderCount", r.paidOrderCount())
+                .put("itemPayableCents", r.itemPayableCents())
+                .put("refundTotalCents", r.refundTotalCents())
+                .put("refundCount", r.refundCount())
+                .put("netTurnoverCents", r.netTurnoverCents())
+                .put("paidMemberCount", r.paidMemberCount())
+                .put("repeatMemberCount", r.repeatMemberCount())
+                .put("repeatPurchaseRateBps", r.repeatPurchaseRateBps())
+                .put("couponIssuedCount", r.couponIssuedCount())
+                .put("couponUsedCount", r.couponUsedCount())
+                .put("couponRedemptionRateBps", r.couponRedemptionRateBps())
+                .put("groupCreatedCount", r.groupCreatedCount())
+                .put("groupSucceededCount", r.groupSucceededCount())
+                .put("groupFailedCount", r.groupFailedCount())
+                .put("groupSuccessRateBps", r.groupSuccessRateBps())
+                .put("daily", daily)
+                .put("productRanking", products)
+                .put("memberRanking", members)
+                .put("couponRanking", coupons)
+                .put("groupBuyRanking", groups)
+                .put("funnel", analyticsFunnel(r.funnel()));
+    }
+
+    public static JsonObject analyticsRecomputeResult(RecomputeResult r) {
+        return new JsonObject()
+                .put("from", utc(r.from()))
+                .put("to", utc(r.to()))
+                .put("merchantId", r.merchantId() == null ? null : Long.toUnsignedString(r.merchantId()))
+                .put("recomputedRows", r.recomputedRows())
+                .put("dataUpdatedAt", utc(r.dataUpdatedAt()));
     }
 
     public static JsonObject productSalesRankResponse(ProductSalesRankItem.RankResponse rank) {

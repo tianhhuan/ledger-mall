@@ -398,6 +398,9 @@ export function createMiniappClient(options: CreateMiniappClientOptions = {}) {
     async listSeckillActivities(): Promise<B2b2cComponents['schemas']['MallSeckillActivityListResponse']> {
       return unwrapData(await client.GET('/api/v1/mall/seckill/activities'))
     },
+    async recordAnalyticsEvent(body: B2b2cComponents['schemas']['MallRecordAnalyticsEventRequest']): Promise<B2b2cComponents['schemas']['MallRecordAnalyticsEventResponse']> {
+      return unwrapData(await client.POST('/api/v1/mall/analytics/events', { body }))
+    },
     async listStoreGroupBuyActivities(): Promise<B2b2cComponents['schemas']['MallGroupBuyActivityListResponse']> {
       return unwrapData(await client.GET('/api/v1/mall/group-buys/activities'))
     },

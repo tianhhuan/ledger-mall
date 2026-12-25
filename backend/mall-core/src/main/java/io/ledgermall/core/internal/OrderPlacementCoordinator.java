@@ -527,8 +527,10 @@ final class OrderPlacementCoordinator {
                                 "PayOrder is already closed: " + payOrderNo));
                     }
                     return repository.lockOrdersByPayOrderNo(conn, scope.tenantId(), payOrderNo)
-                            .compose(ignoredOrders -> repository.markPayOrderPaid(conn, scope.tenantId(), payOrder.id(), null))
-                            .compose(ignored -> repository.markOrdersPaid(conn, scope.tenantId(), payOrderNo))
+                            .compose(orders -> repository.markPayOrderPaid(conn, scope.tenantId(), payOrder.id(), null)
+                                    .compose(ignored -> repository.markOrdersPaid(conn, scope.tenantId(), payOrderNo))
+                                    .compose(ignored -> repository.recordOrderPaidAnalyticsEvents(
+                                            conn, scope.tenantId(), payOrderNo, payOrder.memberId(), orders)))
                             .compose(ignored -> payOrder.couponNos().isEmpty()
                                     ? Future.succeededFuture()
                                     : repository.markCouponUsed(conn, scope.tenantId(), payOrderNo))

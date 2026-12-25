@@ -36,6 +36,7 @@ import type {
 } from '@/api/storefrontClient'
 import { getStorefrontApi, useMemberAuthStore } from '@/stores/auth'
 import { useCartStore } from '@/stores/cart'
+import { trackStorefrontEvent } from '@/utils/analytics'
 import GroupBuyPanel from '@/views/groupbuy/GroupBuyPanel.vue'
 
 const route = useRoute()
@@ -118,6 +119,10 @@ async function fetchDetail() {
     const firstAvailable = preferredSku ?? res.skus.find(isSkuSelectable) ?? res.skus[0] ?? null
     selectedSkuId.value = firstAvailable ? firstAvailable.id : ''
     quantity.value = 1
+    trackStorefrontEvent(api, 'PRODUCT_VIEW', {
+      spuId: res.spu.id,
+      skuId: selectedSkuId.value || undefined,
+    })
     if (auth.isAuthenticated) {
       try {
         const fav = await api.getFavoriteStatus(spuId.value)
@@ -234,6 +239,10 @@ async function handleAddToCart(closeDrawer = false) {
 
   try {
     await cart.upsertItem(sku.id, targetQty, true)
+    trackStorefrontEvent(api, 'ADD_TO_CART', {
+      spuId: detail.value?.spu.id,
+      skuId: sku.id,
+    })
     toast.success(`已加入购物车（当前共 ${targetQty} 件）`)
     if (closeDrawer) {
       skuDrawerOpen.value = false

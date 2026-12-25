@@ -22,8 +22,10 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static io.ledgermall.core.internal.MallSql.*;
 
@@ -463,6 +465,30 @@ final class OrderRepository {
                     updated_at = UTC_TIMESTAMP(3)
                 WHERE tenant_id = ? AND pay_order_no = ? AND status = 'PENDING_PAYMENT'
                 """, tenantId, payOrderNo).mapEmpty();
+    }
+
+    Future<Void> recordOrderPaidAnalyticsEvents(SqlConnection conn, String tenantId, String payOrderNo,
+                                                long memberId, List<MallOrder> orders) {
+        if (memberId <= 0L || orders == null || orders.isEmpty()) {
+            return Future.succeededFuture();
+        }
+        Set<Long> merchants = new LinkedHashSet<>();
+        for (MallOrder order : orders) {
+            if (order.merchantId() > 0L) {
+                merchants.add(order.merchantId());
+            }
+        }
+        Future<Void> chain = Future.succeededFuture();
+        for (Long merchantId : merchants) {
+            chain = chain.compose(ignored -> query(conn, """
+                    INSERT IGNORE INTO mall_analytics_event
+                        (tenant_id, event_id, event_type, member_id, visitor_id, merchant_id,
+                         spu_id, sku_id, occurred_at, received_at)
+                    VALUES (?, ?, 'ORDER_PAID', ?, ?, ?, 0, 0, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))
+                    """, tenantId, "ORDER_PAID:" + payOrderNo + ":" + merchantId,
+                    memberId, "member:" + memberId, merchantId).mapEmpty());
+        }
+        return chain;
     }
 
     Future<Void> updateOrderPayLedgerTx(SqlConnection conn, String tenantId, long orderId, long payLedgerTxId) {

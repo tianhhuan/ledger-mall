@@ -50,6 +50,7 @@ describe('小程序会员与结算', () => {
     await respond('/oauth-bindings', { items: [{ provider: 'WECHAT_MINIAPP', openId: 'wx' }] })
     const order = await respond('/orders', { payOrder: { payOrderNo: 'p' }, paymentInitiation: { extraParams: {} } })
     expect(JSON.parse(order.data!)).toEqual({ ...JSON.parse(req.data!), payChannel: 'WECHAT_PAY', tradeType: 'JSAPI', openId: 'wx', idempotencyKey: order.header['idempotency-key'] ?? order.header['Idempotency-Key'] })
+    await respond('/analytics/events', { eventId: 'e1', eventType: 'CHECKOUT_START', duplicate: false, merchantId: '5001', occurredAt: '2026-01-01T00:00:00.000Z', receivedAt: '2026-01-01T00:00:00.000Z' })
     expect(wrapper.text()).toContain('未取得微信支付参数')
     expect(wrapper.find('.primary').exists()).toBe(false)
     expect(requests).toHaveLength(0)

@@ -3591,6 +3591,44 @@
         }
       }
     },
+    "/api/v1/mall/merchant/analytics/report" : {
+      "get" : {
+        "operationId" : "mallMerchantGetAnalyticsReport",
+        "x-extension" : true,
+        "security" : [ {
+          "merchantBearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "from",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          }
+        }, {
+          "name" : "to",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallAnalyticsReportView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/api/v1/mall/merchant/seckill/activities" : {
       "get" : {
         "operationId" : "mallMerchantListSeckillActivities",

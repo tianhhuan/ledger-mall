@@ -70,7 +70,8 @@ final class B2b2cFinanceHandlers {
                 Map.entry("mallMerchantGetDebt", this::merchantGetDebt),
                 Map.entry("mallMerchantExportOrdersCsv", this::merchantExportOrdersCsv),
                 Map.entry("mallMerchantGetFinancialOverview", this::merchantGetFinancialOverview),
-                Map.entry("mallMerchantListProductSales", this::merchantListProductSales));
+                Map.entry("mallMerchantListProductSales", this::merchantListProductSales),
+                Map.entry("mallMerchantGetAnalyticsReport", this::merchantGetAnalyticsReport));
     }
 
     private Future<JsonObject> adminGenerateSettlement(RoutingContext ctx) {
@@ -389,6 +390,16 @@ final class B2b2cFinanceHandlers {
         return analyticsService.getFinancialOverview(
                         B2b2cHttpSupport.merchantScope(principal), from, to, principal.merchantId())
                 .map(MallCoreJson::financialOverview);
+    }
+
+    private Future<JsonObject> merchantGetAnalyticsReport(RoutingContext ctx) {
+        MerchantPrincipal principal = B2b2cHttpSupport.requireMerchantPrincipal(ctx, B2b2cHttpSupport.ALL_ROLES);
+        Map<String, Object> params = B2b2cHttpSupport.parameters(ctx);
+        Instant from = B2b2cHttpSupport.parseOptionalInstant((String) params.get("from"), "from");
+        Instant to = B2b2cHttpSupport.parseOptionalInstant((String) params.get("to"), "to");
+        return analyticsService.getAnalyticsReport(
+                        B2b2cHttpSupport.merchantScope(principal), from, to, principal.merchantId())
+                .map(MallCoreJson::analyticsReport);
     }
 
     private Future<JsonObject> merchantListProductSales(RoutingContext ctx) {

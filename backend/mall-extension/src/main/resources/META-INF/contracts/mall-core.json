@@ -5208,6 +5208,117 @@
         }
       }
     },
+    "/api/v1/mall/analytics/events" : {
+      "post" : {
+        "operationId" : "mallRecordAnalyticsEvent",
+        "x-extension" : true,
+        "security" : [ { } ],
+        "requestBody" : {
+          "required" : true,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MallRecordAnalyticsEventRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallRecordAnalyticsEventResponse"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/admin/analytics/report" : {
+      "get" : {
+        "operationId" : "mallAdminGetAnalyticsReport",
+        "x-extension" : true,
+        "x-permission" : "mall:analytics:read",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "from",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          }
+        }, {
+          "name" : "to",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          }
+        }, {
+          "name" : "merchantId",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "$ref" : "#/components/schemas/Id"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallAnalyticsReportView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/admin/analytics/recompute" : {
+      "post" : {
+        "operationId" : "mallAdminRecomputeAnalytics",
+        "x-extension" : true,
+        "x-permission" : "mall:analytics:write",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "requestBody" : {
+          "required" : true,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MallAnalyticsRecomputeRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallAnalyticsRecomputeResponse"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/api/v1/mall/admin/orders/export.csv" : {
       "get" : {
         "operationId" : "mallAdminExportOrdersCsv",
@@ -14174,6 +14285,409 @@
             "items" : {
               "$ref" : "#/components/schemas/MallFinancialOverviewTrendPoint"
             }
+          }
+        }
+      },
+      "MallAnalyticsClientEventType" : {
+        "type" : "string",
+        "enum" : [ "PRODUCT_VIEW", "ADD_TO_CART", "CHECKOUT_START" ]
+      },
+      "MallRecordAnalyticsEventRequest" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "eventId", "eventType" ],
+        "properties" : {
+          "eventId" : {
+            "type" : "string",
+            "minLength" : 1,
+            "maxLength" : 128
+          },
+          "eventType" : {
+            "$ref" : "#/components/schemas/MallAnalyticsClientEventType"
+          },
+          "visitorId" : {
+            "type" : "string",
+            "maxLength" : 64
+          },
+          "spuId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "skuId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "occurredAt" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          }
+        }
+      },
+      "MallRecordAnalyticsEventResponse" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "eventId", "eventType", "duplicate", "merchantId", "occurredAt", "receivedAt" ],
+        "properties" : {
+          "eventId" : {
+            "type" : "string"
+          },
+          "eventType" : {
+            "$ref" : "#/components/schemas/MallAnalyticsClientEventType"
+          },
+          "duplicate" : {
+            "type" : "boolean"
+          },
+          "merchantId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "occurredAt" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          },
+          "receivedAt" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          }
+        }
+      },
+      "MallAnalyticsDailyPoint" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "date", "paidGmvCents", "paidOrderCount", "itemPayableCents", "paidMemberCount", "repeatMemberCount", "refundTotalCents", "refundCount", "netTurnoverCents", "couponIssuedCount", "couponUsedCount", "groupCreatedCount", "groupSucceededCount", "groupFailedCount", "productViewVisitors", "addToCartVisitors", "checkoutVisitors", "paidVisitors" ],
+        "properties" : {
+          "date" : {
+            "type" : "string"
+          },
+          "paidGmvCents" : {
+            "type" : "integer"
+          },
+          "paidOrderCount" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "itemPayableCents" : {
+            "type" : "integer"
+          },
+          "paidMemberCount" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "repeatMemberCount" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "refundTotalCents" : {
+            "type" : "integer"
+          },
+          "refundCount" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "netTurnoverCents" : {
+            "type" : "integer"
+          },
+          "couponIssuedCount" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "couponUsedCount" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "groupCreatedCount" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "groupSucceededCount" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "groupFailedCount" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "productViewVisitors" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "addToCartVisitors" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "checkoutVisitors" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "paidVisitors" : {
+            "type" : "integer",
+            "minimum" : 0
+          }
+        }
+      },
+      "MallAnalyticsFunnel" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "productViewVisitors", "addToCartVisitors", "checkoutVisitors", "paidVisitors", "viewToCartRateBps", "cartToCheckoutRateBps", "checkoutToPaidRateBps", "viewToPaidRateBps" ],
+        "properties" : {
+          "productViewVisitors" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "addToCartVisitors" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "checkoutVisitors" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "paidVisitors" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "viewToCartRateBps" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "cartToCheckoutRateBps" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "checkoutToPaidRateBps" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "viewToPaidRateBps" : {
+            "type" : "integer",
+            "minimum" : 0
+          }
+        }
+      },
+      "MallAnalyticsMemberRankItem" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "memberId", "nickname", "paidOrderCount", "paidGmvCents", "refundTotalCents", "netSpendCents", "repeatPurchaser" ],
+        "properties" : {
+          "memberId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "nickname" : {
+            "type" : "string"
+          },
+          "paidOrderCount" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "paidGmvCents" : {
+            "type" : "integer"
+          },
+          "refundTotalCents" : {
+            "type" : "integer"
+          },
+          "netSpendCents" : {
+            "type" : "integer"
+          },
+          "repeatPurchaser" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "MallAnalyticsCouponRankItem" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "templateId", "templateName", "issuedCount", "usedCount", "redemptionRateBps" ],
+        "properties" : {
+          "templateId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "templateName" : {
+            "type" : "string"
+          },
+          "issuedCount" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "usedCount" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "redemptionRateBps" : {
+            "type" : "integer",
+            "minimum" : 0
+          }
+        }
+      },
+      "MallAnalyticsGroupBuyRankItem" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "activityId", "activityTitle", "createdGroups", "succeededGroups", "failedGroups", "successRateBps" ],
+        "properties" : {
+          "activityId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "activityTitle" : {
+            "type" : "string"
+          },
+          "createdGroups" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "succeededGroups" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "failedGroups" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "successRateBps" : {
+            "type" : "integer",
+            "minimum" : 0
+          }
+        }
+      },
+      "MallAnalyticsReportView" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "from", "to", "dataUpdatedAt", "paidGmvCents", "paidOrderCount", "itemPayableCents", "refundTotalCents", "refundCount", "netTurnoverCents", "paidMemberCount", "repeatMemberCount", "repeatPurchaseRateBps", "couponIssuedCount", "couponUsedCount", "couponRedemptionRateBps", "groupCreatedCount", "groupSucceededCount", "groupFailedCount", "groupSuccessRateBps", "daily", "productRanking", "memberRanking", "couponRanking", "groupBuyRanking", "funnel" ],
+        "properties" : {
+          "from" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          },
+          "to" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          },
+          "merchantId" : {
+            "type" : [ "string", "null" ]
+          },
+          "dataUpdatedAt" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          },
+          "paidGmvCents" : {
+            "type" : "integer"
+          },
+          "paidOrderCount" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "itemPayableCents" : {
+            "type" : "integer"
+          },
+          "refundTotalCents" : {
+            "type" : "integer"
+          },
+          "refundCount" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "netTurnoverCents" : {
+            "type" : "integer"
+          },
+          "paidMemberCount" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "repeatMemberCount" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "repeatPurchaseRateBps" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "couponIssuedCount" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "couponUsedCount" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "couponRedemptionRateBps" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "groupCreatedCount" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "groupSucceededCount" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "groupFailedCount" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "groupSuccessRateBps" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "daily" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/MallAnalyticsDailyPoint"
+            }
+          },
+          "productRanking" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/MallProductSalesRankItem"
+            }
+          },
+          "memberRanking" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/MallAnalyticsMemberRankItem"
+            }
+          },
+          "couponRanking" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/MallAnalyticsCouponRankItem"
+            }
+          },
+          "groupBuyRanking" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/MallAnalyticsGroupBuyRankItem"
+            }
+          },
+          "funnel" : {
+            "$ref" : "#/components/schemas/MallAnalyticsFunnel"
+          }
+        }
+      },
+      "MallAnalyticsRecomputeRequest" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "from" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          },
+          "to" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          },
+          "merchantId" : {
+            "$ref" : "#/components/schemas/Id"
+          }
+        }
+      },
+      "MallAnalyticsRecomputeResponse" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "from", "to", "recomputedRows", "dataUpdatedAt" ],
+        "properties" : {
+          "from" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          },
+          "to" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          },
+          "merchantId" : {
+            "type" : [ "string", "null" ]
+          },
+          "recomputedRows" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "dataUpdatedAt" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
           }
         }
       },

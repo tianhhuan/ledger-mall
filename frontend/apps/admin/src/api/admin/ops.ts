@@ -48,6 +48,14 @@ export type FinancialOverviewTrendPoint = AdminSchemas['MallFinancialOverviewTre
 export type FinancialOverviewView = AdminSchemas['MallFinancialOverviewView']
 export type ProductSalesRankItem = AdminSchemas['MallProductSalesRankItem']
 export type ProductSalesRankResponse = AdminSchemas['MallProductSalesRankResponse']
+export type AnalyticsDailyPoint = AdminSchemas['MallAnalyticsDailyPoint']
+export type AnalyticsFunnel = AdminSchemas['MallAnalyticsFunnel']
+export type AnalyticsMemberRankItem = AdminSchemas['MallAnalyticsMemberRankItem']
+export type AnalyticsCouponRankItem = AdminSchemas['MallAnalyticsCouponRankItem']
+export type AnalyticsGroupBuyRankItem = AdminSchemas['MallAnalyticsGroupBuyRankItem']
+export type AnalyticsReportView = AdminSchemas['MallAnalyticsReportView']
+export type AnalyticsRecomputeRequest = AdminSchemas['MallAnalyticsRecomputeRequest']
+export type AnalyticsRecomputeResponse = AdminSchemas['MallAnalyticsRecomputeResponse']
 
 // Light Ops Slots & Platform Agreements
 export type OpsSlotType = AdminSchemas['MallOpsSlotType']
@@ -336,6 +344,24 @@ export function createAdminOpsApi({ client, tokenStore, fetchImpl, buildUrl }: A
       return unwrapData(
         await client.GET('/api/v1/mall/admin/analytics/product-sales', {
           params: { query },
+        }),
+      )
+    },
+    async getAnalyticsReport(query?: {
+      from?: string
+      to?: string
+      merchantId?: string
+    }): Promise<AnalyticsReportView> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/admin/analytics/report', {
+          params: { query },
+        }),
+      )
+    },
+    async recomputeAnalytics(body: AnalyticsRecomputeRequest = {}): Promise<AnalyticsRecomputeResponse> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/admin/analytics/recompute', {
+          body,
         }),
       )
     },

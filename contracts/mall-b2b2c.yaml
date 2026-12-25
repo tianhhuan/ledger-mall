@@ -2755,6 +2755,36 @@ paths:
         default:
           $ref: '#/components/responses/Error'
 
+  /api/v1/mall/merchant/analytics/report:
+    get:
+      tags:
+        - MallMerchantOperations
+      operationId: mallMerchantGetAnalyticsReport
+      summary: 商户端经营分析日报（仅本店交易/退款/复购/发券核销/拼团与埋点漏斗）
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - name: from
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/UtcTimestamp'
+        - name: to
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/UtcTimestamp'
+      responses:
+        '200':
+          description: 查询成功（含 dataUpdatedAt）。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallAnalyticsReportView'
+        default:
+          $ref: '#/components/responses/Error'
+
   /api/v1/mall/merchant/seckill/activities:
     get:
       tags:

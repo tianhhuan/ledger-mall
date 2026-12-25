@@ -18,6 +18,7 @@ import {
   ShoppingBag,
   Store,
   Tag,
+  TrendingUp,
   Truck,
   Users,
   Wallet,
@@ -48,6 +49,7 @@ const modeLabel = computed(() => {
 
 const iconMap: Record<AdminNavItem['icon'], unknown> = {
   overview: LayoutDashboard,
+  analytics: TrendingUp,
   reconcile: Scale,
   members: Users,
   categories: FolderTree,

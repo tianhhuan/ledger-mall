@@ -28,6 +28,12 @@ export type MerchantDepositSummaryView = MerchantSchemas['MallB2b2cMerchantDepos
 export type FinancialOverviewView = MerchantSchemas['MallFinancialOverviewView']
 export type ProductSalesRankItem = MerchantSchemas['MallProductSalesRankItem']
 export type ProductSalesRankResponse = MerchantSchemas['MallProductSalesRankResponse']
+export type AnalyticsDailyPoint = MerchantSchemas['MallAnalyticsDailyPoint']
+export type AnalyticsFunnel = MerchantSchemas['MallAnalyticsFunnel']
+export type AnalyticsMemberRankItem = MerchantSchemas['MallAnalyticsMemberRankItem']
+export type AnalyticsCouponRankItem = MerchantSchemas['MallAnalyticsCouponRankItem']
+export type AnalyticsGroupBuyRankItem = MerchantSchemas['MallAnalyticsGroupBuyRankItem']
+export type AnalyticsReportView = MerchantSchemas['MallAnalyticsReportView']
 
 export function createMerchantFinanceApi({ client, tokenStore, fetchImpl, buildUrl }: MerchantApiContext) {
   return {
@@ -142,6 +148,16 @@ export function createMerchantFinanceApi({ client, tokenStore, fetchImpl, buildU
     }): Promise<ProductSalesRankResponse> {
       return unwrapData(
         await client.GET('/api/v1/mall/merchant/analytics/product-sales', {
+          params: { query },
+        }),
+      )
+    },
+    async getAnalyticsReport(query?: {
+      from?: string
+      to?: string
+    }): Promise<AnalyticsReportView> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/merchant/analytics/report', {
           params: { query },
         }),
       )

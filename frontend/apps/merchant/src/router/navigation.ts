@@ -7,6 +7,7 @@ export interface MerchantNavItem {
   routeName: string
   icon:
     | 'overview'
+    | 'analytics'
     | 'operators'
     | 'products'
     | 'shipping'
@@ -37,6 +38,14 @@ export const MERCHANT_NAVIGATION: MerchantNavGroup[] = [
         path: '/',
         routeName: 'overview',
         icon: 'overview',
+        allowedRoles: ['OWNER', 'OPERATOR', 'FINANCE'],
+      },
+      {
+        id: 'analytics-report',
+        title: '经营分析日报',
+        path: '/analytics',
+        routeName: 'analytics-report',
+        icon: 'analytics',
         allowedRoles: ['OWNER', 'OPERATOR', 'FINANCE'],
       },
       {

@@ -43,6 +43,7 @@ import { createIdempotencyKey, formatCents } from '@ledgermall/api'
 import MemberLogin from '../../components/MemberLogin.vue'
 import { miniappApi as api } from '../../api/uniClient'
 import { useMemberPage } from '../../utils/memberPage'
+import { trackMiniEvent } from '../../utils/analytics'
 import { invokeWechatJsapiPay } from '../../utils/wechatAuth'
 import { takeSelection } from '../member/selection'
 
@@ -117,6 +118,7 @@ function submit() {
       const order = await api.createOrder({ ...request, idempotencyKey: key, payChannel: 'WECHAT_PAY', tradeType: 'JSAPI', openId })
       if (!current()) return
       placed.value = true
+      trackMiniEvent('CHECKOUT_START')
       const params = order.paymentInitiation?.extraParams ?? (await api.getPayOrder(order.payOrder.payOrderNo)).paymentInitiation?.extraParams
       if (!current()) return
       const { timeStamp, nonceStr, package: pkg, signType, paySign } = params ?? {}

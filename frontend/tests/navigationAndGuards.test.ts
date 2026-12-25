@@ -76,6 +76,7 @@ describe('Dynamic module discovery & route guard matrix', () => {
     const b2cPaths = b2cGroups.flatMap((g) => g.items.map((i) => i.path))
     expect(b2cPaths).toEqual([
       '/',
+      '/analytics',
       '/ops/reconcile',
       '/ops/health-outbox',
       '/ops/payment-channels',
@@ -108,6 +109,7 @@ describe('Dynamic module discovery & route guard matrix', () => {
     const b2b2cPaths = b2b2cGroups.flatMap((g) => g.items.map((i) => i.path))
     expect(b2b2cPaths).toEqual([
       '/',
+      '/analytics',
       '/ops/reconcile',
       '/ops/health-outbox',
       '/ops/payment-channels',

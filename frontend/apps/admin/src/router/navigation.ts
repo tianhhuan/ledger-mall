@@ -10,6 +10,7 @@ export interface AdminNavItem {
   routeName: string
   icon:
     | 'overview'
+    | 'analytics'
     | 'reconcile'
     | 'members'
     | 'categories'
@@ -53,6 +54,15 @@ export const ADMIN_NAVIGATION: AdminNavGroup[] = [
         routeName: 'overview',
         icon: 'overview',
         requiredModule: 'mall',
+      },
+      {
+        id: 'analytics-report',
+        title: '经营分析日报',
+        path: '/analytics',
+        routeName: 'analytics-report',
+        icon: 'analytics',
+        requiredModule: 'mall',
+        requiredPermission: 'mall:analytics:read',
       },
       {
         id: 'ops-reconcile',

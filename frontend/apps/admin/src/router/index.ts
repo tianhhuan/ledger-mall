@@ -60,6 +60,16 @@ export const adminRoutes: RouteRecordRaw[] = [
         meta: { title: '工作台总览', requiredModule: 'mall' },
       },
       {
+        path: 'analytics',
+        name: 'analytics-report',
+        component: () => import('@/views/overview/AnalyticsReportView.vue'),
+        meta: {
+          title: '经营分析日报',
+          requiredModule: 'mall',
+          requiredPermission: 'mall:analytics:read',
+        },
+      },
+      {
         path: 'ops/reconcile',
         name: 'ops-reconcile',
         component: () => import('@/views/ops/ReconcileView.vue'),

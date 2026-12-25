@@ -69,6 +69,15 @@ export const merchantRoutes: RouteRecordRaw[] = [
         },
       },
       {
+        path: 'analytics',
+        name: 'analytics-report',
+        component: () => import('@/views/overview/AnalyticsReportView.vue'),
+        meta: {
+          title: '经营分析日报',
+          allowedRoles: ['OWNER', 'OPERATOR', 'FINANCE'],
+        },
+      },
+      {
         path: 'operators',
         name: 'operators',
         component: () => import('@/views/operators/OperatorsView.vue'),

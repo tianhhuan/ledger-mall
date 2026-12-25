@@ -372,6 +372,9 @@ final class OrderPaymentCoordinator {
                                     // Global lock order 5: MallLedgerPort.postSettlementWithConnection
                                     .compose(ignored -> postCaptureSettlements(
                                             conn, scope, payOrder, orders, plansByOrderNo, resolvedAccounts))
+                                    // Analytics ORDER_PAID funnel event (deduped by deterministic event_id)
+                                    .compose(ignored -> repository.recordOrderPaidAnalyticsEvents(
+                                            conn, scope.tenantId(), payOrderNo, payOrder.memberId(), orders))
                                     // Global lock order 6: MallOutboxPort
                                     .compose(ignored -> support.publishPaidOutbox(conn, scope.tenantId(), payOrder))
                                     .compose(ignored -> repository.findPayOrderById(conn, scope.tenantId(), payOrder.id())

@@ -4,6 +4,7 @@ import io.adminplatform.api.AuthPrincipal;
 import io.ledgermall.core.command.CreateCouponTemplateCommand;
 import io.ledgermall.core.command.ListCouponTemplatesQuery;
 import io.ledgermall.core.command.PlaceOrderCommand;
+import io.ledgermall.core.model.AnalyticsModels;
 import io.ledgermall.core.model.CouponDiscountType;
 import io.ledgermall.core.model.CouponTemplateStatus;
 import io.ledgermall.core.model.GroupBuyActivityStatus;
@@ -46,6 +47,7 @@ final class MallMarketingOpsHandlers {
     private final MallOutboxOpsService outboxOpsService;
     private final MallCaptchaService captchaService;
     private final MallRiskService riskService;
+    private final MallRealmAuthenticator authenticator;
 
     MallMarketingOpsHandlers(CouponService couponService,
                              MallOpsReconcileService opsReconcileService,
@@ -59,7 +61,8 @@ final class MallMarketingOpsHandlers {
                              MallMetricsService metricsService,
                              MallOutboxOpsService outboxOpsService,
                              MallCaptchaService captchaService,
-                             MallRiskService riskService) {
+                             MallRiskService riskService,
+                             MallRealmAuthenticator authenticator) {
         this.couponService = Objects.requireNonNull(couponService, "couponService");
         this.opsReconcileService = Objects.requireNonNull(opsReconcileService, "opsReconcileService");
         this.channelOpsService = Objects.requireNonNull(channelOpsService, "channelOpsService");
@@ -73,6 +76,7 @@ final class MallMarketingOpsHandlers {
         this.outboxOpsService = Objects.requireNonNull(outboxOpsService, "outboxOpsService");
         this.captchaService = Objects.requireNonNull(captchaService, "captchaService");
         this.riskService = Objects.requireNonNull(riskService, "riskService");
+        this.authenticator = Objects.requireNonNull(authenticator, "authenticator");
     }
 
     Map<String, Function<RoutingContext, Future<?>>> handlers() {
@@ -94,6 +98,9 @@ final class MallMarketingOpsHandlers {
                 Map.entry("mallAdminListChannelBillItems", this::adminListChannelBillItems),
                 Map.entry("mallAdminGetFinancialOverview", this::adminGetFinancialOverview),
                 Map.entry("mallAdminListProductSales", this::adminListProductSales),
+                Map.entry("mallRecordAnalyticsEvent", this::recordAnalyticsEvent),
+                Map.entry("mallAdminGetAnalyticsReport", this::adminGetAnalyticsReport),
+                Map.entry("mallAdminRecomputeAnalytics", this::adminRecomputeAnalytics),
                 Map.entry("mallAdminExportOrdersCsv", this::adminExportOrdersCsv),
                 Map.entry("mallListStoreSeckillActivities", this::listStoreSeckillActivities),
                 Map.entry("mallGetStoreSeckillActivity", this::getStoreSeckillActivity),
@@ -314,6 +321,62 @@ final class MallMarketingOpsHandlers {
         int limit = ((Number) params.getOrDefault("limit", 10)).intValue();
         return analyticsService.listProductSalesRank(MallHttpSupport.adminScope(principal), from, to, merchantId, limit)
                 .map(MallCoreJson::productSalesRankResponse);
+    }
+
+    private Future<JsonObject> recordAnalyticsEvent(RoutingContext ctx) {
+        AuthPrincipal principal = ctx.get("principal");
+        Long memberId = principal instanceof MallPrincipal mallPrincipal ? mallPrincipal.id() : null;
+        if (memberId == null) {
+            String header = ctx.request().getHeader("Authorization");
+            if (header != null && header.length() > 7 && header.regionMatches(true, 0, "Bearer ", 0, 7)) {
+                String token = header.substring(7).strip();
+                if (!token.isEmpty()) {
+                    return authenticator.authenticate(ctx, token)
+                            .map(auth -> auth instanceof MallPrincipal mp ? mp.id() : null)
+                            .otherwise(err -> null)
+                            .compose(id -> recordAnalyticsEventWithMember(ctx, id));
+                }
+            }
+        }
+        return recordAnalyticsEventWithMember(ctx, memberId);
+    }
+
+    private Future<JsonObject> recordAnalyticsEventWithMember(RoutingContext ctx, Long memberId) {
+        JsonObject body = MallHttpSupport.body(ctx);
+        String eventId = body.getString("eventId");
+        AnalyticsModels.ClientEventType eventType = MallHttpSupport.requireEnum(
+                body.getString("eventType"), AnalyticsModels.ClientEventType.class, "eventType");
+        String visitorId = body.getString("visitorId");
+        Long spuId = MallHttpSupport.parseOptionalId(body.getString("spuId"), "spuId");
+        Long skuId = MallHttpSupport.parseOptionalId(body.getString("skuId"), "skuId");
+        Instant occurredAt = MallHttpSupport.parseOptionalInstant(body.getString("occurredAt"), "occurredAt");
+        return analyticsService.recordAnalyticsEvent(
+                        MallHttpSupport.storefrontScope(ctx), memberId,
+                        new AnalyticsModels.RecordEventCommand(
+                                eventId, eventType, visitorId, spuId, skuId, occurredAt))
+                .map(MallCoreJson::analyticsEventResult);
+    }
+
+    private Future<JsonObject> adminGetAnalyticsReport(RoutingContext ctx) {
+        AuthPrincipal principal = MallHttpSupport.requireAdminPrincipal(ctx);
+        Map<String, Object> params = MallHttpSupport.parameters(ctx);
+        Instant from = MallHttpSupport.parseOptionalInstant((String) params.get("from"), "from");
+        Instant to = MallHttpSupport.parseOptionalInstant((String) params.get("to"), "to");
+        Long merchantId = MallHttpSupport.parseOptionalId((String) params.get("merchantId"), "merchantId");
+        return analyticsService.getAnalyticsReport(
+                        MallHttpSupport.adminScope(ctx, principal), from, to, merchantId)
+                .map(MallCoreJson::analyticsReport);
+    }
+
+    private Future<JsonObject> adminRecomputeAnalytics(RoutingContext ctx) {
+        AuthPrincipal principal = MallHttpSupport.requireAdminPrincipal(ctx);
+        JsonObject body = MallHttpSupport.body(ctx);
+        Instant from = MallHttpSupport.parseOptionalInstant(body.getString("from"), "from");
+        Instant to = MallHttpSupport.parseOptionalInstant(body.getString("to"), "to");
+        Long merchantId = MallHttpSupport.parseOptionalId(body.getString("merchantId"), "merchantId");
+        return analyticsService.recomputeAnalyticsDaily(
+                        MallHttpSupport.adminScope(ctx, principal), from, to, merchantId)
+                .map(MallCoreJson::analyticsRecomputeResult);
     }
 
     private Future<Void> adminExportOrdersCsv(RoutingContext ctx) {

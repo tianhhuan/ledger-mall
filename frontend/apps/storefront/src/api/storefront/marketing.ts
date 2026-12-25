@@ -34,6 +34,11 @@ export type GroupBuyMinePage = MallSchemas['MallGroupBuyMinePage']
 export type PlaceGroupBuyOrderRequest = MallSchemas['MallPlaceGroupBuyOrderRequest']
 export type PlaceGroupBuyOrderResponse = MallSchemas['MallPlaceGroupBuyOrderResponse']
 
+// Phase H4 Analytics Events
+export type AnalyticsClientEventType = MallSchemas['MallAnalyticsClientEventType']
+export type RecordAnalyticsEventRequest = MallSchemas['MallRecordAnalyticsEventRequest']
+export type RecordAnalyticsEventResponse = MallSchemas['MallRecordAnalyticsEventResponse']
+
 // Two-Level Distribution
 export type BindReferrerRequest = MallSchemas['MallBindReferrerRequest']
 export type DistributorView = MallSchemas['MallDistributorView']
@@ -130,6 +135,13 @@ export function createStorefrontMarketingApi({ client }: StorefrontApiContext) {
     async placeGroupBuyOrder(body: PlaceGroupBuyOrderRequest): Promise<PlaceGroupBuyOrderResponse> {
       return unwrapData(
         await client.POST('/api/v1/mall/group-buys/orders', { body }),
+      )
+    },
+
+    // Phase H4 Analytics Events
+    async recordAnalyticsEvent(body: RecordAnalyticsEventRequest): Promise<RecordAnalyticsEventResponse> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/analytics/events', { body }),
       )
     },
 

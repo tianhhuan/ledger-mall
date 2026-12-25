@@ -139,7 +139,8 @@ final class MallHttpHandlers {
                 metricsService,
                 outboxOpsService,
                 captchaService,
-                riskService);
+                riskService,
+                authenticator);
         this.notificationHandlers = new MallNotificationHandlers(
                 notificationService, notificationTemplateService, notificationDeliveryOpsService);
         this.riskHandlers = new MallRiskHandlers(captchaService, riskService, rateLimiter);

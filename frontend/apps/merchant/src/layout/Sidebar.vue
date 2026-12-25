@@ -10,6 +10,7 @@ import {
   ShoppingBag,
   Store,
   Tag,
+  TrendingUp,
   Truck,
   Users,
   Wallet,
@@ -34,6 +35,7 @@ const navGroups = computed(() =>
 
 const iconMap: Record<MerchantNavItem['icon'], unknown> = {
   overview: LayoutDashboard,
+  analytics: TrendingUp,
   operators: Users,
   products: Package,
   shipping: Truck,
