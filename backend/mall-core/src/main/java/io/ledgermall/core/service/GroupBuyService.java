@@ -11,6 +11,7 @@ import io.ledgermall.core.model.GroupBuyItemStatus;
 import io.ledgermall.core.model.GroupBuyOrderResult;
 import io.ledgermall.core.model.MallScope;
 import io.ledgermall.core.model.PageResult;
+import io.ledgermall.core.spi.MallOutboxPort;
 import io.ledgermall.core.spi.MerchantScopePolicy;
 import io.vertx.core.Future;
 import io.vertx.sqlclient.Pool;
@@ -21,6 +22,9 @@ import java.util.List;
  * Group-buy activity configuration, stock/slot reservation and group state machine.
  */
 public interface GroupBuyService {
+    String TOPIC_GROUP_BUY_EXPIRE = "mall.group_buy.expire";
+    String TOPIC_GROUP_BUY_FAILED = "mall.group_buy.failed";
+
 
     Future<PageResult<GroupBuyActivity>> listAdminActivities(MallScope scope, Long merchantId,
                                                               GroupBuyActivityStatus status,
@@ -49,7 +53,18 @@ public interface GroupBuyService {
     Future<GroupBuyOrderResult> placeGroupBuyOrder(MallScope scope, long memberId, long itemId,
                                                    Long groupId, int quantity, PlaceOrderCommand baseCommand);
 
-    static GroupBuyService create(Pool pool, MerchantScopePolicy scopePolicy, OrderService orderService) {
-        return new DefaultGroupBuyService(pool, scopePolicy, orderService);
+    Future<Void> handleGroupExpireEvent(MallScope scope, String groupNo);
+
+    Future<Void> handleGroupFailedEvent(MallScope scope, String groupNo);
+
+    Future<GroupBuyCompensationResult> compensate(MallScope scope, int limit);
+
+    static GroupBuyService create(Pool pool, MerchantScopePolicy scopePolicy, OrderService orderService,
+                                  AfterSaleService afterSaleService, MallOutboxPort outboxPort) {
+        return new DefaultGroupBuyService(pool, scopePolicy, orderService, afterSaleService, outboxPort);
     }
+
+    record GroupBuyCompensationResult(int checkedExpiredGroupCount, int failedGroupCount,
+                                      int checkedFailedGroupCount, int refundedParticipantCount,
+                                      int failedRefundCount) {}
 }

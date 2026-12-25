@@ -18,6 +18,8 @@ public record GroupBuyGroup(
         GroupBuyGroupStatus status,
         Instant expiresAt,
         Instant succeededAt,
+        Instant failedAt,
+        String failureReason,
         long version,
         Instant createdAt,
         Instant updatedAt) {

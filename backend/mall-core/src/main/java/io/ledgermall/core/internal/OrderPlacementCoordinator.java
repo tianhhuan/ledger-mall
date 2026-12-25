@@ -25,6 +25,7 @@ import io.ledgermall.core.model.PayOrderStatus;
 import io.ledgermall.core.model.PlaceOrderResult;
 import io.ledgermall.core.model.SeckillItem;
 import io.ledgermall.core.model.UserCoupon;
+import io.ledgermall.core.service.GroupBuyService;
 import io.ledgermall.core.service.InventoryService;
 import io.ledgermall.core.spi.MallLedgerPort;
 import io.ledgermall.core.spi.MallLedgerPort.AccountSpec;
@@ -295,7 +296,8 @@ final class OrderPlacementCoordinator {
                                                     .mapEmpty());
 
                                     // Step 3b: Group-buy slot + item stock reservation (after inventory to keep lock order)
-                                    Future<Void> groupReserveFuture = reserveFuture;
+                                    Future<GroupBuyRepository.GroupAllocation> groupReserveFuture =
+                                            reserveFuture.map(ignored -> (GroupBuyRepository.GroupAllocation) null);
                                     if (groupBuyPlan != null) {
                                         String newGroupNo = groupBuyPlan.existingGroupId() == null
                                                 ? idGenerator.nextId("GRP") : null;
@@ -304,8 +306,23 @@ final class OrderPlacementCoordinator {
                                                         conn, scope.tenantId(), memberId, payOrderNo,
                                                         groupBuyPlan.item().id(), groupBuyPlan.activity().id(),
                                                         groupBuyPlan.existingGroupId(), groupBuyPlan.quantity(),
-                                                        groupBuyPlan.unitPriceCents(), newGroupNo)
-                                                        .mapEmpty());
+                                                        groupBuyPlan.unitPriceCents(), newGroupNo))
+                                                .compose(allocation -> {
+                                                    if (newGroupNo == null) {
+                                                        return Future.succeededFuture(allocation);
+                                                    }
+                                                    String payloadJson = new JsonObject()
+                                                            .put("tenantId", scope.tenantId())
+                                                            .put("groupId", Long.toUnsignedString(
+                                                                    allocation.group().id()))
+                                                            .put("groupNo", allocation.group().groupNo())
+                                                            .encode();
+                                                    return outboxPort.publish(conn,
+                                                                    GroupBuyService.TOPIC_GROUP_BUY_EXPIRE,
+                                                                    "GROUP_BUY_EXPIRE:" + allocation.group().groupNo(),
+                                                                    payloadJson, allocation.group().expiresAt())
+                                                            .map(ignored -> allocation);
+                                                });
                                     }
 
                                     // Step 4: Insert L2 mall_order -> L3 mall_order_item -> mall_order_promo_allocation
@@ -521,11 +538,36 @@ final class OrderPlacementCoordinator {
                             .compose(ignored -> inventoryService.confirmWithConnection(
                                     conn, scope, new ConfirmInventoryCommand(payOrderNo, payOrderNo)))
                             .compose(ignored -> "GROUP_BUY".equals(payOrder.orderType())
-                                    ? groupBuyRepository.confirmParticipantPaid(
-                                            conn, scope.tenantId(), payOrderNo).mapEmpty()
+                                    ? confirmGroupBuyZeroAmount(conn, scope, payOrderNo)
                                     : Future.succeededFuture())
                             .compose(ignored -> support.publishPaidOutbox(conn, scope.tenantId(), payOrder));
                 }));
+    }
+
+    private Future<Void> confirmGroupBuyZeroAmount(SqlConnection conn, MallScope scope, String payOrderNo) {
+        return groupBuyRepository.confirmParticipantPaid(conn, scope.tenantId(), payOrderNo)
+                .compose(result -> {
+                    if (result == null || result.participant() == null) {
+                        return Future.succeededFuture();
+                    }
+                    if (!result.groupFailedNow() && !result.latePaidOnFailed()) {
+                        return Future.succeededFuture();
+                    }
+                    var group = result.group();
+                    String reason = group != null && group.failureReason() != null
+                            ? group.failureReason() : "GROUP_BUY_EXPIRED";
+                    String payloadJson = new JsonObject()
+                            .put("tenantId", scope.tenantId())
+                            .put("groupId", group == null ? null : Long.toUnsignedString(group.id()))
+                            .put("groupNo", group == null ? null : group.groupNo())
+                            .put("failureReason", reason)
+                            .encode();
+                    return outboxPort.publish(conn, GroupBuyService.TOPIC_GROUP_BUY_FAILED,
+                                    "GROUP_BUY_FAILED:" + (group == null ? payOrderNo : group.groupNo())
+                                            + ":PAY:" + payOrderNo,
+                                    payloadJson, Instant.now())
+                            .mapEmpty();
+                });
     }
 
     private Future<List<SeckillLinePlan>> reserveSeckillLuaIfNeeded(MallScope scope, long memberId, CheckoutPlan plan) {

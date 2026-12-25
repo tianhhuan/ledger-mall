@@ -7,23 +7,32 @@ import io.ledgermall.core.error.MallException;
 import io.ledgermall.core.model.GroupBuyActivity;
 import io.ledgermall.core.model.GroupBuyActivityDetail;
 import io.ledgermall.core.model.GroupBuyActivityStatus;
+import io.ledgermall.core.model.GroupBuyGroup;
 import io.ledgermall.core.model.GroupBuyGroupDetail;
+import io.ledgermall.core.model.GroupBuyGroupStatus;
 import io.ledgermall.core.model.GroupBuyItem;
 import io.ledgermall.core.model.GroupBuyItemStatus;
 import io.ledgermall.core.model.GroupBuyOrderResult;
 import io.ledgermall.core.model.GroupBuyParticipant;
+import io.ledgermall.core.model.GroupBuyParticipantStatus;
 import io.ledgermall.core.model.MallScope;
 import io.ledgermall.core.model.PageResult;
+import io.ledgermall.core.service.AfterSaleService;
 import io.ledgermall.core.service.GroupBuyService;
 import io.ledgermall.core.service.OrderService;
 import io.ledgermall.core.service.SqlMerchantGuard;
+import io.ledgermall.core.spi.MallOutboxPort;
 import io.ledgermall.core.spi.MerchantScopePolicy;
 import io.vertx.core.Future;
+import io.vertx.core.json.JsonObject;
 import io.vertx.sqlclient.Pool;
+import io.vertx.sqlclient.SqlConnection;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import static io.ledgermall.core.internal.MallSql.checked;
 import static io.ledgermall.core.internal.MallSql.require;
@@ -31,17 +40,24 @@ import static io.ledgermall.core.internal.MallSql.requireNonBlank;
 
 public final class DefaultGroupBuyService implements GroupBuyService {
 
+    private static final Logger LOG = LoggerFactory.getLogger(DefaultGroupBuyService.class);
+
     private final Pool pool;
     private final MerchantScopePolicy scopePolicy;
     private final SqlMerchantGuard merchantGuard;
     private final OrderService orderService;
+    private final AfterSaleService afterSaleService;
+    private final MallOutboxPort outboxPort;
     private final GroupBuyRepository repository = new GroupBuyRepository();
 
-    public DefaultGroupBuyService(Pool pool, MerchantScopePolicy scopePolicy, OrderService orderService) {
+    public DefaultGroupBuyService(Pool pool, MerchantScopePolicy scopePolicy, OrderService orderService,
+                                  AfterSaleService afterSaleService, MallOutboxPort outboxPort) {
         this.pool = Objects.requireNonNull(pool, "pool");
         this.scopePolicy = Objects.requireNonNull(scopePolicy, "scopePolicy");
         this.merchantGuard = new SqlMerchantGuard(scopePolicy);
         this.orderService = Objects.requireNonNull(orderService, "orderService");
+        this.afterSaleService = Objects.requireNonNull(afterSaleService, "afterSaleService");
+        this.outboxPort = Objects.requireNonNull(outboxPort, "outboxPort");
     }
 
     @Override
@@ -362,4 +378,256 @@ public final class DefaultGroupBuyService implements GroupBuyService {
             });
         });
     }
+
+    @Override
+    public Future<Void> handleGroupExpireEvent(MallScope scope, String rawGroupNo) {
+        return checked(() -> {
+            require(scope != null, "scope", "scope is required");
+            String groupNo = requireNonBlank(rawGroupNo, "groupNo", 64);
+            return repository.findGroupByNo(pool, scope.tenantId(), groupNo).compose(group -> {
+                if (group == null || group.status() == GroupBuyGroupStatus.SUCCESS) {
+                    return Future.succeededFuture();
+                }
+                if (group.status() == GroupBuyGroupStatus.FAILED) {
+                    return processFailedGroup(scope, group.id()).mapEmpty();
+                }
+                return failGroupIfDueById(scope, group.id()).compose(changed ->
+                        changed
+                                ? processFailedGroup(scope, group.id()).mapEmpty()
+                                : Future.succeededFuture());
+            });
+        });
+    }
+
+    @Override
+    public Future<Void> handleGroupFailedEvent(MallScope scope, String rawGroupNo) {
+        return checked(() -> {
+            require(scope != null, "scope", "scope is required");
+            String groupNo = requireNonBlank(rawGroupNo, "groupNo", 64);
+            return repository.findGroupByNo(pool, scope.tenantId(), groupNo).compose(group -> {
+                if (group == null || group.status() != GroupBuyGroupStatus.FAILED) {
+                    return Future.succeededFuture();
+                }
+                return processFailedGroup(scope, group.id()).mapEmpty();
+            });
+        });
+    }
+
+    @Override
+    public Future<GroupBuyCompensationResult> compensate(MallScope scope, int limit) {
+        return checked(() -> {
+            require(scope != null, "scope", "scope is required");
+            int safeLimit = Math.max(1, Math.min(200, limit));
+            String tenantId = scope.tenantId();
+            int[] checkedExpired = new int[1];
+            int[] failedGroups = new int[1];
+            int[] checkedFailed = new int[1];
+            int[] refundedParticipants = new int[1];
+            int[] failedRefunds = new int[1];
+            return repository.listExpiredPendingGroupIds(pool, tenantId, safeLimit).compose(ids -> {
+                checkedExpired[0] = ids.size();
+                Future<Void> chain = Future.succeededFuture();
+                for (Long groupId : ids) {
+                    chain = chain.compose(ignored -> failGroupIfDueById(scope, groupId)
+                            .map(changed -> {
+                                if (changed) {
+                                    failedGroups[0]++;
+                                }
+                                return (Void) null;
+                            })
+                            .recover(err -> {
+                                LOG.warn("Failed to expire pending group-buy group {}", groupId, err);
+                                return Future.succeededFuture();
+                            }));
+                }
+                return chain;
+            }).compose(ignored -> repository.listFailedGroupIdsWithWork(pool, tenantId, safeLimit)
+                    .compose(ids -> {
+                        checkedFailed[0] = ids.size();
+                        Future<Void> chain = Future.succeededFuture();
+                        for (Long groupId : ids) {
+                            chain = chain.compose(v -> processFailedGroup(scope, groupId)
+                                    .map(outcome -> {
+                                        refundedParticipants[0] += outcome.refundedParticipants();
+                                        failedRefunds[0] += outcome.failedRefunds();
+                                        return (Void) null;
+                                    })
+                                    .recover(err -> {
+                                        LOG.warn("Failed group-buy refund patrol for group {}", groupId, err);
+                                        failedRefunds[0]++;
+                                        return Future.succeededFuture();
+                                    }));
+                        }
+                        return chain;
+                    })).map(ignored -> new GroupBuyCompensationResult(
+                    checkedExpired[0], failedGroups[0], checkedFailed[0],
+                    refundedParticipants[0], failedRefunds[0]));
+        });
+    }
+
+    private Future<Boolean> failGroupIfDueById(MallScope scope, long groupId) {
+        String tenantId = scope.tenantId();
+        return pool.withTransaction(conn -> repository.lockGroupById(conn, tenantId, groupId)
+                .compose(group -> {
+                    if (group == null || group.status() != GroupBuyGroupStatus.PENDING
+                            || Instant.now().isBefore(group.expiresAt())) {
+                        return Future.succeededFuture(false);
+                    }
+                    return repository.markGroupFailed(conn, tenantId, groupId, "GROUP_BUY_EXPIRED")
+                            .compose(changed -> changed
+                                    ? publishGroupFailed(conn, tenantId, group, "GROUP_BUY_EXPIRED")
+                                            .map(v -> true)
+                                    : Future.succeededFuture(false));
+                }));
+    }
+
+    private Future<Void> publishGroupFailed(SqlConnection conn, String tenantId, GroupBuyGroup group,
+                                            String failureReason) {
+        String payload = new JsonObject()
+                .put("tenantId", tenantId)
+                .put("groupId", Long.toUnsignedString(group.id()))
+                .put("groupNo", group.groupNo())
+                .put("failureReason", failureReason)
+                .encode();
+        return outboxPort.publish(conn, TOPIC_GROUP_BUY_FAILED,
+                "GROUP_BUY_FAILED:" + group.groupNo() + ":EXPIRED", payload, Instant.now()).mapEmpty();
+    }
+
+    private Future<FailedGroupOutcome> processFailedGroup(MallScope scope, long groupId) {
+        String tenantId = scope.tenantId();
+        return repository.findGroupById(pool, tenantId, groupId).compose(group -> {
+            if (group == null || group.status() != GroupBuyGroupStatus.FAILED) {
+                return Future.succeededFuture(new FailedGroupOutcome(0, 0, 0));
+            }
+            return repository.findParticipantsByGroupId(pool, tenantId, groupId).compose(initial -> {
+                Future<Void> closeChain = Future.succeededFuture();
+                for (GroupBuyParticipant participant : initial) {
+                    if (participant.status() != GroupBuyParticipantStatus.RESERVED) {
+                        continue;
+                    }
+                    closeChain = closeChain.compose(ignored -> {
+                        Future<Void> closeOne = orderService
+                                .timeoutClosePayOrder(scope, participant.payOrderNo())
+                                .mapEmpty();
+                        return closeOne.recover(err -> {
+                            LOG.warn("Failed to close unpaid group-buy placeholder {} for group {}",
+                                    participant.payOrderNo(), group.groupNo(), err);
+                            return Future.<Void>succeededFuture();
+                        });
+                    });
+                }
+                return closeChain.compose(ignored ->
+                        repository.findParticipantsByGroupId(pool, tenantId, groupId).compose(participants -> {
+                            int[] counts = new int[3];
+                            Future<Void> chain = Future.succeededFuture();
+                            for (GroupBuyParticipant participant : participants) {
+                                chain = chain.compose(v -> processFailedParticipant(
+                                        scope, group, participant, counts)
+                                        .recover(err -> {
+                                            LOG.warn("Failed to process group-buy refund for participant {}",
+                                                    participant.id(), err);
+                                            return Future.succeededFuture();
+                                        }));
+                            }
+                            return chain.map(v -> new FailedGroupOutcome(
+                                    counts[0], counts[1], counts[2]));
+                        }));
+            });
+        });
+    }
+
+    private Future<Void> processFailedParticipant(MallScope scope, GroupBuyGroup group,
+                                                  GroupBuyParticipant participant, int[] counts) {
+        if (participant.status() == GroupBuyParticipantStatus.REFUNDED
+                || participant.status() == GroupBuyParticipantStatus.RELEASED
+                || participant.status() == GroupBuyParticipantStatus.SUCCESS) {
+            return Future.succeededFuture();
+        }
+        if (participant.status() != GroupBuyParticipantStatus.PAID
+                && participant.status() != GroupBuyParticipantStatus.REFUNDING
+                && participant.status() != GroupBuyParticipantStatus.REFUND_FAILED) {
+            // Unpaid RESERVED placeholders are retried by the next patrol after close recovery.
+            return Future.succeededFuture();
+        }
+        counts[0]++;
+        Future<GroupBuyParticipant> participantFuture = participant.status() == GroupBuyParticipantStatus.PAID
+                ? pool.withTransaction(conn -> repository.beginParticipantRefund(
+                        conn, scope.tenantId(), participant.id()))
+                : Future.succeededFuture(participant);
+        return participantFuture.compose(active -> {
+            if (active == null) {
+                return Future.<Void>succeededFuture();
+            }
+            if (active.status() != GroupBuyParticipantStatus.REFUNDING
+                    && active.status() != GroupBuyParticipantStatus.REFUND_FAILED) {
+                return Future.<Void>succeededFuture();
+            }
+            return refundParticipant(scope, group, active)
+                    .map(refunded -> {
+                        if (refunded) {
+                            counts[1]++;
+                        }
+                        return (Void) null;
+                    })
+                    .recover(err -> {
+                        counts[2]++;
+                        LOG.warn("Group-buy refund attempt failed for participant {}", active.id(), err);
+                        return Future.succeededFuture();
+                    });
+        });
+    }
+
+    private Future<Boolean> refundParticipant(MallScope scope, GroupBuyGroup group,
+                                              GroupBuyParticipant participant) {
+        String tenantId = scope.tenantId();
+        String idempotencyKey = "GROUP_BUY_FAILED:" + participant.payOrderNo();
+        return repository.findOrderNoByPayOrderNo(pool, tenantId, participant.payOrderNo())
+                .compose(orderNo -> {
+                    if (orderNo == null || orderNo.isBlank()) {
+                        return Future.failedFuture(new MallException(
+                                MallErrorCode.ORDER_NOT_FOUND, "payOrderNo",
+                                "Order not found for group-buy payOrderNo " + participant.payOrderNo()));
+                    }
+                    String description = "Group-buy group " + group.groupNo() + " failed: "
+                            + (group.failureReason() == null ? "FAILED" : group.failureReason());
+                    return afterSaleService.ensureSystemRefund(scope, participant.memberId(), orderNo,
+                                    "GROUP_BUY_FAILED", description, idempotencyKey, true)
+                            .compose(detail -> {
+                                String afterSaleNo = detail.afterSale().afterSaleNo();
+                                if (detail.afterSale().status()
+                                        == io.ledgermall.core.model.AfterSaleStatus.REFUNDED) {
+                                    return repository.updateParticipantRefundState(
+                                            pool, tenantId, participant.id(),
+                                            GroupBuyParticipantStatus.REFUNDED, afterSaleNo, null)
+                                            .map(v -> true);
+                                }
+                                return repository.updateParticipantRefundState(
+                                                pool, tenantId, participant.id(),
+                                                GroupBuyParticipantStatus.REFUNDING, afterSaleNo, null)
+                                        .compose(v -> afterSaleService.executeSystemRefund(scope, afterSaleNo))
+                                        .compose(done -> {
+                                            boolean refunded = done.afterSale().status()
+                                                    == io.ledgermall.core.model.AfterSaleStatus.REFUNDED;
+                                            return repository.updateParticipantRefundState(
+                                                            pool, tenantId, participant.id(),
+                                                            refunded
+                                                                    ? GroupBuyParticipantStatus.REFUNDED
+                                                                    : GroupBuyParticipantStatus.REFUNDING,
+                                                            afterSaleNo, null)
+                                                    .map(v -> refunded);
+                                        });
+                            })
+                            .recover(err -> {
+                                String reason = err.getMessage() == null
+                                        ? err.getClass().getSimpleName() : err.getMessage();
+                                return repository.updateParticipantRefundState(
+                                                pool, tenantId, participant.id(),
+                                                GroupBuyParticipantStatus.REFUND_FAILED, null, reason)
+                                        .compose(v -> Future.failedFuture(err));
+                            });
+                });
+    }
+
+    private record FailedGroupOutcome(int checkedParticipants, int refundedParticipants, int failedRefunds) {}
+
 }

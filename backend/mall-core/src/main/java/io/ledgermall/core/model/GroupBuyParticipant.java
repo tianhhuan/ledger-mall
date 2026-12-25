@@ -19,6 +19,9 @@ public record GroupBuyParticipant(
         Instant paidAt,
         Instant releasedAt,
         String releaseReason,
+        String afterSaleNo,
+        Instant refundedAt,
+        String refundFailureReason,
         Instant createdAt,
         Instant updatedAt) {
     public GroupBuyParticipant {

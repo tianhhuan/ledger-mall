@@ -9,6 +9,7 @@ import io.ledgermall.core.model.PayOrder;
 import io.ledgermall.core.model.PayOrderStatus;
 import io.ledgermall.core.model.TimeoutCloseResult;
 import io.ledgermall.core.service.AfterSaleService;
+import io.ledgermall.core.service.GroupBuyService;
 import io.ledgermall.core.service.OrderService;
 import io.ledgermall.core.spi.PayoutCompensatorHook;
 import io.vertx.core.Future;
@@ -34,6 +35,7 @@ public final class MallPaymentCompensatorService {
     private final String lockKey;
     private final OrderService orderService;
     private final AfterSaleService afterSaleService;
+    private final GroupBuyService groupBuyService;
     private final PayoutCompensatorHook payoutCompensatorHook;
     private final boolean scheduleEnabled;
     private final long intervalSeconds;
@@ -46,6 +48,7 @@ public final class MallPaymentCompensatorService {
                                          String redisPrefix,
                                          OrderService orderService,
                                          AfterSaleService afterSaleService,
+                                         GroupBuyService groupBuyService,
                                          PayoutCompensatorHook payoutCompensatorHook,
                                          boolean scheduleEnabled,
                                          long intervalSeconds) {
@@ -54,6 +57,7 @@ public final class MallPaymentCompensatorService {
         this.lockKey = normalizePrefix(redisPrefix) + LOCK_NAME;
         this.orderService = Objects.requireNonNull(orderService, "orderService");
         this.afterSaleService = Objects.requireNonNull(afterSaleService, "afterSaleService");
+        this.groupBuyService = groupBuyService;
         this.payoutCompensatorHook = payoutCompensatorHook == null ? PayoutCompensatorHook.NOOP : payoutCompensatorHook;
         this.scheduleEnabled = scheduleEnabled;
         if (intervalSeconds <= 0L) {
@@ -85,7 +89,7 @@ public final class MallPaymentCompensatorService {
 
     public Future<CompensateResult> runScheduled() {
         if (stopped) {
-            return Future.succeededFuture(new CompensateResult(0, 0, 0, 0, 0, 0, 0));
+            return Future.succeededFuture(emptyResult());
         }
         return executeWithLock(MallScope.system(MallScope.DEFAULT_TENANT), false).onFailure(err -> {
             if (!stopped) {
@@ -96,7 +100,7 @@ public final class MallPaymentCompensatorService {
 
     private Future<CompensateResult> executeWithLock(MallScope scope, boolean manual) {
         if (stopped) {
-            return Future.succeededFuture(new CompensateResult(0, 0, 0, 0, 0, 0, 0));
+            return Future.succeededFuture(emptyResult());
         }
         MallScope effectiveScope = scope == null ? MallScope.system(MallScope.DEFAULT_TENANT) : scope;
         return distributedLock.tryAcquire(lockKey, LOCK_TTL_MS).compose(maybeLease -> {
@@ -105,7 +109,7 @@ public final class MallPaymentCompensatorService {
                     return Future.failedFuture(new ApiException(
                             409, "MALL_OPS_JOB_RUNNING", "Payment compensation scan is already running"));
                 }
-                return Future.succeededFuture(new CompensateResult(0, 0, 0, 0, 0, 0, 0));
+                return Future.succeededFuture(emptyResult());
             }
             RedisDistributedLock.LockLease lease = maybeLease.get();
             return runPatrol(effectiveScope).transform(outcome -> lease.release()
@@ -118,16 +122,42 @@ public final class MallPaymentCompensatorService {
 
     private Future<CompensateResult> runPatrol(MallScope scope) {
         return patrolExpiredUnpaid(scope).compose(unpaidStats ->
-                patrolPendingRefunds(scope).compose(refundStats ->
-                        payoutCompensatorHook.compensatePendingPayouts(scope)
-                                .recover(err -> {
-                                    LOG.warn("Payout compensator hook failed", err);
-                                    return Future.succeededFuture(new PayoutCompensatorHook.CompensateCounts(0, 0));
-                                })
-                                .map(payoutStats -> new CompensateResult(
-                                        unpaidStats[0], unpaidStats[1], unpaidStats[2],
-                                        refundStats[0], refundStats[1],
-                                        payoutStats.checkedCount(), payoutStats.convergedCount()))));
+                patrolGroupBuy(scope).compose(groupStats ->
+                        patrolPendingRefunds(scope).compose(refundStats ->
+                                payoutCompensatorHook.compensatePendingPayouts(scope)
+                                        .recover(err -> {
+                                            LOG.warn("Payout compensator hook failed", err);
+                                            return Future.succeededFuture(
+                                                    new PayoutCompensatorHook.CompensateCounts(0, 0));
+                                        })
+                                        .map(payoutStats -> new CompensateResult(
+                                                unpaidStats[0], unpaidStats[1], unpaidStats[2],
+                                                refundStats[0], refundStats[1],
+                                                payoutStats.checkedCount(), payoutStats.convergedCount(),
+                                                groupStats[0], groupStats[1], groupStats[2],
+                                                groupStats[3], groupStats[4])))));
+    }
+
+    private Future<int[]> patrolGroupBuy(MallScope scope) {
+        if (groupBuyService == null) {
+            return Future.succeededFuture(new int[5]);
+        }
+        return groupBuyService.compensate(scope, BATCH_LIMIT)
+                .map(result -> new int[] {
+                        result.checkedExpiredGroupCount(),
+                        result.failedGroupCount(),
+                        result.checkedFailedGroupCount(),
+                        result.refundedParticipantCount(),
+                        result.failedRefundCount()
+                })
+                .recover(err -> {
+                    LOG.warn("Group-buy compensation patrol failed", err);
+                    return Future.succeededFuture(new int[5]);
+                });
+    }
+
+    private static CompensateResult emptyResult() {
+        return new CompensateResult(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
     }
 
     private Future<int[]> patrolExpiredUnpaid(MallScope scope) {
@@ -189,5 +219,10 @@ public final class MallPaymentCompensatorService {
             int checkedRefundingCount,
             int convergedRefundCount,
             int checkedPayoutCount,
-            int convergedPayoutCount) {}
+            int convergedPayoutCount,
+            int checkedExpiredGroupCount,
+            int failedGroupCount,
+            int checkedFailedGroupCount,
+            int refundedParticipantCount,
+            int failedRefundCount) {}
 }

@@ -10486,6 +10486,11 @@ export interface components {
             convergedRefundCount: number;
             checkedPayoutCount: number;
             convergedPayoutCount: number;
+            checkedExpiredGroupCount: number;
+            failedGroupCount: number;
+            checkedFailedGroupCount: number;
+            refundedParticipantCount: number;
+            failedRefundCount: number;
         };
         MallChannelBillReconcileRequest: {
             channelCode: string;
@@ -10828,7 +10833,7 @@ export interface components {
         /** @enum {string} */
         MallGroupBuyGroupStatus: "PENDING" | "SUCCESS" | "FAILED";
         /** @enum {string} */
-        MallGroupBuyParticipantStatus: "RESERVED" | "PAID" | "SUCCESS" | "RELEASED";
+        MallGroupBuyParticipantStatus: "RESERVED" | "PAID" | "SUCCESS" | "RELEASED" | "REFUNDING" | "REFUNDED" | "REFUND_FAILED";
         MallGroupBuyItemView: {
             id: components["schemas"]["Id"];
             tenantId: string;
@@ -10891,6 +10896,9 @@ export interface components {
             expiresAt: components["schemas"]["UtcTimestamp"];
             /** Format: date-time */
             succeededAt?: string | null;
+            /** Format: date-time */
+            failedAt?: string | null;
+            failureReason?: string | null;
             version: number;
             createdAt: components["schemas"]["UtcTimestamp"];
             updatedAt: components["schemas"]["UtcTimestamp"];
@@ -10913,6 +10921,10 @@ export interface components {
             /** Format: date-time */
             releasedAt?: string | null;
             releaseReason?: string | null;
+            afterSaleNo?: string | null;
+            /** Format: date-time */
+            refundedAt?: string | null;
+            refundFailureReason?: string | null;
             createdAt: components["schemas"]["UtcTimestamp"];
             updatedAt: components["schemas"]["UtcTimestamp"];
         };

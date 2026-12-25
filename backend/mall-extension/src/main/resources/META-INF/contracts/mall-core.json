@@ -12838,7 +12838,7 @@
       "MallPaymentCompensateResult" : {
         "type" : "object",
         "additionalProperties" : false,
-        "required" : [ "checkedUnpaidCount", "recoveredPaidCount", "closedTimeoutCount", "checkedRefundingCount", "convergedRefundCount", "checkedPayoutCount", "convergedPayoutCount" ],
+        "required" : [ "checkedUnpaidCount", "recoveredPaidCount", "closedTimeoutCount", "checkedRefundingCount", "convergedRefundCount", "checkedPayoutCount", "convergedPayoutCount", "checkedExpiredGroupCount", "failedGroupCount", "checkedFailedGroupCount", "refundedParticipantCount", "failedRefundCount" ],
         "properties" : {
           "checkedUnpaidCount" : {
             "type" : "integer",
@@ -12865,6 +12865,26 @@
             "minimum" : 0
           },
           "convergedPayoutCount" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "checkedExpiredGroupCount" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "failedGroupCount" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "checkedFailedGroupCount" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "refundedParticipantCount" : {
+            "type" : "integer",
+            "minimum" : 0
+          },
+          "failedRefundCount" : {
             "type" : "integer",
             "minimum" : 0
           }
@@ -14023,7 +14043,7 @@
       },
       "MallGroupBuyParticipantStatus" : {
         "type" : "string",
-        "enum" : [ "RESERVED", "PAID", "SUCCESS", "RELEASED" ]
+        "enum" : [ "RESERVED", "PAID", "SUCCESS", "RELEASED", "REFUNDING", "REFUNDED", "REFUND_FAILED" ]
       },
       "MallGroupBuyItemView" : {
         "type" : "object",
@@ -14240,6 +14260,14 @@
             "format" : "date-time",
             "pattern" : "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
           },
+          "failedAt" : {
+            "type" : [ "string", "null" ],
+            "format" : "date-time",
+            "pattern" : "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
+          },
+          "failureReason" : {
+            "type" : [ "string", "null" ]
+          },
           "version" : {
             "type" : "integer",
             "minimum" : 1
@@ -14306,6 +14334,17 @@
             "pattern" : "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
           },
           "releaseReason" : {
+            "type" : [ "string", "null" ]
+          },
+          "afterSaleNo" : {
+            "type" : [ "string", "null" ]
+          },
+          "refundedAt" : {
+            "type" : [ "string", "null" ],
+            "format" : "date-time",
+            "pattern" : "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
+          },
+          "refundFailureReason" : {
             "type" : [ "string", "null" ]
           },
           "createdAt" : {

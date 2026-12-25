@@ -60,6 +60,19 @@ public interface AfterSaleService {
 
     Future<AfterSaleDetail> arbitrate(MallScope scope, String afterSaleNo, ArbitrateAfterSaleCommand command);
 
+    /**
+     * Idempotently create (or replay) a system-driven full refund for an un-settled order
+     * such as a failed group-buy. The returned after-sale is REFUNDING until executed.
+     */
+    Future<AfterSaleDetail> ensureSystemRefund(MallScope scope, long memberId, String orderNo,
+                                               String reasonCode, String description,
+                                               String idempotencyKey, boolean restockOnRefund);
+
+    /**
+     * Execute or converge an existing system refund after-sale (REFUNDING -> REFUNDED).
+     */
+    Future<AfterSaleDetail> executeSystemRefund(MallScope scope, String afterSaleNo);
+
     Future<AfterSaleDetail> retryRefund(MallScope scope, String afterSaleNo);
 
     Future<AfterSaleDetail> handleRefundCallback(MallScope scope, String channelCode,

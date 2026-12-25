@@ -105,7 +105,12 @@ final class MallOpsJson {
                 .put("checkedRefundingCount", r.checkedRefundingCount())
                 .put("convergedRefundCount", r.convergedRefundCount())
                 .put("checkedPayoutCount", r.checkedPayoutCount())
-                .put("convergedPayoutCount", r.convergedPayoutCount());
+                .put("convergedPayoutCount", r.convergedPayoutCount())
+                .put("checkedExpiredGroupCount", r.checkedExpiredGroupCount())
+                .put("failedGroupCount", r.failedGroupCount())
+                .put("checkedFailedGroupCount", r.checkedFailedGroupCount())
+                .put("refundedParticipantCount", r.refundedParticipantCount())
+                .put("failedRefundCount", r.failedRefundCount());
     }
 
     static JsonObject channelBillBatch(MallChannelOpsService.ChannelBillBatchRecord b) {

@@ -10,6 +10,7 @@ import io.ledgermall.core.model.PayOrder;
 import io.ledgermall.core.model.PayOrderStatus;
 import io.ledgermall.core.model.PaymentCallbackResult;
 import io.ledgermall.core.model.TimeoutCloseResult;
+import io.ledgermall.core.service.GroupBuyService;
 import io.ledgermall.core.service.InventoryService;
 import io.ledgermall.core.spi.MallLedgerPort;
 import io.ledgermall.core.spi.MallLedgerPort.AccountSpec;
@@ -366,8 +367,7 @@ final class OrderPaymentCoordinator {
                                             ? seckillRepository.confirmSeckillOrders(conn, scope.tenantId(), payOrderNo)
                                             : Future.succeededFuture())
                                     .compose(ignored -> "GROUP_BUY".equals(payOrder.orderType())
-                                            ? groupBuyRepository.confirmParticipantPaid(
-                                                    conn, scope.tenantId(), payOrderNo).mapEmpty()
+                                            ? confirmGroupBuyPayment(conn, scope, payOrderNo)
                                             : Future.succeededFuture())
                                     // Global lock order 5: MallLedgerPort.postSettlementWithConnection
                                     .compose(ignored -> postCaptureSettlements(
@@ -380,6 +380,32 @@ final class OrderPaymentCoordinator {
                                                     .map(updatedOrders -> new PaymentCallbackResult(
                                                             updatedPay, updatedOrders, false)))));
                 }));
+    }
+
+    private Future<Void> confirmGroupBuyPayment(SqlConnection conn, MallScope scope, String payOrderNo) {
+        return groupBuyRepository.confirmParticipantPaid(conn, scope.tenantId(), payOrderNo)
+                .compose(result -> {
+                    if (result == null || result.participant() == null) {
+                        return Future.succeededFuture();
+                    }
+                    if (!result.groupFailedNow() && !result.latePaidOnFailed()) {
+                        return Future.succeededFuture();
+                    }
+                    var group = result.group();
+                    String reason = group != null && group.failureReason() != null
+                            ? group.failureReason() : "GROUP_BUY_EXPIRED";
+                    String payloadJson = new JsonObject()
+                            .put("tenantId", scope.tenantId())
+                            .put("groupId", group == null ? null : Long.toUnsignedString(group.id()))
+                            .put("groupNo", group == null ? null : group.groupNo())
+                            .put("failureReason", reason)
+                            .encode();
+                    return outboxPort.publish(conn, GroupBuyService.TOPIC_GROUP_BUY_FAILED,
+                                    "GROUP_BUY_FAILED:" + (group == null ? payOrderNo : group.groupNo())
+                                            + ":PAY:" + payOrderNo,
+                                    payloadJson, Instant.now())
+                            .mapEmpty();
+                });
     }
 
     private Future<Void> postCaptureSettlements(SqlConnection conn, MallScope scope, PayOrder payOrder,

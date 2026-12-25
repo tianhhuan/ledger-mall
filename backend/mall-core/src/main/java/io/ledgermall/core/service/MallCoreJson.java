@@ -333,6 +333,12 @@ public final class MallCoreJson {
         if (group.succeededAt() != null) {
             json.put("succeededAt", utc(group.succeededAt()));
         }
+        if (group.failedAt() != null) {
+            json.put("failedAt", utc(group.failedAt()));
+        }
+        if (group.failureReason() != null) {
+            json.put("failureReason", group.failureReason());
+        }
         return json;
     }
 
@@ -360,6 +366,15 @@ public final class MallCoreJson {
         }
         if (participant.releaseReason() != null) {
             json.put("releaseReason", participant.releaseReason());
+        }
+        if (participant.afterSaleNo() != null) {
+            json.put("afterSaleNo", participant.afterSaleNo());
+        }
+        if (participant.refundedAt() != null) {
+            json.put("refundedAt", utc(participant.refundedAt()));
+        }
+        if (participant.refundFailureReason() != null) {
+            json.put("refundFailureReason", participant.refundFailureReason());
         }
         return json;
     }

@@ -12,6 +12,7 @@ import io.ledgermall.core.error.MallErrorCode;
 import io.ledgermall.core.error.MallException;
 import io.ledgermall.core.model.AfterSale;
 import io.ledgermall.core.model.AfterSaleDetail;
+import io.ledgermall.core.model.AfterSaleStatus;
 import io.ledgermall.core.model.MallScope;
 import io.ledgermall.core.model.PageResult;
 import io.ledgermall.core.service.AfterSaleService;
@@ -292,6 +293,38 @@ public final class DefaultAfterSaleService implements AfterSaleService {
                         metricsPort.recordAfterSaleArbitrationAdvance();
                     }
                 });
+    }
+
+    @Override
+    public Future<AfterSaleDetail> ensureSystemRefund(MallScope scope, long memberId, String orderNo,
+                                                      String reasonCode, String description,
+                                                      String idempotencyKey, boolean restockOnRefund) {
+        return applyCoordinator.applySystemRefund(
+                scope, memberId, orderNo, reasonCode, description, idempotencyKey, restockOnRefund);
+    }
+
+    @Override
+    public Future<AfterSaleDetail> executeSystemRefund(MallScope scope, String afterSaleNo) {
+        return checked(() -> {
+            require(scope != null, "scope", "scope is required");
+            String normalizedNo = requireNonBlank(afterSaleNo, "afterSaleNo", 64);
+            return repository.findByNo(pool, scope.tenantId(), normalizedNo).compose(as -> {
+                if (as == null) {
+                    return Future.failedFuture(new MallException(
+                            MallErrorCode.AFTER_SALE_NOT_FOUND, "afterSaleNo",
+                            "After-sale not found: " + normalizedNo));
+                }
+                if (as.status() == AfterSaleStatus.REFUNDED) {
+                    return support.loadDetail(pool, scope.tenantId(), as, false);
+                }
+                if (as.status() != AfterSaleStatus.REFUNDING) {
+                    return Future.failedFuture(new MallException(
+                            MallErrorCode.AFTER_SALE_STATE_CONFLICT, "status",
+                            "System refund requires REFUNDING status; current=" + as.status()));
+                }
+                return refundExecutor.executeRefundStages2And3(scope, normalizedNo);
+            });
+        });
     }
 
     @Override

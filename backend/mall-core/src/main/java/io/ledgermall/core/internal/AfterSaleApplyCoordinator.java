@@ -136,6 +136,165 @@ final class AfterSaleApplyCoordinator {
         });
     }
 
+    Future<AfterSaleDetail> applySystemRefund(MallScope scope, long memberId, String rawOrderNo,
+                                              String rawReasonCode, String rawDescription,
+                                              String rawIdempotencyKey, boolean restockOnRefund) {
+        return checked(() -> {
+            require(scope != null, "scope", "scope is required");
+            require(memberId > 0, "memberId", "memberId must be positive");
+            String orderNo = requireNonBlank(rawOrderNo, "orderNo", 64);
+            String reasonCode = requireNonBlank(rawReasonCode, "reasonCode", 64);
+            String description = normalizeOptional(rawDescription, "description", 500);
+            String idempotencyKey = requireNonBlank(rawIdempotencyKey, "idempotencyKey", 128);
+            return repository.findByIdempotencyKey(pool, scope.tenantId(), memberId, idempotencyKey)
+                    .compose(existing -> {
+                        if (existing != null) {
+                            return support.loadDetail(pool, scope.tenantId(), existing, false);
+                        }
+                        String afterSaleNo = idGenerator.nextId("AS");
+                        String refundNo = "RF" + afterSaleNo;
+                        return pool.withTransaction(conn ->
+                                orderRepository.lockOrderByNo(conn, scope.tenantId(), orderNo).compose(order -> {
+                                    if (order == null || order.memberId() != memberId) {
+                                        return Future.failedFuture(new MallException(
+                                                MallErrorCode.ORDER_NOT_FOUND, "orderNo",
+                                                "Order not found: " + orderNo));
+                                    }
+                                    if (order.status() != OrderStatus.PAID
+                                            && order.status() != OrderStatus.PARTIALLY_SHIPPED
+                                            && order.status() != OrderStatus.SHIPPED
+                                            && order.status() != OrderStatus.COMPLETED) {
+                                        return Future.failedFuture(new MallException(
+                                                MallErrorCode.ORDER_STATE_CONFLICT, "status",
+                                                "System refund cannot be applied in order status " + order.status()));
+                                    }
+                                    return orderRepository.lockItemsByOrderId(conn, scope.tenantId(), order.id())
+                                            .compose(orderItems -> repository.findNonRejectedByOrderId(
+                                                            conn, scope.tenantId(), order.id())
+                                                    .compose(existingAsList -> {
+                                                        List<Long> existingAsIds = existingAsList.stream()
+                                                                .map(AfterSale::id).toList();
+                                                        return repository.findItemsByAfterSaleIds(
+                                                                        conn, scope.tenantId(), existingAsIds)
+                                                                .compose(existingAsItems -> executeSystemRefundInsideTx(
+                                                                        conn, scope, memberId, order, orderItems,
+                                                                        afterSaleNo, refundNo, idempotencyKey,
+                                                                        reasonCode, description, restockOnRefund,
+                                                                        existingAsList, existingAsItems));
+                                                    }));
+                                }))
+                                .recover(cause -> {
+                                    if (cause instanceof DuplicateAfterSaleIdemSignal) {
+                                        return repository.findByIdempotencyKey(
+                                                        pool, scope.tenantId(), memberId, idempotencyKey)
+                                                .compose(replayed -> replayed == null
+                                                        ? Future.failedFuture(new MallException(
+                                                                MallErrorCode.CONFLICT, "idempotencyKey",
+                                                                "Idempotent replay conflict for key: "
+                                                                        + idempotencyKey))
+                                                        : support.loadDetail(
+                                                                pool, scope.tenantId(), replayed, false));
+                                    }
+                                    return Future.failedFuture(cause);
+                                });
+                    });
+        });
+    }
+
+    private Future<AfterSaleDetail> executeSystemRefundInsideTx(
+            SqlConnection conn, MallScope scope, long memberId, MallOrder order, List<OrderItem> orderItems,
+            String afterSaleNo, String refundNo, String idempotencyKey, String reasonCode,
+            String description, boolean restockOnRefund, List<AfterSale> existingAsList,
+            List<AfterSaleItem> existingAsItems) {
+        var asById = new LinkedHashMap<Long, AfterSale>();
+        long inFlightShipping = 0L;
+        for (AfterSale as : existingAsList) {
+            asById.put(as.id(), as);
+            if (as.status() != AfterSaleStatus.REFUNDED) {
+                inFlightShipping = Math.addExact(inFlightShipping, as.refundShippingCents());
+            }
+        }
+        long refundableShipping = Math.max(0L,
+                Math.subtractExact(order.shippingAmountCents(),
+                        Math.addExact(order.shippingRefundedCents(), inFlightShipping)));
+
+        var inFlightQtyByItem = new LinkedHashMap<Long, Integer>();
+        var inFlightBuyerByItem = new LinkedHashMap<Long, Long>();
+        var inFlightPlatPromoByItem = new LinkedHashMap<Long, Long>();
+        var inFlightMchPromoByItem = new LinkedHashMap<Long, Long>();
+        for (AfterSaleItem asi : existingAsItems) {
+            AfterSale parent = asById.get(asi.afterSaleId());
+            if (parent == null || parent.status() == AfterSaleStatus.REFUNDED) {
+                continue;
+            }
+            inFlightQtyByItem.merge(asi.orderItemId(), asi.quantity(), Integer::sum);
+            inFlightBuyerByItem.merge(asi.orderItemId(), asi.refundBuyerCents(), Math::addExact);
+            inFlightPlatPromoByItem.merge(asi.orderItemId(), asi.refundPlatformPromoCents(), Math::addExact);
+            inFlightMchPromoByItem.merge(asi.orderItemId(), asi.refundMerchantPromoCents(), Math::addExact);
+        }
+
+        var sortedItems = new java.util.ArrayList<OrderItem>(orderItems);
+        sortedItems.sort(Comparator.comparingLong(OrderItem::id));
+        var computedLines = new ArrayList<ComputedApplyLine>(sortedItems.size());
+        long refundGoodsCents = 0L;
+        long refundPlatformPromoCents = 0L;
+        long refundMerchantPromoCents = 0L;
+        for (OrderItem oi : sortedItems) {
+            int priorQty = Math.addExact(oi.refundedQty(), inFlightQtyByItem.getOrDefault(oi.id(), 0));
+            int reqQty = oi.quantity() - priorQty;
+            if (reqQty <= 0) {
+                continue;
+            }
+            long priorBuyer = Math.addExact(oi.refundedAmountCents(),
+                    inFlightBuyerByItem.getOrDefault(oi.id(), 0L));
+            long priorPlatPromo = Math.addExact(oi.refundedPlatformDiscountCents(),
+                    inFlightPlatPromoByItem.getOrDefault(oi.id(), 0L));
+            long priorMchPromo = Math.addExact(oi.refundedMerchantDiscountCents(),
+                    inFlightMchPromoByItem.getOrDefault(oi.id(), 0L));
+            LineRefundAmounts amounts = AfterSaleRefundCalculator.allocateLine(
+                    oi.payableAmountCents(), oi.platformDiscountCents(), oi.merchantDiscountCents(),
+                    oi.quantity(), priorQty, reqQty, priorBuyer, priorPlatPromo, priorMchPromo);
+            refundGoodsCents = Math.addExact(refundGoodsCents, amounts.refundBuyerCents());
+            refundPlatformPromoCents = Math.addExact(refundPlatformPromoCents, amounts.refundPlatformPromoCents());
+            refundMerchantPromoCents = Math.addExact(refundMerchantPromoCents, amounts.refundMerchantPromoCents());
+            computedLines.add(new ComputedApplyLine(
+                    oi, reqQty, amounts.refundBuyerCents(),
+                    amounts.refundPlatformPromoCents(), amounts.refundMerchantPromoCents()));
+        }
+        long refundBuyerCents = Math.addExact(refundGoodsCents, refundableShipping);
+        long finalRefundGoods = refundGoodsCents;
+        long finalRefundPlatPromo = refundPlatformPromoCents;
+        long finalRefundMchPromo = refundMerchantPromoCents;
+        boolean settledSnapshot = order.status() == OrderStatus.COMPLETED;
+
+        return repository.insertAfterSale(
+                        conn, scope.tenantId(), afterSaleNo, idempotencyKey, order.id(),
+                        order.orderNo(), order.payOrderNo(), memberId, order.merchantId(),
+                        AfterSaleType.REFUND_ONLY, AfterSaleStatus.REFUNDING, reasonCode, description,
+                        List.of(), settledSnapshot, finalRefundGoods, refundableShipping, refundBuyerCents,
+                        finalRefundPlatPromo, finalRefundMchPromo, restockOnRefund, null)
+                .compose(afterSale -> repository.updateRefundNo(conn, scope.tenantId(), afterSale.id(), refundNo)
+                        .compose(ignored -> {
+                            Future<Void> itemChain = Future.succeededFuture();
+                            for (ComputedApplyLine line : computedLines) {
+                                itemChain = itemChain.compose(v -> repository.insertAfterSaleItem(
+                                        conn, scope.tenantId(), afterSale.id(), afterSaleNo,
+                                        order.id(), line.orderItem().id(), line.orderItem().skuId(),
+                                        line.quantity(), line.refundBuyerCents(),
+                                        line.refundPlatformPromoCents(),
+                                        line.refundMerchantPromoCents()).mapEmpty());
+                            }
+                            return itemChain
+                                    .compose(v -> repository.insertLog(
+                                            conn, scope.tenantId(), afterSale.id(), afterSaleNo,
+                                            null, AfterSaleStatus.REFUNDING, "SYSTEM_REFUND",
+                                            AfterSaleActorType.SYSTEM, null, description))
+                                    .compose(v -> repository.findById(conn, scope.tenantId(), afterSale.id()))
+                                    .compose(updated -> support.loadDetail(
+                                            conn, scope.tenantId(), updated, false));
+                        }));
+    }
+
     private static List<String> validateEvidenceUrls(List<String> raw) {
         if (raw == null || raw.isEmpty()) {
             return List.of();

@@ -133,6 +133,15 @@ final class AfterSaleRepository {
                 .compose(res -> findById(conn, tenantId, insertedId(res)));
     }
 
+    Future<Void> updateRefundNo(SqlConnection conn, String tenantId, long afterSaleId, String refundNo) {
+        return query(conn, """
+                UPDATE mall_after_sale
+                SET refund_no = COALESCE(?, refund_no),
+                    updated_at = UTC_TIMESTAMP(3)
+                WHERE tenant_id = ? AND id = ?
+                """, refundNo, tenantId, afterSaleId).mapEmpty();
+    }
+
     Future<AfterSaleItem> insertAfterSaleItem(SqlConnection conn, String tenantId, long afterSaleId,
                                               String afterSaleNo, long orderId, long orderItemId, long skuId,
                                               int quantity, long refundBuyerCents,

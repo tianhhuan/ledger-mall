@@ -4,5 +4,8 @@ public enum GroupBuyParticipantStatus {
     RESERVED,
     PAID,
     SUCCESS,
-    RELEASED
+    RELEASED,
+    REFUNDING,
+    REFUNDED,
+    REFUND_FAILED
 }

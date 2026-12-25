@@ -326,8 +326,6 @@ public final class MallExtension implements AdminExtension {
 
         var seckillService = SeckillService.create(pool, scopePolicy, seckillLuaPort, orderService, metrics);
         context.registerService(SeckillService.class, seckillService);
-        var groupBuyService = GroupBuyService.create(pool, scopePolicy, orderService);
-        context.registerService(GroupBuyService.class, groupBuyService);
 
         var opsConfigService = OpsConfigService.create(pool);
         context.registerService(OpsConfigService.class, opsConfigService);
@@ -355,6 +353,9 @@ public final class MallExtension implements AdminExtension {
                 afterSaleTimeoutOverrideSeconds, lifecycleHook, autoConfirmSeconds, merchantDebtHook,
                 pointsDeductionPort, distributionService, metrics);
         context.registerService(AfterSaleService.class, afterSaleService);
+        var groupBuyService = GroupBuyService.create(
+                pool, scopePolicy, orderService, afterSaleService, outboxPort);
+        context.registerService(GroupBuyService.class, groupBuyService);
 
         boolean reconcileEnabled = parseBooleanSetting(context, OPS_RECONCILE_ENABLED_KEY, true);
         long reconcileIntervalSeconds = parsePositiveLongSetting(
@@ -499,6 +500,9 @@ public final class MallExtension implements AdminExtension {
                 new MallOrderAutoReviewOutboxHandler(productReviewService));
         context.registerOutboxHandler(AfterSaleService.TOPIC_MERCHANT_TIMEOUT,
                 new MallAfterSaleTimeoutOutboxHandler(afterSaleService));
+        var groupBuyOutboxHandler = new MallGroupBuyOutboxHandler(groupBuyService);
+        context.registerOutboxHandler(GroupBuyService.TOPIC_GROUP_BUY_EXPIRE, groupBuyOutboxHandler);
+        context.registerOutboxHandler(GroupBuyService.TOPIC_GROUP_BUY_FAILED, groupBuyOutboxHandler);
         context.registerOutboxHandler(DistributionService.TOPIC_DISTRIBUTION_THAW,
                 new MallDistributionThawOutboxHandler(distributionService));
         ProductSearchSupport searchSupport = context.requireService(ProductSearchSupport.class);
@@ -542,8 +546,8 @@ public final class MallExtension implements AdminExtension {
         long compensateIntervalSeconds = parsePositiveLongSetting(
                 context, PAYMENT_COMPENSATE_INTERVAL_SECONDS_KEY, 60L);
         this.compensatorService = new MallPaymentCompensatorService(
-                vertx, redis, redisPrefix, orderService, afterSaleService, payoutCompensatorHook,
-                compensateEnabled, compensateIntervalSeconds);
+                vertx, redis, redisPrefix, orderService, afterSaleService, groupBuyService,
+                payoutCompensatorHook, compensateEnabled, compensateIntervalSeconds);
         context.registerService(MallPaymentCompensatorService.class, compensatorService);
         compensatorService.start();
 

@@ -44,19 +44,24 @@ final class GroupBuyRepository {
     private static final String GROUP_COLUMNS = """
             id, tenant_id, group_no, activity_id, item_id, merchant_id, sku_id,
             leader_member_id, required_members, joined_members, paid_members,
-            status, expires_at, succeeded_at, version, created_at, updated_at
+            status, expires_at, succeeded_at, failed_at, failure_reason,
+            version, created_at, updated_at
             """;
 
     private static final String PARTICIPANT_COLUMNS = """
             id, tenant_id, group_id, group_no, activity_id, item_id, member_id,
             pay_order_no, quantity, unit_price_cents, is_leader, status,
-            paid_at, released_at, release_reason, created_at, updated_at
+            paid_at, released_at, release_reason, after_sale_no, refunded_at,
+            refund_failure_reason, created_at, updated_at
             """;
 
     record SkuInfo(long skuId, long spuId, long merchantId,
                    String skuStatus, String saleStatus, String auditStatus) {}
 
     record GroupAllocation(GroupBuyGroup group, GroupBuyParticipant participant) {}
+
+    record ConfirmPaidResult(GroupBuyParticipant participant, GroupBuyGroup group,
+                             boolean groupFailedNow, boolean latePaidOnFailed) {}
 
     Future<SkuInfo> findSkuInfo(SqlClient client, String tenantId, long skuId) {
         return first(client, """
@@ -521,14 +526,15 @@ final class GroupBuyRepository {
                 """, tenantId, groupId).map(rs -> rows(rs, GroupBuyRepository::mapParticipant));
     }
 
-    Future<GroupBuyParticipant> confirmParticipantPaid(SqlConnection conn, String tenantId, String payOrderNo) {
+    Future<ConfirmPaidResult> confirmParticipantPaid(SqlConnection conn, String tenantId, String payOrderNo) {
         return lockParticipantByPayOrderNo(conn, tenantId, payOrderNo).compose(participant -> {
             if (participant == null) {
-                return Future.succeededFuture(null);
+                return Future.succeededFuture(new ConfirmPaidResult(null, null, false, false));
             }
             if (participant.status() == GroupBuyParticipantStatus.PAID
                     || participant.status() == GroupBuyParticipantStatus.SUCCESS) {
-                return Future.succeededFuture(participant);
+                return findGroupById(conn, tenantId, participant.groupId())
+                        .map(group -> new ConfirmPaidResult(participant, group, false, false));
             }
             if (participant.status() != GroupBuyParticipantStatus.RESERVED) {
                 return Future.failedFuture(new MallException(
@@ -547,11 +553,32 @@ final class GroupBuyRepository {
                                     MallErrorCode.GROUP_BUY_GROUP_NOT_FOUND, "groupId",
                                     "Group-buy group not found: " + participant.groupId()));
                         }
-                        if (group.status() != GroupBuyGroupStatus.PENDING) {
-                            return finalizeLateParticipant(conn, tenantId, participant, group);
+                        if (group.status() == GroupBuyGroupStatus.SUCCESS) {
+                            return markParticipantSuccess(conn, tenantId, participant.id()).compose(done ->
+                                    findGroupById(conn, tenantId, group.id())
+                                            .map(g -> new ConfirmPaidResult(done, g, false, false)));
+                        }
+                        if (group.status() == GroupBuyGroupStatus.FAILED) {
+                            return findParticipantByPayOrderNo(conn, tenantId, payOrderNo)
+                                    .map(paid -> new ConfirmPaidResult(paid, group, false, true));
                         }
                         if (!Instant.now().isBefore(group.expiresAt())) {
-                            return findParticipantByPayOrderNo(conn, tenantId, payOrderNo);
+                            // Payment arrived at/after expiry: close the group FAILED and flag the late
+                            // payment for system refund without counting it toward group success.
+                            return query(conn, """
+                                            UPDATE mall_group_buy_group
+                                            SET status = 'FAILED',
+                                                failed_at = UTC_TIMESTAMP(3),
+                                                failure_reason = 'GROUP_BUY_EXPIRED',
+                                                version = version + 1,
+                                                updated_at = UTC_TIMESTAMP(3)
+                                            WHERE tenant_id = ? AND id = ? AND status = 'PENDING'
+                                            """, tenantId, group.id())
+                                    .compose(rows -> findGroupById(conn, tenantId, group.id())
+                                            .compose(updatedGroup -> findParticipantByPayOrderNo(
+                                                            conn, tenantId, payOrderNo)
+                                                    .map(paid -> new ConfirmPaidResult(
+                                                            paid, updatedGroup, rows.rowCount() > 0, true))));
                         }
                         return query(conn, """
                                         UPDATE mall_group_buy_group
@@ -563,11 +590,18 @@ final class GroupBuyRepository {
                                         """, tenantId, group.id())
                                 .compose(rows -> {
                                     if (rows.rowCount() <= 0) {
-                                        return findParticipantByPayOrderNo(conn, tenantId, payOrderNo);
+                                        return findGroupById(conn, tenantId, group.id())
+                                                .compose(current -> findParticipantByPayOrderNo(
+                                                                conn, tenantId, payOrderNo)
+                                                        .map(paid -> new ConfirmPaidResult(
+                                                                paid, current,
+                                                                current.status() == GroupBuyGroupStatus.FAILED,
+                                                                current.status() == GroupBuyGroupStatus.FAILED)));
                                     }
                                     return findGroupById(conn, tenantId, group.id()).compose(updated -> {
                                         if (updated.paidMembers() < updated.requiredMembers()) {
-                                            return Future.succeededFuture();
+                                            return findParticipantByPayOrderNo(conn, tenantId, payOrderNo)
+                                                    .map(paid -> new ConfirmPaidResult(paid, updated, false, false));
                                         }
                                         return query(conn, """
                                                         UPDATE mall_group_buy_group
@@ -583,26 +617,29 @@ final class GroupBuyRepository {
                                                                 UPDATE mall_group_buy_participant
                                                                 SET status = 'SUCCESS', updated_at = UTC_TIMESTAMP(3)
                                                                 WHERE tenant_id = ? AND group_id = ? AND status = 'PAID'
-                                                                """, tenantId, updated.id()).mapEmpty());
+                                                                """, tenantId, updated.id()).mapEmpty())
+                                                .compose(ignored -> findGroupById(conn, tenantId, updated.id()))
+                                                .compose(finalGroup -> findParticipantByPayOrderNo(
+                                                                conn, tenantId, payOrderNo)
+                                                        .map(paid -> new ConfirmPaidResult(
+                                                                paid, finalGroup, false, false)));
                                     });
-                                })
-                                .compose(ignored -> findParticipantByPayOrderNo(conn, tenantId, payOrderNo));
+                                });
                     });
         });
     }
 
-    private Future<GroupBuyParticipant> finalizeLateParticipant(SqlConnection conn, String tenantId,
-                                                                GroupBuyParticipant participant,
-                                                                GroupBuyGroup group) {
-        if (group.status() == GroupBuyGroupStatus.SUCCESS) {
-            return query(conn, """
-                            UPDATE mall_group_buy_participant
-                            SET status = 'SUCCESS', updated_at = UTC_TIMESTAMP(3)
-                            WHERE tenant_id = ? AND id = ? AND status = 'PAID'
-                            """, tenantId, participant.id())
-                    .compose(ignored -> findParticipantByPayOrderNo(conn, tenantId, participant.payOrderNo()));
-        }
-        return findParticipantByPayOrderNo(conn, tenantId, participant.payOrderNo());
+    private Future<GroupBuyParticipant> markParticipantSuccess(SqlConnection conn, String tenantId,
+                                                               long participantId) {
+        return query(conn, """
+                        UPDATE mall_group_buy_participant
+                        SET status = 'SUCCESS', updated_at = UTC_TIMESTAMP(3)
+                        WHERE tenant_id = ? AND id = ? AND status = 'PAID'
+                        """, tenantId, participantId)
+                .compose(ignored -> first(conn, "SELECT " + PARTICIPANT_COLUMNS
+                                + " FROM mall_group_buy_participant WHERE tenant_id = ? AND id = ?",
+                        tenantId, participantId))
+                .map(row -> row == null ? null : mapParticipant(row));
     }
 
     Future<Boolean> releaseParticipantOnClose(SqlConnection conn, String tenantId, String payOrderNo,
@@ -619,17 +656,6 @@ final class GroupBuyRepository {
                     if (group == null) {
                         return Future.succeededFuture(false);
                     }
-                    if (group.status() != GroupBuyGroupStatus.PENDING) {
-                        return query(conn, """
-                                        UPDATE mall_group_buy_participant
-                                        SET status = 'RELEASED',
-                                            released_at = UTC_TIMESTAMP(3),
-                                            release_reason = ?,
-                                            updated_at = UTC_TIMESTAMP(3)
-                                        WHERE tenant_id = ? AND id = ? AND status = 'RESERVED'
-                                        """, releaseReason, tenantId, participant.id())
-                                .map(res -> res.rowCount() > 0);
-                    }
                     return query(conn, """
                                     UPDATE mall_group_buy_participant
                                     SET status = 'RELEASED',
@@ -642,25 +668,152 @@ final class GroupBuyRepository {
                                 if (res.rowCount() <= 0) {
                                     return Future.succeededFuture(false);
                                 }
-                                return query(conn, """
+                                Future<Void> groupUpdate = group.status() == GroupBuyGroupStatus.PENDING
+                                        ? query(conn, """
                                                 UPDATE mall_group_buy_group
                                                 SET joined_members = GREATEST(0, joined_members - 1),
                                                     version = version + 1,
                                                     updated_at = UTC_TIMESTAMP(3)
                                                 WHERE tenant_id = ? AND id = ? AND status = 'PENDING'
-                                                """, tenantId, group.id())
-                                        .compose(ignored -> query(conn, """
-                                                        UPDATE mall_group_buy_item
-                                                        SET remaining_stock = LEAST(total_stock, remaining_stock + ?),
-                                                            version = version + 1,
-                                                            updated_at = UTC_TIMESTAMP(3)
-                                                        WHERE tenant_id = ? AND id = ?
-                                                        """, participant.quantity(), tenantId, participant.itemId()))
+                                                """, tenantId, group.id()).mapEmpty()
+                                        : Future.succeededFuture();
+                                return groupUpdate.compose(ignored -> query(conn, """
+                                                UPDATE mall_group_buy_item
+                                                SET remaining_stock = LEAST(total_stock, remaining_stock + ?),
+                                                    version = version + 1,
+                                                    updated_at = UTC_TIMESTAMP(3)
+                                                WHERE tenant_id = ? AND id = ?
+                                                """, participant.quantity(), tenantId, participant.itemId()))
                                         .map(v -> true);
                             });
                 });
             });
         });
+    }
+
+    Future<List<Long>> listExpiredPendingGroupIds(SqlClient client, String tenantId, int limit) {
+        return query(client, """
+                SELECT id
+                FROM mall_group_buy_group
+                WHERE tenant_id = ? AND status = 'PENDING' AND expires_at <= UTC_TIMESTAMP(3)
+                ORDER BY expires_at ASC, id ASC
+                LIMIT ?
+                """, tenantId, limit).map(rs -> {
+            var ids = new ArrayList<Long>(rs.size());
+            rs.forEach(row -> ids.add(row.getLong("id")));
+            return ids;
+        });
+    }
+
+    Future<List<Long>> listFailedGroupIdsWithWork(SqlClient client, String tenantId, int limit) {
+        return query(client, """
+                SELECT g.id
+                FROM mall_group_buy_group g
+                WHERE g.tenant_id = ? AND g.status = 'FAILED'
+                  AND EXISTS (
+                      SELECT 1 FROM mall_group_buy_participant p
+                      WHERE p.tenant_id = g.tenant_id AND p.group_id = g.id
+                        AND p.status IN ('RESERVED', 'PAID', 'REFUNDING', 'REFUND_FAILED')
+                  )
+                ORDER BY g.id ASC
+                LIMIT ?
+                """, tenantId, limit).map(rs -> {
+            var ids = new ArrayList<Long>(rs.size());
+            rs.forEach(row -> ids.add(row.getLong("id")));
+            return ids;
+        });
+    }
+
+    Future<GroupBuyGroup> lockGroupByNo(SqlConnection conn, String tenantId, String groupNo) {
+        return first(conn, "SELECT " + GROUP_COLUMNS
+                        + " FROM mall_group_buy_group WHERE tenant_id = ? AND group_no = ? FOR UPDATE",
+                tenantId, groupNo).map(row -> row == null ? null : mapGroup(row));
+    }
+
+    Future<Boolean> markGroupFailed(SqlConnection conn, String tenantId, long groupId, String failureReason) {
+        return query(conn, """
+                UPDATE mall_group_buy_group
+                SET status = 'FAILED',
+                    failed_at = UTC_TIMESTAMP(3),
+                    failure_reason = ?,
+                    version = version + 1,
+                    updated_at = UTC_TIMESTAMP(3)
+                WHERE tenant_id = ? AND id = ? AND status = 'PENDING'
+                """, failureReason, tenantId, groupId).map(rows -> rows.rowCount() > 0);
+    }
+
+    Future<GroupBuyParticipant> findParticipantById(SqlClient client, String tenantId, long participantId) {
+        return first(client, "SELECT " + PARTICIPANT_COLUMNS
+                        + " FROM mall_group_buy_participant WHERE tenant_id = ? AND id = ?",
+                tenantId, participantId).map(row -> row == null ? null : mapParticipant(row));
+    }
+
+    Future<GroupBuyParticipant> lockParticipantById(SqlConnection conn, String tenantId, long participantId) {
+        return first(conn, "SELECT " + PARTICIPANT_COLUMNS
+                        + " FROM mall_group_buy_participant WHERE tenant_id = ? AND id = ? FOR UPDATE",
+                tenantId, participantId).map(row -> row == null ? null : mapParticipant(row));
+    }
+
+    Future<GroupBuyParticipant> beginParticipantRefund(SqlConnection conn, String tenantId, long participantId) {
+        return lockParticipantById(conn, tenantId, participantId).compose(participant -> {
+            if (participant == null || participant.status() != GroupBuyParticipantStatus.PAID) {
+                return Future.succeededFuture(participant);
+            }
+            return lockItemPlain(conn, tenantId, participant.itemId()).compose(item -> {
+                if (item == null) {
+                    return Future.failedFuture(new MallException(
+                            MallErrorCode.GROUP_BUY_ITEM_NOT_FOUND, "itemId",
+                            "Group-buy item not found: " + participant.itemId()));
+                }
+                return query(conn, """
+                                UPDATE mall_group_buy_participant
+                                SET status = 'REFUNDING',
+                                    refund_failure_reason = NULL,
+                                    updated_at = UTC_TIMESTAMP(3)
+                                WHERE tenant_id = ? AND id = ? AND status = 'PAID'
+                                """, tenantId, participant.id())
+                        .compose(rows -> rows.rowCount() <= 0
+                                ? findParticipantById(conn, tenantId, participant.id())
+                                : query(conn, """
+                                                UPDATE mall_group_buy_item
+                                                SET remaining_stock = LEAST(total_stock, remaining_stock + ?),
+                                                    version = version + 1,
+                                                    updated_at = UTC_TIMESTAMP(3)
+                                                WHERE tenant_id = ? AND id = ?
+                                                """, participant.quantity(), tenantId, participant.itemId())
+                                        .compose(ignored -> findParticipantById(
+                                                conn, tenantId, participant.id())));
+            });
+        });
+    }
+
+    Future<Void> updateParticipantRefundState(SqlClient client, String tenantId, long participantId,
+                                              GroupBuyParticipantStatus status, String afterSaleNo,
+                                              String refundFailureReason) {
+        String cleanReason = refundFailureReason == null ? null
+                : refundFailureReason.length() > 500
+                ? refundFailureReason.substring(0, 500) : refundFailureReason;
+        return query(client, """
+                UPDATE mall_group_buy_participant
+                SET status = ?,
+                    after_sale_no = COALESCE(?, after_sale_no),
+                    refunded_at = CASE WHEN ? = 'REFUNDED' THEN UTC_TIMESTAMP(3) ELSE refunded_at END,
+                    refund_failure_reason = ?,
+                    updated_at = UTC_TIMESTAMP(3)
+                WHERE tenant_id = ? AND id = ?
+                  AND status IN ('PAID', 'REFUNDING', 'REFUND_FAILED', 'REFUNDED')
+                  AND (status <> 'REFUNDED' OR ? = 'REFUNDED')
+                """, status.name(), afterSaleNo, status.name(), cleanReason,
+                tenantId, participantId, status.name()).mapEmpty();
+    }
+
+    Future<String> findOrderNoByPayOrderNo(SqlClient client, String tenantId, String payOrderNo) {
+        return first(client, """
+                SELECT order_no
+                FROM mall_order
+                WHERE tenant_id = ? AND pay_order_no = ?
+                ORDER BY id ASC LIMIT 1
+                """, tenantId, payOrderNo).map(row -> row == null ? null : row.getString("order_no"));
     }
 
     private static GroupBuyActivity mapActivity(Row row) {
@@ -718,6 +871,8 @@ final class GroupBuyRepository {
                 GroupBuyGroupStatus.valueOf(row.getString("status")),
                 instant(row, "expires_at"),
                 instant(row, "succeeded_at"),
+                instant(row, "failed_at"),
+                row.getString("failure_reason"),
                 row.getLong("version"),
                 instant(row, "created_at"),
                 instant(row, "updated_at"));
@@ -740,6 +895,9 @@ final class GroupBuyRepository {
                 instant(row, "paid_at"),
                 instant(row, "released_at"),
                 row.getString("release_reason"),
+                row.getString("after_sale_no"),
+                instant(row, "refunded_at"),
+                row.getString("refund_failure_reason"),
                 instant(row, "created_at"),
                 instant(row, "updated_at"));
     }
