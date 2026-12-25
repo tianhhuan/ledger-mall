@@ -2,6 +2,7 @@ package io.ledgermall.core.internal;
 
 import io.ledgermall.core.error.MallErrorCode;
 import io.ledgermall.core.error.MallException;
+import io.ledgermall.core.model.GroupBuyCheckoutPlan;
 import io.ledgermall.core.model.MallOrder;
 import io.ledgermall.core.model.MemberAddress;
 import io.ledgermall.core.model.OrderDetail;
@@ -242,7 +243,8 @@ final class OrderSupport {
 
     record CheckoutPlan(OrderPreviewResult preview, List<UserCoupon> coupons,
                         Map<Long, List<StackedLayerAllocation>> layerAllocationsBySku,
-                        SeckillCheckoutPlan seckillPlan) {}
+                        SeckillCheckoutPlan seckillPlan,
+                        GroupBuyCheckoutPlan groupBuyPlan) {}
 
     record AddressSnapshot(
             Long addressId,

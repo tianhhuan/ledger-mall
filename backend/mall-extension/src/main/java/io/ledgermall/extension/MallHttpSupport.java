@@ -317,6 +317,8 @@ final class MallHttpSupport {
                         ADDRESS_NOT_FOUND, MEDIA_NOT_FOUND, GUARANTEE_NOT_FOUND, REVIEW_NOT_FOUND,
                         NOTIFICATION_NOT_FOUND,
                         SECKILL_ACTIVITY_NOT_FOUND, SECKILL_ITEM_NOT_FOUND,
+                        GROUP_BUY_ACTIVITY_NOT_FOUND, GROUP_BUY_ITEM_NOT_FOUND,
+                        GROUP_BUY_GROUP_NOT_FOUND,
                         OPS_SLOT_NOT_FOUND, AGREEMENT_NOT_FOUND,
                         INVOICE_TITLE_NOT_FOUND, INVOICE_NOT_FOUND ->
                         new ApiException(404, "MALL_" + mall.code().name(), mall.getMessage());
@@ -336,6 +338,10 @@ final class MallHttpSupport {
                         INVOICE_ALREADY_EXISTS, INVOICE_STATE_CONFLICT, INVOICE_AMOUNT_EXCEEDED,
                         SECKILL_NOT_ACTIVE, SECKILL_ONCE_LIMIT_EXCEEDED, SECKILL_USER_LIMIT_EXCEEDED,
                         SECKILL_OUT_OF_STOCK, SECKILL_PROMO_NOT_ALLOWED,
+                        GROUP_BUY_NOT_ACTIVE, GROUP_BUY_ENTRY_DISABLED, GROUP_BUY_GROUP_CLOSED,
+                        GROUP_BUY_GROUP_FULL, GROUP_BUY_GROUP_EXPIRED, GROUP_BUY_ALREADY_JOINED,
+                        GROUP_BUY_LIMIT_EXCEEDED, GROUP_BUY_OUT_OF_STOCK, GROUP_BUY_NOT_READY,
+                        GROUP_BUY_PROMO_NOT_ALLOWED,
                         DISTRIBUTION_SELF_REFERRAL, DISTRIBUTION_CYCLE_DETECTED,
                         DISTRIBUTION_REFERRER_ALREADY_BOUND, CONFLICT ->
                         new ApiException(409, "MALL_" + mall.code().name(), mall.getMessage());

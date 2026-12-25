@@ -6,8 +6,13 @@ import io.ledgermall.core.error.MallErrorCode;
 import io.ledgermall.core.error.MallException;
 import io.ledgermall.core.internal.OrderRepository.SkuSnapshot;
 import io.ledgermall.core.internal.OrderSupport.CheckoutPlan;
+import io.ledgermall.core.model.GroupBuyActivity;
 import io.ledgermall.core.internal.OrderSupport.SeckillCheckoutPlan;
 import io.ledgermall.core.internal.OrderSupport.SeckillLinePlan;
+import io.ledgermall.core.model.GroupBuyActivityStatus;
+import io.ledgermall.core.model.GroupBuyCheckoutPlan;
+import io.ledgermall.core.model.GroupBuyItem;
+import io.ledgermall.core.model.GroupBuyItemStatus;
 import io.ledgermall.core.model.ItemType;
 import io.ledgermall.core.model.MallScope;
 import io.ledgermall.core.model.OrderPreviewGroup;
@@ -72,6 +77,7 @@ final class OrderPricingPlanner {
     private final CouponRepository couponRepository;
     private final ShippingTemplateRepository shippingTemplateRepository;
     private final SeckillRepository seckillRepository;
+    private final GroupBuyRepository groupBuyRepository;
     private final OrderSupport support;
 
     OrderPricingPlanner(Pool pool,
@@ -83,6 +89,7 @@ final class OrderPricingPlanner {
                         CouponRepository couponRepository,
                         ShippingTemplateRepository shippingTemplateRepository,
                         SeckillRepository seckillRepository,
+                        GroupBuyRepository groupBuyRepository,
                         OrderSupport support) {
         this.pool = pool;
         this.governancePolicy = governancePolicy;
@@ -93,6 +100,7 @@ final class OrderPricingPlanner {
         this.couponRepository = couponRepository;
         this.shippingTemplateRepository = shippingTemplateRepository;
         this.seckillRepository = seckillRepository;
+        this.groupBuyRepository = groupBuyRepository;
         this.support = support;
     }
 
@@ -106,13 +114,15 @@ final class OrderPricingPlanner {
                     null, null, null, null, null, null, explicitRegionCode, false)
                     .compose(snap -> buildCheckoutPlan(scope, memberId, command.items(), command.fromCart(),
                             command.couponNo(), command.couponNos(), command.pointsToUse(),
-                            command.seckillActivityId(), snap.candidateRegionCodes()).map(CheckoutPlan::preview));
+                            command.seckillActivityId(), null, null,
+                            snap.candidateRegionCodes()).map(CheckoutPlan::preview));
         });
     }
 
     Future<CheckoutPlan> buildCheckoutPlan(MallScope scope, long memberId, List<OrderLineInput> rawItems,
                                            boolean fromCart, String rawCouponNo, List<String> rawCouponNos,
                                            long pointsToUse, Long seckillActivityId,
+                                           Long groupBuyItemId, Long groupBuyGroupId,
                                            List<String> regionCodes) {
         if (pointsToUse < 0L) {
             return Future.failedFuture(new MallException(
@@ -141,7 +151,8 @@ final class OrderPricingPlanner {
                 return repository.findSkuSnapshots(pool, scope.tenantId(), skuIds)
                         .compose(snapshots -> evaluateAndPrice(
                                 scope, memberId, sortedInputs, snapshots, rawCouponNo, rawCouponNos,
-                                pointsToUse, seckillActivityId, regionCodes));
+                                pointsToUse, seckillActivityId, groupBuyItemId, groupBuyGroupId,
+                                regionCodes));
             });
         });
     }
@@ -149,10 +160,25 @@ final class OrderPricingPlanner {
     private Future<CheckoutPlan> evaluateAndPrice(MallScope scope, long memberId, List<OrderLineInput> sortedInputs,
                                                   Map<Long, SkuSnapshot> snapshots, String rawCouponNo,
                                                   List<String> rawCouponNos, long pointsToUse,
-                                                  Long seckillActivityId, List<String> regionCodes) {
+                                                  Long seckillActivityId, Long groupBuyItemId,
+                                                  Long groupBuyGroupId, List<String> regionCodes) {
+        if (seckillActivityId != null && groupBuyItemId != null) {
+            return Future.failedFuture(new MallException(
+                    MallErrorCode.INVALID_ARGUMENT, "groupBuyItemId",
+                    "Seckill and group-buy checkout modes cannot be combined"));
+        }
+        if (groupBuyItemId == null && groupBuyGroupId != null) {
+            return Future.failedFuture(new MallException(
+                    MallErrorCode.INVALID_ARGUMENT, "groupBuyItemId",
+                    "groupBuyItemId is required when joining a group-buy group"));
+        }
         if (seckillActivityId != null) {
             return evaluateSeckillAndPrice(scope, memberId, sortedInputs, snapshots,
                     rawCouponNo, rawCouponNos, pointsToUse, seckillActivityId, regionCodes);
+        }
+        if (groupBuyItemId != null) {
+            return evaluateGroupBuyAndPrice(scope, memberId, sortedInputs, snapshots,
+                    rawCouponNo, rawCouponNos, pointsToUse, groupBuyItemId, groupBuyGroupId, regionCodes);
         }
 
         var lineSpecs = new ArrayList<OrderLineSpec>(sortedInputs.size());
@@ -197,7 +223,7 @@ final class OrderPricingPlanner {
                                     .map(stacked -> assembleCheckoutPlan(
                                             splitPlan, snapshots, coupons, stacked.result(),
                                             stacked.pointsUsed(), stacked.pointsDiscountCents(),
-                                            null, templatesById, regionCodes)));
+                                            null, null, templatesById, regionCodes)));
                 }));
     }
 
@@ -288,9 +314,117 @@ final class OrderPricingPlanner {
                             .compose(templatesById -> orderSplitStrategy.split(scope, lineSpecs)
                                     .map(splitPlan -> assembleCheckoutPlan(
                                             splitPlan, snapshots, List.of(), null, 0L, 0L,
-                                            new SeckillCheckoutPlan(activity, reservedSeckillSpecs),
+                                            new SeckillCheckoutPlan(activity, reservedSeckillSpecs), null,
                                             templatesById, regionCodes)));
                 });
+    }
+
+    private Future<CheckoutPlan> evaluateGroupBuyAndPrice(MallScope scope, long memberId,
+                                                          List<OrderLineInput> sortedInputs,
+                                                          Map<Long, SkuSnapshot> snapshots,
+                                                          String rawCouponNo, List<String> rawCouponNos,
+                                                          long pointsToUse, long groupBuyItemId,
+                                                          Long groupBuyGroupId,
+                                                          List<String> regionCodes) {
+        if (groupBuyItemId <= 0L) {
+            return Future.failedFuture(new MallException(
+                    MallErrorCode.INVALID_ARGUMENT, "groupBuyItemId", "groupBuyItemId must be positive"));
+        }
+        if (sortedInputs.size() != 1) {
+            return Future.failedFuture(new MallException(
+                    MallErrorCode.INVALID_ARGUMENT, "items",
+                    "Group-buy orders must contain exactly one SKU line"));
+        }
+        if ((rawCouponNo != null && !rawCouponNo.isBlank())
+                || (rawCouponNos != null && rawCouponNos.stream().anyMatch(c -> c != null && !c.isBlank()))
+                || pointsToUse > 0L) {
+            return Future.failedFuture(new MallException(
+                    MallErrorCode.GROUP_BUY_PROMO_NOT_ALLOWED, "couponNo",
+                    "Group-buy orders cannot stack coupons or points"));
+        }
+        OrderLineInput input = sortedInputs.getFirst();
+        String tenantId = scope.tenantId();
+        return groupBuyRepository.findItemById(pool, tenantId, groupBuyItemId).compose(item -> {
+            if (item == null) {
+                return Future.failedFuture(new MallException(
+                        MallErrorCode.GROUP_BUY_ITEM_NOT_FOUND, "groupBuyItemId",
+                        "Group-buy item not found: " + groupBuyItemId));
+            }
+            if (item.status() != GroupBuyItemStatus.ACTIVE) {
+                return Future.failedFuture(new MallException(
+                        MallErrorCode.GROUP_BUY_ITEM_NOT_FOUND, "groupBuyItemId",
+                        "Group-buy item is not active: " + groupBuyItemId));
+            }
+            return groupBuyRepository.findActivityById(pool, tenantId, item.activityId()).compose(activity -> {
+                if (activity == null) {
+                    return Future.failedFuture(new MallException(
+                            MallErrorCode.GROUP_BUY_ACTIVITY_NOT_FOUND, "groupBuyItemId",
+                            "Group-buy activity not found for item: " + groupBuyItemId));
+                }
+                if (!activity.buyerEntryEnabled()) {
+                    return Future.failedFuture(new MallException(
+                            MallErrorCode.GROUP_BUY_ENTRY_DISABLED, "groupBuyItemId",
+                            "Group-buy buyer entry is disabled"));
+                }
+                Instant now = Instant.now();
+                if (activity.status() != GroupBuyActivityStatus.ACTIVE
+                        || now.isBefore(activity.startAt())
+                        || !now.isBefore(activity.endAt())) {
+                    return Future.failedFuture(new MallException(
+                            MallErrorCode.GROUP_BUY_NOT_ACTIVE, "groupBuyItemId",
+                            "Group-buy activity is not active: " + activity.id()));
+                }
+                if (input.skuId() != item.skuId()) {
+                    return Future.failedFuture(new MallException(
+                            MallErrorCode.INVALID_ARGUMENT, "items",
+                            "SKU does not match group-buy item: " + input.skuId()));
+                }
+                if (input.quantity() > item.purchaseLimit()) {
+                    return Future.failedFuture(new MallException(
+                            MallErrorCode.GROUP_BUY_LIMIT_EXCEEDED, "quantity",
+                            "Quantity " + input.quantity() + " exceeds purchaseLimit "
+                                    + item.purchaseLimit()));
+                }
+                SkuSnapshot snap = snapshots.get(input.skuId());
+                if (snap == null) {
+                    return Future.failedFuture(new MallException(
+                            MallErrorCode.SKU_NOT_FOUND, "skuId", "SKU not found: " + input.skuId()));
+                }
+                if (!"ACTIVE".equals(snap.skuStatus())
+                        || !"ON_SALE".equals(snap.saleStatus())
+                        || !"APPROVED".equals(snap.auditStatus())) {
+                    return Future.failedFuture(new MallException(
+                            MallErrorCode.PRODUCT_NOT_AVAILABLE, "skuId",
+                            "SKU is not available for purchase: " + input.skuId()));
+                }
+                if (snap.merchantId() != item.merchantId()) {
+                    return Future.failedFuture(new MallException(
+                            MallErrorCode.INVALID_ARGUMENT, "groupBuyItemId",
+                            "Group-buy item SKU does not belong to the configured merchant"));
+                }
+                long unitPrice = item.groupPriceCents();
+                long subtotal = Math.multiplyExact(unitPrice, (long) input.quantity());
+                var lineSpecs = List.of(new OrderLineSpec(
+                        snap.skuId(), snap.merchantId(), unitPrice, input.quantity(), subtotal));
+                var merchantIds = new TreeSet<Long>();
+                merchantIds.add(snap.merchantId());
+                var shippingTemplateIds = new TreeSet<Long>();
+                if (snap.itemType() == ItemType.PHYSICAL && snap.shippingTemplateId() != null) {
+                    shippingTemplateIds.add(snap.shippingTemplateId());
+                }
+                Future<Void> govChain = evaluateMerchantsGovernance(scope, merchantIds);
+                Future<Map<Long, ShippingTemplateDetail>> templatesFuture = shippingTemplateIds.isEmpty()
+                        ? Future.succeededFuture(Map.of())
+                        : shippingTemplateRepository.findDetailsByIds(pool, tenantId, shippingTemplateIds);
+                return govChain.compose(ignored -> templatesFuture)
+                        .compose(templatesById -> orderSplitStrategy.split(scope, lineSpecs)
+                                .map(splitPlan -> assembleCheckoutPlan(
+                                        splitPlan, snapshots, List.of(), null, 0L, 0L,
+                                        null, new GroupBuyCheckoutPlan(activity, item,
+                                                groupBuyGroupId, input.quantity(), unitPrice),
+                                        templatesById, regionCodes)));
+            });
+        });
     }
 
     private Future<Void> evaluateMerchantsGovernance(MallScope scope, TreeSet<Long> merchantIds) {
@@ -482,6 +616,7 @@ final class OrderPricingPlanner {
                                                      List<UserCoupon> coupons, StackedPromoResult promoResult,
                                                      long pointsUsed, long pointsDiscountCents,
                                                      SeckillCheckoutPlan seckillPlan,
+                                                     GroupBuyCheckoutPlan groupBuyPlan,
                                                      Map<Long, ShippingTemplateDetail> templatesById,
                                                      List<String> regionCodes) {
         var summaryBySku = new LinkedHashMap<Long, StackedLineSummary>();
@@ -554,7 +689,7 @@ final class OrderPricingPlanner {
                 DefaultOrderService.DEFAULT_CURRENCY, totalGoods, totalShipping, totalDiscount,
                 totalPlatformDiscount, totalMerchantDiscount, payAmount, primaryCouponNo, couponNos,
                 pointsUsed, pointsDiscountCents, previewGroups);
-        return new CheckoutPlan(preview, coupons, layerAllocsBySku, seckillPlan);
+        return new CheckoutPlan(preview, coupons, layerAllocsBySku, seckillPlan, groupBuyPlan);
     }
 
     private static List<OrderLineInput> validateAndSortInputs(List<OrderLineInput> inputs) {

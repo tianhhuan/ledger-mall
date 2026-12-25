@@ -3,6 +3,7 @@ package io.ledgermall.b2b2c;
 import io.ledgermall.core.service.AfterSaleService;
 import io.ledgermall.core.service.CouponService;
 import io.ledgermall.core.service.GuaranteeCatalogService;
+import io.ledgermall.core.service.GroupBuyService;
 import io.ledgermall.core.service.InventoryService;
 import io.ledgermall.core.service.InvoiceService;
 import io.ledgermall.core.service.LogisticsService;
@@ -56,6 +57,7 @@ final class B2b2cHttpHandlers {
                       ProductReviewService productReviewService,
                       MallAnalyticsService analyticsService,
                       SeckillService seckillService,
+                      GroupBuyService groupBuyService,
                       NotificationService notificationService,
                       InvoiceService invoiceService,
                       B2b2cLayoutHandlers layoutHandlers) {
@@ -77,7 +79,8 @@ final class B2b2cHttpHandlers {
                 shipmentService,
                 afterSaleService,
                 logisticsService,
-                seckillService);
+                seckillService,
+                groupBuyService);
         this.financeHandlers = new B2b2cFinanceHandlers(
                 settlementService,
                 withdrawalService,

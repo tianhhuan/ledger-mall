@@ -4,6 +4,12 @@ import io.ledgermall.core.model.DistributionModels.DistributionConfig;
 import io.ledgermall.core.model.DistributionModels.DistributionOrder;
 import io.ledgermall.core.model.DistributionModels.DistributorProfile;
 import io.ledgermall.core.model.FinancialOverview;
+import io.ledgermall.core.model.GroupBuyActivity;
+import io.ledgermall.core.model.GroupBuyActivityDetail;
+import io.ledgermall.core.model.GroupBuyGroup;
+import io.ledgermall.core.model.GroupBuyGroupDetail;
+import io.ledgermall.core.model.GroupBuyItem;
+import io.ledgermall.core.model.GroupBuyParticipant;
 import io.ledgermall.core.model.GuaranteeService;
 import io.ledgermall.core.model.InvoiceRequest;
 import io.ledgermall.core.model.MemberInvoiceTitle;
@@ -230,6 +236,142 @@ public final class MallCoreJson {
 
     public static String utc(Instant instant) {
         return UTC_MILLIS.format(instant.truncatedTo(ChronoUnit.MILLIS));
+    }
+
+    public static JsonObject groupBuyActivity(GroupBuyActivity act) {
+        return new JsonObject()
+                .put("id", Long.toUnsignedString(act.id()))
+                .put("tenantId", act.tenantId())
+                .put("merchantId", Long.toUnsignedString(act.merchantId()))
+                .put("title", act.title())
+                .put("startAt", utc(act.startAt()))
+                .put("endAt", utc(act.endAt()))
+                .put("buyerEntryEnabled", act.buyerEntryEnabled())
+                .put("status", act.status().name())
+                .put("version", act.version())
+                .put("createdAt", utc(act.createdAt()))
+                .put("updatedAt", utc(act.updatedAt()));
+    }
+
+    public static JsonObject groupBuyItem(GroupBuyItem item) {
+        var json = new JsonObject()
+                .put("id", Long.toUnsignedString(item.id()))
+                .put("tenantId", item.tenantId())
+                .put("activityId", Long.toUnsignedString(item.activityId()))
+                .put("merchantId", Long.toUnsignedString(item.merchantId()))
+                .put("spuId", Long.toUnsignedString(item.spuId()))
+                .put("skuId", Long.toUnsignedString(item.skuId()))
+                .put("groupPriceCents", item.groupPriceCents())
+                .put("groupSize", item.groupSize())
+                .put("totalStock", item.totalStock())
+                .put("remainingStock", item.remainingStock())
+                .put("purchaseLimit", item.purchaseLimit())
+                .put("groupValidMinutes", item.groupValidMinutes())
+                .put("sortOrder", item.sortOrder())
+                .put("status", item.status().name())
+                .put("version", item.version());
+        if (item.spuTitle() != null) {
+            json.put("spuTitle", item.spuTitle());
+        }
+        if (item.skuName() != null) {
+            json.put("skuName", item.skuName());
+        }
+        if (item.salePriceCents() != null) {
+            json.put("salePriceCents", item.salePriceCents());
+        }
+        return json;
+    }
+
+    public static JsonObject groupBuyActivityDetail(GroupBuyActivityDetail detail) {
+        var items = new JsonArray();
+        for (GroupBuyItem item : detail.items()) {
+            items.add(groupBuyItem(item));
+        }
+        return new JsonObject()
+                .put("activity", groupBuyActivity(detail.activity()))
+                .put("items", items);
+    }
+
+    public static JsonObject groupBuyActivityList(List<GroupBuyActivityDetail> details) {
+        var items = new JsonArray();
+        for (GroupBuyActivityDetail d : details) {
+            items.add(groupBuyActivityDetail(d));
+        }
+        return new JsonObject().put("items", items);
+    }
+
+    public static JsonObject groupBuyActivityPage(PageResult<GroupBuyActivity> page) {
+        var items = new JsonArray();
+        for (GroupBuyActivity act : page.items()) {
+            items.add(groupBuyActivity(act));
+        }
+        return new JsonObject()
+                .put("items", items)
+                .put("total", page.total())
+                .put("page", page.page())
+                .put("pageSize", page.pageSize());
+    }
+
+    public static JsonObject groupBuyGroup(GroupBuyGroup group) {
+        var json = new JsonObject()
+                .put("id", Long.toUnsignedString(group.id()))
+                .put("tenantId", group.tenantId())
+                .put("groupNo", group.groupNo())
+                .put("activityId", Long.toUnsignedString(group.activityId()))
+                .put("itemId", Long.toUnsignedString(group.itemId()))
+                .put("merchantId", Long.toUnsignedString(group.merchantId()))
+                .put("skuId", Long.toUnsignedString(group.skuId()))
+                .put("leaderMemberId", Long.toUnsignedString(group.leaderMemberId()))
+                .put("requiredMembers", group.requiredMembers())
+                .put("joinedMembers", group.joinedMembers())
+                .put("paidMembers", group.paidMembers())
+                .put("status", group.status().name())
+                .put("expiresAt", utc(group.expiresAt()))
+                .put("version", group.version())
+                .put("createdAt", utc(group.createdAt()))
+                .put("updatedAt", utc(group.updatedAt()));
+        if (group.succeededAt() != null) {
+            json.put("succeededAt", utc(group.succeededAt()));
+        }
+        return json;
+    }
+
+    public static JsonObject groupBuyParticipant(GroupBuyParticipant participant) {
+        var json = new JsonObject()
+                .put("id", Long.toUnsignedString(participant.id()))
+                .put("tenantId", participant.tenantId())
+                .put("groupId", Long.toUnsignedString(participant.groupId()))
+                .put("groupNo", participant.groupNo())
+                .put("activityId", Long.toUnsignedString(participant.activityId()))
+                .put("itemId", Long.toUnsignedString(participant.itemId()))
+                .put("memberId", Long.toUnsignedString(participant.memberId()))
+                .put("payOrderNo", participant.payOrderNo())
+                .put("quantity", participant.quantity())
+                .put("unitPriceCents", participant.unitPriceCents())
+                .put("leader", participant.leader())
+                .put("status", participant.status().name())
+                .put("createdAt", utc(participant.createdAt()))
+                .put("updatedAt", utc(participant.updatedAt()));
+        if (participant.paidAt() != null) {
+            json.put("paidAt", utc(participant.paidAt()));
+        }
+        if (participant.releasedAt() != null) {
+            json.put("releasedAt", utc(participant.releasedAt()));
+        }
+        if (participant.releaseReason() != null) {
+            json.put("releaseReason", participant.releaseReason());
+        }
+        return json;
+    }
+
+    public static JsonObject groupBuyGroupDetail(GroupBuyGroupDetail detail) {
+        var participants = new JsonArray();
+        for (GroupBuyParticipant p : detail.participants()) {
+            participants.add(groupBuyParticipant(p));
+        }
+        return new JsonObject()
+                .put("group", groupBuyGroup(detail.group()))
+                .put("participants", participants);
     }
 
     public static JsonObject seckillItem(SeckillItem item) {

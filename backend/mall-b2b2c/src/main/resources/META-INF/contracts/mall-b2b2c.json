@@ -3713,6 +3713,169 @@
         }
       }
     },
+    "/api/v1/mall/merchant/group-buys/activities" : {
+      "get" : {
+        "operationId" : "mallMerchantListGroupBuyActivities",
+        "x-extension" : true,
+        "security" : [ {
+          "merchantBearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "status",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "$ref" : "#/components/schemas/MallGroupBuyActivityStatus"
+          }
+        }, {
+          "name" : "page",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "minimum" : 1,
+            "default" : 1
+          }
+        }, {
+          "name" : "pageSize",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "minimum" : 1,
+            "maximum" : 100,
+            "default" : 20
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallGroupBuyActivityPage"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      },
+      "post" : {
+        "operationId" : "mallMerchantCreateGroupBuyActivity",
+        "x-extension" : true,
+        "security" : [ {
+          "merchantBearerAuth" : [ ]
+        } ],
+        "requestBody" : {
+          "required" : true,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MallCreateGroupBuyActivityRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallGroupBuyActivityDetail"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/merchant/group-buys/activities/{activityId}" : {
+      "put" : {
+        "operationId" : "mallMerchantUpdateGroupBuyActivity",
+        "x-extension" : true,
+        "security" : [ {
+          "merchantBearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "activityId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/Id"
+          }
+        } ],
+        "requestBody" : {
+          "required" : true,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MallUpdateGroupBuyActivityRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallGroupBuyActivityDetail"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/merchant/group-buys/activities/{activityId}/items" : {
+      "post" : {
+        "operationId" : "mallMerchantUpsertGroupBuyItem",
+        "x-extension" : true,
+        "security" : [ {
+          "merchantBearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "activityId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/Id"
+          }
+        } ],
+        "requestBody" : {
+          "required" : true,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MallUpsertGroupBuyItemRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallGroupBuyItemView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/api/v1/mall/merchant/notifications/unread-count" : {
       "get" : {
         "operationId" : "mallMerchantGetNotificationUnreadCount",

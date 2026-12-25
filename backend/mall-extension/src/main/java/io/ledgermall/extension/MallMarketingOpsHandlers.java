@@ -6,6 +6,8 @@ import io.ledgermall.core.command.ListCouponTemplatesQuery;
 import io.ledgermall.core.command.PlaceOrderCommand;
 import io.ledgermall.core.model.CouponDiscountType;
 import io.ledgermall.core.model.CouponTemplateStatus;
+import io.ledgermall.core.model.GroupBuyActivityStatus;
+import io.ledgermall.core.model.GroupBuyItemStatus;
 import io.ledgermall.core.model.OpsConfigModels.OpsSlotType;
 import io.ledgermall.core.model.OrderStatus;
 import io.ledgermall.core.model.SeckillActivityStatus;
@@ -13,6 +15,7 @@ import io.ledgermall.core.model.SeckillItemStatus;
 import io.ledgermall.core.model.UserCouponStatus;
 import io.ledgermall.core.service.CouponService;
 import io.ledgermall.core.service.DistributionService;
+import io.ledgermall.core.service.GroupBuyService;
 import io.ledgermall.core.service.MallAnalyticsService;
 import io.ledgermall.core.service.MallCoreJson;
 import io.ledgermall.core.service.OpsConfigService;
@@ -34,6 +37,7 @@ final class MallMarketingOpsHandlers {
     private final MallPaymentCompensatorService compensatorService;
     private final MallAnalyticsService analyticsService;
     private final SeckillService seckillService;
+    private final GroupBuyService groupBuyService;
     private final DistributionService distributionService;
     private final OpsConfigService opsConfigService;
     private final MallMetricsService metricsService;
@@ -47,6 +51,7 @@ final class MallMarketingOpsHandlers {
                              MallPaymentCompensatorService compensatorService,
                              MallAnalyticsService analyticsService,
                              SeckillService seckillService,
+                             GroupBuyService groupBuyService,
                              DistributionService distributionService,
                              OpsConfigService opsConfigService,
                              MallMetricsService metricsService,
@@ -59,6 +64,7 @@ final class MallMarketingOpsHandlers {
         this.compensatorService = Objects.requireNonNull(compensatorService, "compensatorService");
         this.analyticsService = Objects.requireNonNull(analyticsService, "analyticsService");
         this.seckillService = Objects.requireNonNull(seckillService, "seckillService");
+        this.groupBuyService = Objects.requireNonNull(groupBuyService, "groupBuyService");
         this.distributionService = Objects.requireNonNull(distributionService, "distributionService");
         this.opsConfigService = Objects.requireNonNull(opsConfigService, "opsConfigService");
         this.metricsService = Objects.requireNonNull(metricsService, "metricsService");
@@ -100,6 +106,14 @@ final class MallMarketingOpsHandlers {
                 Map.entry("mallAdminCreateSeckillActivity", this::adminCreateSeckillActivity),
                 Map.entry("mallAdminUpdateSeckillActivity", this::adminUpdateSeckillActivity),
                 Map.entry("mallAdminUpsertSeckillItem", this::adminUpsertSeckillItem),
+                Map.entry("mallListStoreGroupBuyActivities", this::listStoreGroupBuyActivities),
+                Map.entry("mallGetStoreGroupBuyActivity", this::getStoreGroupBuyActivity),
+                Map.entry("mallGetGroupBuyGroup", this::getGroupBuyGroup),
+                Map.entry("mallPlaceGroupBuyOrder", this::placeGroupBuyOrder),
+                Map.entry("mallAdminListGroupBuyActivities", this::adminListGroupBuyActivities),
+                Map.entry("mallAdminCreateGroupBuyActivity", this::adminCreateGroupBuyActivity),
+                Map.entry("mallAdminUpdateGroupBuyActivity", this::adminUpdateGroupBuyActivity),
+                Map.entry("mallAdminUpsertGroupBuyItem", this::adminUpsertGroupBuyItem),
                 Map.entry("mallAdminGetDistributionConfig", this::adminGetDistributionConfig),
                 Map.entry("mallAdminUpdateDistributionConfig", this::adminUpdateDistributionConfig),
                 Map.entry("mallAdminListDistributors", this::adminListDistributors),
@@ -420,6 +434,124 @@ final class MallMarketingOpsHandlers {
         return seckillService.upsertItem(MallHttpSupport.adminScope(ctx, principal), activityId, skuId,
                         seckillPriceCents, totalStock, onceLimit, userTotalLimit, sortOrder, status)
                 .map(MallCoreJson::seckillItem);
+    }
+
+    private Future<JsonObject> listStoreGroupBuyActivities(RoutingContext ctx) {
+        return groupBuyService.listStoreActivities(MallHttpSupport.storefrontScope(ctx))
+                .map(MallCoreJson::groupBuyActivityList);
+    }
+
+    private Future<JsonObject> getStoreGroupBuyActivity(RoutingContext ctx) {
+        long activityId = MallHttpSupport.parsePositiveId(ctx.pathParam("activityId"));
+        return groupBuyService.getStoreActivity(MallHttpSupport.storefrontScope(ctx), activityId)
+                .map(MallCoreJson::groupBuyActivityDetail);
+    }
+
+    private Future<JsonObject> getGroupBuyGroup(RoutingContext ctx) {
+        String groupNo = ctx.pathParam("groupNo");
+        return groupBuyService.getGroup(MallHttpSupport.storefrontScope(ctx), groupNo)
+                .map(MallCoreJson::groupBuyGroupDetail);
+    }
+
+    private Future<JsonObject> placeGroupBuyOrder(RoutingContext ctx) {
+        MallPrincipal principal = MallHttpSupport.requireMallPrincipal(ctx);
+        JsonObject body = MallHttpSupport.body(ctx);
+        long itemId = MallHttpSupport.parsePositiveIdFromField(body.getString("itemId"), "itemId");
+        Long groupId = MallHttpSupport.parseOptionalId(body.getString("groupId"), "groupId");
+        int quantity = body.getInteger("quantity");
+        Long addressId = MallHttpSupport.parseOptionalId(body.getString("addressId"), "addressId");
+        var baseCmd = new PlaceOrderCommand(
+                body.getString("idempotencyKey"),
+                List.of(),
+                false,
+                body.getString("couponNo"),
+                MallHttpSupport.parseOptionalStringList(body, "couponNos"),
+                body.getLong("pointsToUse", 0L),
+                null,
+                body.getString("payChannel"),
+                body.getString("tradeType"),
+                body.getString("openId"),
+                body.getString("returnUrl"),
+                addressId,
+                body.getString("receiverName"),
+                body.getString("receiverMobile"),
+                body.getString("receiverAddress"),
+                body.getString("receiverProvince"),
+                body.getString("receiverCity"),
+                body.getString("receiverDistrict"),
+                body.getString("buyerRemark"),
+                body.getInteger("ttlSeconds"),
+                body.getString("receiverRegionCode"));
+        return groupBuyService.placeGroupBuyOrder(
+                        MallHttpSupport.memberScope(principal), principal.id(), itemId, groupId, quantity, baseCmd)
+                .map(result -> new JsonObject()
+                        .put("group", MallCoreJson.groupBuyGroup(result.group()))
+                        .put("participant", MallCoreJson.groupBuyParticipant(result.participant()))
+                        .put("order", MallJson.placeOrderResult(result.order())));
+    }
+
+    private Future<JsonObject> adminListGroupBuyActivities(RoutingContext ctx) {
+        AuthPrincipal principal = MallHttpSupport.requireAdminPrincipal(ctx);
+        Map<String, Object> params = MallHttpSupport.parameters(ctx);
+        int page = ((Number) params.getOrDefault("page", 1)).intValue();
+        int pageSize = ((Number) params.getOrDefault("pageSize", 20)).intValue();
+        Long merchantId = MallHttpSupport.parseOptionalNonNegativeId(
+                (String) params.get("merchantId"), "merchantId");
+        GroupBuyActivityStatus status = MallHttpSupport.parseEnum((String) params.get("status"),
+                GroupBuyActivityStatus.class, "status", null);
+        return groupBuyService.listAdminActivities(
+                        MallHttpSupport.adminScope(ctx, principal), merchantId, status, page, pageSize)
+                .map(MallCoreJson::groupBuyActivityPage);
+    }
+
+    private Future<JsonObject> adminCreateGroupBuyActivity(RoutingContext ctx) {
+        AuthPrincipal principal = MallHttpSupport.requireAdminPrincipal(ctx);
+        JsonObject body = MallHttpSupport.body(ctx);
+        Long merchantId = MallHttpSupport.parseOptionalNonNegativeId(body.getString("merchantId"), "merchantId");
+        Instant startAt = MallHttpSupport.parseInstant(body.getString("startAt"), "startAt");
+        Instant endAt = MallHttpSupport.parseInstant(body.getString("endAt"), "endAt");
+        Boolean buyerEntryEnabled = body.containsKey("buyerEntryEnabled")
+                ? body.getBoolean("buyerEntryEnabled") : null;
+        GroupBuyActivityStatus status = MallHttpSupport.parseEnum(body.getString("status"),
+                GroupBuyActivityStatus.class, "status", null);
+        return groupBuyService.createActivity(MallHttpSupport.adminScope(ctx, principal), merchantId,
+                        body.getString("title"), startAt, endAt, buyerEntryEnabled, status)
+                .map(MallCoreJson::groupBuyActivityDetail);
+    }
+
+    private Future<JsonObject> adminUpdateGroupBuyActivity(RoutingContext ctx) {
+        AuthPrincipal principal = MallHttpSupport.requireAdminPrincipal(ctx);
+        long activityId = MallHttpSupport.parsePositiveId(ctx.pathParam("activityId"));
+        JsonObject body = MallHttpSupport.body(ctx);
+        Instant startAt = MallHttpSupport.parseOptionalInstant(body.getString("startAt"), "startAt");
+        Instant endAt = MallHttpSupport.parseOptionalInstant(body.getString("endAt"), "endAt");
+        Boolean buyerEntryEnabled = body.containsKey("buyerEntryEnabled")
+                ? body.getBoolean("buyerEntryEnabled") : null;
+        GroupBuyActivityStatus status = MallHttpSupport.parseEnum(body.getString("status"),
+                GroupBuyActivityStatus.class, "status", null);
+        long version = body.getLong("version");
+        return groupBuyService.updateActivity(MallHttpSupport.adminScope(ctx, principal), activityId,
+                        body.getString("title"), startAt, endAt, buyerEntryEnabled, status, version)
+                .map(MallCoreJson::groupBuyActivityDetail);
+    }
+
+    private Future<JsonObject> adminUpsertGroupBuyItem(RoutingContext ctx) {
+        AuthPrincipal principal = MallHttpSupport.requireAdminPrincipal(ctx);
+        long activityId = MallHttpSupport.parsePositiveId(ctx.pathParam("activityId"));
+        JsonObject body = MallHttpSupport.body(ctx);
+        long skuId = MallHttpSupport.parsePositiveIdFromField(body.getString("skuId"), "skuId");
+        long groupPriceCents = body.getLong("groupPriceCents");
+        int groupSize = body.getInteger("groupSize");
+        int totalStock = body.getInteger("totalStock");
+        int purchaseLimit = body.getInteger("purchaseLimit");
+        int groupValidMinutes = body.getInteger("groupValidMinutes");
+        int sortOrder = body.getInteger("sortOrder", 0);
+        GroupBuyItemStatus status = MallHttpSupport.parseEnum(body.getString("status"),
+                GroupBuyItemStatus.class, "status", GroupBuyItemStatus.ACTIVE);
+        return groupBuyService.upsertItem(MallHttpSupport.adminScope(ctx, principal), activityId, skuId,
+                        groupPriceCents, groupSize, totalStock, purchaseLimit, groupValidMinutes,
+                        sortOrder, status)
+                .map(MallCoreJson::groupBuyItem);
     }
 
     private Future<JsonObject> bindDistributorReferrer(RoutingContext ctx) {

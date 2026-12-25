@@ -15,10 +15,29 @@ public record PlaceOrderCommand(String idempotencyKey, List<OrderLineInput> item
                                 String receiverAddress,
                                 String receiverProvince, String receiverCity, String receiverDistrict,
                                 String buyerRemark,
-                                Integer ttlSeconds, String receiverRegionCode) {
+                                Integer ttlSeconds, String receiverRegionCode,
+                                Long groupBuyItemId, Long groupBuyGroupId) {
     public PlaceOrderCommand {
         items = items == null ? List.of() : List.copyOf(items);
         couponNos = couponNos == null ? List.of() : List.copyOf(couponNos);
+    }
+
+    public PlaceOrderCommand(String idempotencyKey, List<OrderLineInput> items, boolean fromCart,
+                             String couponNo, List<String> couponNos, long pointsToUse,
+                             Long seckillActivityId,
+                             String payChannel, String tradeType,
+                             String openId, String returnUrl,
+                             Long addressId,
+                             String receiverName, String receiverMobile,
+                             String receiverAddress,
+                             String receiverProvince, String receiverCity, String receiverDistrict,
+                             String buyerRemark,
+                             Integer ttlSeconds, String receiverRegionCode) {
+        this(idempotencyKey, items, fromCart, couponNo, couponNos, pointsToUse, seckillActivityId,
+                payChannel, tradeType, openId, returnUrl, addressId,
+                receiverName, receiverMobile, receiverAddress,
+                receiverProvince, receiverCity, receiverDistrict,
+                buyerRemark, ttlSeconds, receiverRegionCode, null, null);
     }
 
     public PlaceOrderCommand(String idempotencyKey, List<OrderLineInput> items, boolean fromCart,
@@ -34,7 +53,7 @@ public record PlaceOrderCommand(String idempotencyKey, List<OrderLineInput> item
                 payChannel, tradeType, openId, returnUrl, addressId,
                 receiverName, receiverMobile, receiverAddress,
                 receiverProvince, receiverCity, receiverDistrict,
-                buyerRemark, ttlSeconds, receiverRegionCode);
+                buyerRemark, ttlSeconds, receiverRegionCode, null, null);
     }
 
     public PlaceOrderCommand(String idempotencyKey, List<OrderLineInput> items, boolean fromCart,

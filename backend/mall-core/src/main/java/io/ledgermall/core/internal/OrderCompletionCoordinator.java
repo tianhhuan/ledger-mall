@@ -2,6 +2,7 @@ package io.ledgermall.core.internal;
 
 import io.ledgermall.core.error.MallErrorCode;
 import io.ledgermall.core.error.MallException;
+import io.ledgermall.core.model.GroupBuyGroupStatus;
 import io.ledgermall.core.model.ItemType;
 import io.ledgermall.core.model.MallOrder;
 import io.ledgermall.core.model.MallScope;
@@ -58,6 +59,7 @@ final class OrderCompletionCoordinator {
     private final OrderRepository repository;
     private final AfterSaleRepository afterSaleRepository;
     private final OrderSupport support;
+    private final GroupBuyRepository groupBuyRepository = new GroupBuyRepository();
 
     OrderCompletionCoordinator(Pool pool,
                                SettlementStrategy settlementStrategy,
@@ -144,7 +146,14 @@ final class OrderCompletionCoordinator {
                     MallErrorCode.ORDER_STATE_CONFLICT, "status",
                     "Order cannot be completed in status " + order.status()));
         }
-        return repository.findItemsByOrderId(pool, scope.tenantId(), order.id()).compose(items -> {
+        return groupBuyRepository.findGroupByPayOrderNo(pool, scope.tenantId(), order.payOrderNo())
+                .compose(group -> {
+            if (group != null && group.status() != GroupBuyGroupStatus.SUCCESS) {
+                return Future.failedFuture(new MallException(
+                        MallErrorCode.GROUP_BUY_NOT_READY, "orderNo",
+                        "Group-buy order cannot be settled before group success"));
+            }
+            return repository.findItemsByOrderId(pool, scope.tenantId(), order.id()).compose(items -> {
             if (order.status() == OrderStatus.PAID
                     && items.stream().anyMatch(i -> i.itemType() == ItemType.PHYSICAL)) {
                 return Future.failedFuture(new MallException(
@@ -219,6 +228,7 @@ final class OrderCompletionCoordinator {
                                 });
                     });
         });
+                });
     }
 
     private Future<OrderDetail> executeCompleteOrderTx(MallScope scope, long memberId, String orderNo,

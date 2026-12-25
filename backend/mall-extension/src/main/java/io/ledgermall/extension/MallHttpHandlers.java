@@ -24,6 +24,7 @@ import io.ledgermall.core.service.OrderService;
 import io.ledgermall.core.service.ProductReviewService;
 import io.ledgermall.core.service.ProductService;
 import io.ledgermall.core.service.RegionService;
+import io.ledgermall.core.service.GroupBuyService;
 import io.ledgermall.core.service.SeckillService;
 import io.ledgermall.core.service.ShipmentService;
 import io.ledgermall.core.service.ShippingTemplateService;
@@ -77,6 +78,7 @@ final class MallHttpHandlers {
                      ProductReviewService productReviewService,
                      MallAnalyticsService analyticsService,
                      SeckillService seckillService,
+                     GroupBuyService groupBuyService,
                      DistributionService distributionService,
                      OpsConfigService opsConfigService,
                      MallMetricsService metricsService,
@@ -131,6 +133,7 @@ final class MallHttpHandlers {
                 compensatorService,
                 analyticsService,
                 seckillService,
+                groupBuyService,
                 distributionService,
                 opsConfigService,
                 metricsService,

@@ -25,6 +25,8 @@ import io.ledgermall.core.model.AfterSaleStatus;
 import io.ledgermall.core.model.AuditStatus;
 import io.ledgermall.core.model.CouponDiscountType;
 import io.ledgermall.core.model.CouponTemplateStatus;
+import io.ledgermall.core.model.GroupBuyActivityStatus;
+import io.ledgermall.core.model.GroupBuyItemStatus;
 import io.ledgermall.core.model.ItemType;
 import io.ledgermall.core.model.MallScope;
 import io.ledgermall.core.model.OrderStatus;
@@ -35,6 +37,7 @@ import io.ledgermall.core.model.ShippingChargeType;
 import io.ledgermall.core.model.ShippingTemplateStatus;
 import io.ledgermall.core.service.AfterSaleService;
 import io.ledgermall.core.service.CouponService;
+import io.ledgermall.core.service.GroupBuyService;
 import io.ledgermall.core.service.InventoryService;
 import io.ledgermall.core.service.LogisticsService;
 import io.ledgermall.core.service.MallCoreJson;
@@ -71,6 +74,7 @@ final class B2b2cMerchantTradeHandlers {
     private final AfterSaleService afterSaleService;
     private final LogisticsService logisticsService;
     private final SeckillService seckillService;
+    private final GroupBuyService groupBuyService;
 
     B2b2cMerchantTradeHandlers(GovernancePolicy governancePolicy,
                                ProductService productService,
@@ -81,7 +85,8 @@ final class B2b2cMerchantTradeHandlers {
                                ShipmentService shipmentService,
                                AfterSaleService afterSaleService,
                                LogisticsService logisticsService,
-                               SeckillService seckillService) {
+                               SeckillService seckillService,
+                               GroupBuyService groupBuyService) {
         this.governancePolicy = Objects.requireNonNull(governancePolicy, "governancePolicy");
         this.productService = Objects.requireNonNull(productService, "productService");
         this.inventoryService = Objects.requireNonNull(inventoryService, "inventoryService");
@@ -92,6 +97,7 @@ final class B2b2cMerchantTradeHandlers {
         this.afterSaleService = Objects.requireNonNull(afterSaleService, "afterSaleService");
         this.logisticsService = Objects.requireNonNull(logisticsService, "logisticsService");
         this.seckillService = Objects.requireNonNull(seckillService, "seckillService");
+        this.groupBuyService = Objects.requireNonNull(groupBuyService, "groupBuyService");
     }
 
     Map<String, Function<RoutingContext, Future<?>>> handlers() {
@@ -129,7 +135,11 @@ final class B2b2cMerchantTradeHandlers {
                 Map.entry("mallMerchantRetryAfterSaleRefund", this::merchantRetryAfterSaleRefund),
                 Map.entry("mallMerchantListSeckillActivities", this::merchantListSeckillActivities),
                 Map.entry("mallMerchantCreateSeckillActivity", this::merchantCreateSeckillActivity),
-                Map.entry("mallMerchantUpsertSeckillItem", this::merchantUpsertSeckillItem));
+                Map.entry("mallMerchantUpsertSeckillItem", this::merchantUpsertSeckillItem),
+                Map.entry("mallMerchantListGroupBuyActivities", this::merchantListGroupBuyActivities),
+                Map.entry("mallMerchantCreateGroupBuyActivity", this::merchantCreateGroupBuyActivity),
+                Map.entry("mallMerchantUpdateGroupBuyActivity", this::merchantUpdateGroupBuyActivity),
+                Map.entry("mallMerchantUpsertGroupBuyItem", this::merchantUpsertGroupBuyItem));
     }
 
     private Future<JsonObject> merchantListSpus(RoutingContext ctx) {
@@ -604,6 +614,68 @@ final class B2b2cMerchantTradeHandlers {
                 .map(B2b2cJson::afterSaleDetail);
     }
 
+    private Future<JsonObject> merchantListGroupBuyActivities(RoutingContext ctx) {
+        MerchantPrincipal principal = B2b2cHttpSupport.requireMerchantPrincipal(ctx, B2b2cHttpSupport.ALL_ROLES);
+        Map<String, Object> params = B2b2cHttpSupport.parameters(ctx);
+        GroupBuyActivityStatus status = B2b2cHttpSupport.parseEnum((String) params.get("status"),
+                GroupBuyActivityStatus.class, "status", null);
+        int page = ((Number) params.getOrDefault("page", 1)).intValue();
+        int pageSize = ((Number) params.getOrDefault("pageSize", 20)).intValue();
+        return groupBuyService.listAdminActivities(
+                        B2b2cHttpSupport.merchantScope(principal), principal.merchantId(), status, page, pageSize)
+                .map(MallCoreJson::groupBuyActivityPage);
+    }
+
+    private Future<JsonObject> merchantCreateGroupBuyActivity(RoutingContext ctx) {
+        MerchantPrincipal principal = B2b2cHttpSupport.requireMerchantPrincipal(ctx, B2b2cHttpSupport.OPS_ROLES);
+        JsonObject body = B2b2cHttpSupport.body(ctx);
+        Instant startAt = B2b2cHttpSupport.parseInstant(body.getString("startAt"), "startAt");
+        Instant endAt = B2b2cHttpSupport.parseInstant(body.getString("endAt"), "endAt");
+        Boolean buyerEntryEnabled = body.containsKey("buyerEntryEnabled")
+                ? body.getBoolean("buyerEntryEnabled") : null;
+        GroupBuyActivityStatus status = B2b2cHttpSupport.parseEnum(body.getString("status"),
+                GroupBuyActivityStatus.class, "status", null);
+        return groupBuyService.createActivity(
+                        B2b2cHttpSupport.merchantScope(principal), principal.merchantId(),
+                        body.getString("title"), startAt, endAt, buyerEntryEnabled, status)
+                .map(MallCoreJson::groupBuyActivityDetail);
+    }
+
+    private Future<JsonObject> merchantUpdateGroupBuyActivity(RoutingContext ctx) {
+        MerchantPrincipal principal = B2b2cHttpSupport.requireMerchantPrincipal(ctx, B2b2cHttpSupport.OPS_ROLES);
+        long activityId = B2b2cHttpSupport.parsePositiveId(ctx.pathParam("activityId"));
+        JsonObject body = B2b2cHttpSupport.body(ctx);
+        Instant startAt = B2b2cHttpSupport.parseOptionalInstant(body.getString("startAt"), "startAt");
+        Instant endAt = B2b2cHttpSupport.parseOptionalInstant(body.getString("endAt"), "endAt");
+        Boolean buyerEntryEnabled = body.containsKey("buyerEntryEnabled")
+                ? body.getBoolean("buyerEntryEnabled") : null;
+        GroupBuyActivityStatus status = B2b2cHttpSupport.parseEnum(body.getString("status"),
+                GroupBuyActivityStatus.class, "status", null);
+        long version = body.getLong("version");
+        return groupBuyService.updateActivity(B2b2cHttpSupport.merchantScope(principal), activityId,
+                        body.getString("title"), startAt, endAt, buyerEntryEnabled, status, version)
+                .map(MallCoreJson::groupBuyActivityDetail);
+    }
+
+    private Future<JsonObject> merchantUpsertGroupBuyItem(RoutingContext ctx) {
+        MerchantPrincipal principal = B2b2cHttpSupport.requireMerchantPrincipal(ctx, B2b2cHttpSupport.OPS_ROLES);
+        long activityId = B2b2cHttpSupport.parsePositiveId(ctx.pathParam("activityId"));
+        JsonObject body = B2b2cHttpSupport.body(ctx);
+        long skuId = B2b2cHttpSupport.parsePositiveIdFromField(body.getString("skuId"), "skuId");
+        long groupPriceCents = body.getLong("groupPriceCents");
+        int groupSize = body.getInteger("groupSize");
+        int totalStock = body.getInteger("totalStock");
+        int purchaseLimit = body.getInteger("purchaseLimit");
+        int groupValidMinutes = body.getInteger("groupValidMinutes");
+        int sortOrder = body.getInteger("sortOrder", 0);
+        GroupBuyItemStatus status = B2b2cHttpSupport.parseEnum(body.getString("status"),
+                GroupBuyItemStatus.class, "status", GroupBuyItemStatus.ACTIVE);
+        return groupBuyService.upsertItem(
+                        B2b2cHttpSupport.merchantScope(principal), activityId, skuId,
+                        groupPriceCents, groupSize, totalStock, purchaseLimit, groupValidMinutes,
+                        sortOrder, status)
+                .map(MallCoreJson::groupBuyItem);
+    }
     private Future<JsonObject> merchantListSeckillActivities(RoutingContext ctx) {
         MerchantPrincipal principal = B2b2cHttpSupport.requireMerchantPrincipal(ctx, B2b2cHttpSupport.ALL_ROLES);
         Map<String, Object> params = B2b2cHttpSupport.parameters(ctx);

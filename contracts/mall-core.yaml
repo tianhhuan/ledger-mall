@@ -3795,6 +3795,94 @@ paths:
                 $ref: '#/components/schemas/MallPlaceOrderResponse'
         default:
           $ref: '#/components/responses/Error'
+  /api/v1/mall/group-buys/activities:
+    get:
+      tags:
+        - MallGroupBuy
+      operationId: mallListStoreGroupBuyActivities
+      summary: C 端查询已开启买家入口的拼团活动列表
+      x-extension: true
+      security: [{}]
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallGroupBuyActivityListResponse'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/group-buys/activities/{activityId}:
+    get:
+      tags:
+        - MallGroupBuy
+      operationId: mallGetStoreGroupBuyActivity
+      summary: C 端查询已开启买家入口的拼团活动详情
+      x-extension: true
+      security: [{}]
+      parameters:
+        - name: activityId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallGroupBuyActivityDetail'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/group-buys/groups/{groupNo}:
+    get:
+      tags:
+        - MallGroupBuy
+      operationId: mallGetGroupBuyGroup
+      summary: C 端查询拼团实例进度与参团成员
+      x-extension: true
+      security: [{}]
+      parameters:
+        - name: groupNo
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 64
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallGroupBuyGroupDetail'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/group-buys/orders:
+    post:
+      tags:
+        - MallGroupBuy
+      operationId: mallPlaceGroupBuyOrder
+      summary: C 端开团或参团下单（默认买家入口关闭；单 SKU 团价、限购与支付占位）
+      x-extension: true
+      security:
+        - mallBearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallPlaceGroupBuyOrderRequest'
+      responses:
+        '201':
+          description: 开团/参团下单成功（或幂等重放）。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallPlaceGroupBuyOrderResponse'
+        default:
+          $ref: '#/components/responses/Error'
   /api/v1/mall/distribution/bind:
     post:
       tags:
@@ -4410,6 +4498,137 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MallSeckillItemView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/group-buys/activities:
+    get:
+      tags:
+        - MallAdminMarketing
+      operationId: mallAdminListGroupBuyActivities
+      summary: B 端分页查询拼团活动列表
+      x-extension: true
+      x-permission: mall:groupbuy:read
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: merchantId
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/MallGroupBuyActivityStatus'
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: pageSize
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallGroupBuyActivityPage'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      tags:
+        - MallAdminMarketing
+      operationId: mallAdminCreateGroupBuyActivity
+      summary: B 端创建拼团活动（默认关闭买家入口）
+      x-extension: true
+      x-permission: mall:groupbuy:write
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallCreateGroupBuyActivityRequest'
+      responses:
+        '201':
+          description: 创建成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallGroupBuyActivityDetail'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/group-buys/activities/{activityId}:
+    put:
+      tags:
+        - MallAdminMarketing
+      operationId: mallAdminUpdateGroupBuyActivity
+      summary: B 端更新拼团活动时间窗、状态与买家入口开关
+      x-extension: true
+      x-permission: mall:groupbuy:write
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: activityId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallUpdateGroupBuyActivityRequest'
+      responses:
+        '200':
+          description: 更新成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallGroupBuyActivityDetail'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/group-buys/activities/{activityId}/items:
+    post:
+      tags:
+        - MallAdminMarketing
+      operationId: mallAdminUpsertGroupBuyItem
+      summary: B 端配置拼团 SKU 团价、人数、限购、有效期与库存
+      x-extension: true
+      x-permission: mall:groupbuy:write
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: activityId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallUpsertGroupBuyItemRequest'
+      responses:
+        '200':
+          description: 配置成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallGroupBuyItemView'
         default:
           $ref: '#/components/responses/Error'
   /api/v1/mall/admin/distribution/config:
@@ -8599,6 +8818,7 @@ components:
           enum:
           - NORMAL
           - SECKILL
+          - GROUP_BUY
         seckillActivityId:
           type:
           - string
@@ -11195,6 +11415,534 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/MallProductSalesRankItem'
+    MallGroupBuyActivityStatus:
+      type: string
+      enum:
+      - DRAFT
+      - ACTIVE
+      - PAUSED
+      - ENDED
+    MallGroupBuyItemStatus:
+      type: string
+      enum:
+      - ACTIVE
+      - PAUSED
+    MallGroupBuyGroupStatus:
+      type: string
+      enum:
+      - PENDING
+      - SUCCESS
+      - FAILED
+    MallGroupBuyParticipantStatus:
+      type: string
+      enum:
+      - RESERVED
+      - PAID
+      - SUCCESS
+      - RELEASED
+    MallGroupBuyItemView:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - tenantId
+      - activityId
+      - merchantId
+      - spuId
+      - skuId
+      - groupPriceCents
+      - groupSize
+      - totalStock
+      - remainingStock
+      - purchaseLimit
+      - groupValidMinutes
+      - sortOrder
+      - status
+      - version
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        tenantId:
+          type: string
+        activityId:
+          $ref: '#/components/schemas/Id'
+        merchantId:
+          $ref: '#/components/schemas/Id'
+        spuId:
+          $ref: '#/components/schemas/Id'
+        skuId:
+          $ref: '#/components/schemas/Id'
+        spuTitle:
+          type:
+          - string
+          - 'null'
+        skuName:
+          type:
+          - string
+          - 'null'
+        salePriceCents:
+          type:
+          - integer
+          - 'null'
+        groupPriceCents:
+          type: integer
+          minimum: 0
+        groupSize:
+          type: integer
+          minimum: 2
+        totalStock:
+          type: integer
+          minimum: 1
+        remainingStock:
+          type: integer
+          minimum: 0
+        purchaseLimit:
+          type: integer
+          minimum: 1
+        groupValidMinutes:
+          type: integer
+          minimum: 1
+        sortOrder:
+          type: integer
+        status:
+          $ref: '#/components/schemas/MallGroupBuyItemStatus'
+        version:
+          type: integer
+          minimum: 1
+    MallGroupBuyActivityView:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - tenantId
+      - merchantId
+      - title
+      - startAt
+      - endAt
+      - buyerEntryEnabled
+      - status
+      - version
+      - createdAt
+      - updatedAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        tenantId:
+          type: string
+        merchantId:
+          type: string
+        title:
+          type: string
+        startAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+        endAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+        buyerEntryEnabled:
+          type: boolean
+        status:
+          $ref: '#/components/schemas/MallGroupBuyActivityStatus'
+        version:
+          type: integer
+          minimum: 1
+        createdAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+        updatedAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+    MallGroupBuyActivityDetail:
+      type: object
+      additionalProperties: false
+      required:
+      - activity
+      - items
+      properties:
+        activity:
+          $ref: '#/components/schemas/MallGroupBuyActivityView'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallGroupBuyItemView'
+    MallGroupBuyActivityListResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallGroupBuyActivityDetail'
+    MallGroupBuyActivityPage:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - total
+      - page
+      - pageSize
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallGroupBuyActivityView'
+        total:
+          type: integer
+          minimum: 0
+        page:
+          type: integer
+          minimum: 1
+        pageSize:
+          type: integer
+          minimum: 1
+    MallGroupBuyGroupView:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - tenantId
+      - groupNo
+      - activityId
+      - itemId
+      - merchantId
+      - skuId
+      - leaderMemberId
+      - requiredMembers
+      - joinedMembers
+      - paidMembers
+      - status
+      - expiresAt
+      - version
+      - createdAt
+      - updatedAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        tenantId:
+          type: string
+        groupNo:
+          type: string
+        activityId:
+          $ref: '#/components/schemas/Id'
+        itemId:
+          $ref: '#/components/schemas/Id'
+        merchantId:
+          $ref: '#/components/schemas/Id'
+        skuId:
+          $ref: '#/components/schemas/Id'
+        leaderMemberId:
+          $ref: '#/components/schemas/Id'
+        requiredMembers:
+          type: integer
+          minimum: 2
+        joinedMembers:
+          type: integer
+          minimum: 0
+        paidMembers:
+          type: integer
+          minimum: 0
+        status:
+          $ref: '#/components/schemas/MallGroupBuyGroupStatus'
+        expiresAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+        succeededAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          pattern: ^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$
+        version:
+          type: integer
+          minimum: 1
+        createdAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+        updatedAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+    MallGroupBuyParticipantView:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - tenantId
+      - groupId
+      - groupNo
+      - activityId
+      - itemId
+      - memberId
+      - payOrderNo
+      - quantity
+      - unitPriceCents
+      - leader
+      - status
+      - createdAt
+      - updatedAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        tenantId:
+          type: string
+        groupId:
+          $ref: '#/components/schemas/Id'
+        groupNo:
+          type: string
+        activityId:
+          $ref: '#/components/schemas/Id'
+        itemId:
+          $ref: '#/components/schemas/Id'
+        memberId:
+          $ref: '#/components/schemas/Id'
+        payOrderNo:
+          type: string
+        quantity:
+          type: integer
+          minimum: 1
+        unitPriceCents:
+          type: integer
+          minimum: 0
+        leader:
+          type: boolean
+        status:
+          $ref: '#/components/schemas/MallGroupBuyParticipantStatus'
+        paidAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          pattern: ^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$
+        releasedAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          pattern: ^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$
+        releaseReason:
+          type:
+          - string
+          - 'null'
+        createdAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+        updatedAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+    MallGroupBuyGroupDetail:
+      type: object
+      additionalProperties: false
+      required:
+      - group
+      - participants
+      properties:
+        group:
+          $ref: '#/components/schemas/MallGroupBuyGroupView'
+        participants:
+          type: array
+          items:
+            $ref: '#/components/schemas/MallGroupBuyParticipantView'
+    MallCreateGroupBuyActivityRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - title
+      - startAt
+      - endAt
+      properties:
+        merchantId:
+          type:
+          - string
+          - 'null'
+          pattern: ^(0|[1-9][0-9]{0,19})$
+        title:
+          type: string
+          minLength: 1
+          maxLength: 128
+        startAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+        endAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+        buyerEntryEnabled:
+          type: boolean
+          default: false
+        status:
+          $ref: '#/components/schemas/MallGroupBuyActivityStatus'
+    MallUpdateGroupBuyActivityRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - version
+      properties:
+        title:
+          type:
+          - string
+          - 'null'
+          maxLength: 128
+        startAt:
+          type:
+          - string
+          - 'null'
+        endAt:
+          type:
+          - string
+          - 'null'
+        buyerEntryEnabled:
+          type:
+          - boolean
+          - 'null'
+        status:
+          $ref: '#/components/schemas/MallGroupBuyActivityStatus'
+        version:
+          type: integer
+          minimum: 1
+    MallUpsertGroupBuyItemRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - skuId
+      - groupPriceCents
+      - groupSize
+      - totalStock
+      - purchaseLimit
+      - groupValidMinutes
+      properties:
+        skuId:
+          $ref: '#/components/schemas/Id'
+        groupPriceCents:
+          type: integer
+          minimum: 0
+        groupSize:
+          type: integer
+          minimum: 2
+        totalStock:
+          type: integer
+          minimum: 1
+        purchaseLimit:
+          type: integer
+          minimum: 1
+        groupValidMinutes:
+          type: integer
+          minimum: 1
+        sortOrder:
+          type: integer
+          default: 0
+        status:
+          $ref: '#/components/schemas/MallGroupBuyItemStatus'
+    MallPlaceGroupBuyOrderRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - idempotencyKey
+      - itemId
+      - quantity
+      properties:
+        idempotencyKey:
+          type: string
+          minLength: 1
+          maxLength: 128
+        itemId:
+          $ref: '#/components/schemas/Id'
+        groupId:
+          type:
+          - string
+          - 'null'
+          pattern: ^[1-9][0-9]{0,19}$
+        quantity:
+          type: integer
+          minimum: 1
+        couponNo:
+          type:
+          - string
+          - 'null'
+          maxLength: 64
+        couponNos:
+          type:
+          - array
+          - 'null'
+          maxItems: 20
+          items:
+            type: string
+            maxLength: 64
+        pointsToUse:
+          type: integer
+          minimum: 0
+          default: 0
+        payChannel:
+          type:
+          - string
+          - 'null'
+          maxLength: 32
+        tradeType:
+          type:
+          - string
+          - 'null'
+          maxLength: 24
+        openId:
+          type:
+          - string
+          - 'null'
+          maxLength: 128
+        returnUrl:
+          type:
+          - string
+          - 'null'
+          maxLength: 512
+        addressId:
+          type:
+          - string
+          - 'null'
+          pattern: ^[1-9][0-9]{0,19}$
+        receiverName:
+          type:
+          - string
+          - 'null'
+          maxLength: 64
+        receiverMobile:
+          type:
+          - string
+          - 'null'
+          maxLength: 32
+        receiverAddress:
+          type:
+          - string
+          - 'null'
+          maxLength: 512
+        receiverProvince:
+          type:
+          - string
+          - 'null'
+          maxLength: 100
+        receiverCity:
+          type:
+          - string
+          - 'null'
+          maxLength: 100
+        receiverDistrict:
+          type:
+          - string
+          - 'null'
+          maxLength: 100
+        buyerRemark:
+          type:
+          - string
+          - 'null'
+          maxLength: 255
+        ttlSeconds:
+          type: integer
+          minimum: 1
+          maximum: 86400
+        receiverRegionCode:
+          type:
+          - string
+          - 'null'
+          maxLength: 32
+    MallPlaceGroupBuyOrderResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - group
+      - participant
+      - order
+      properties:
+        group:
+          $ref: '#/components/schemas/MallGroupBuyGroupView'
+        participant:
+          $ref: '#/components/schemas/MallGroupBuyParticipantView'
+        order:
+          $ref: '#/components/schemas/MallPlaceOrderResponse'
     MallSeckillActivityStatus:
       type: string
       enum:

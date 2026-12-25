@@ -18,6 +18,7 @@ import io.ledgermall.core.model.MediaOwnerType;
 import io.ledgermall.core.service.AfterSaleService;
 import io.ledgermall.core.service.CouponService;
 import io.ledgermall.core.service.GuaranteeCatalogService;
+import io.ledgermall.core.service.GroupBuyService;
 import io.ledgermall.core.service.InventoryService;
 import io.ledgermall.core.service.InvoiceService;
 import io.ledgermall.core.service.LogisticsService;
@@ -152,6 +153,7 @@ public final class MallB2b2cExtension implements AdminExtension {
         ProductReviewService productReviewService = context.requireService(ProductReviewService.class);
         MallAnalyticsService analyticsService = context.requireService(MallAnalyticsService.class);
         SeckillService seckillService = context.requireService(SeckillService.class);
+        GroupBuyService groupBuyService = context.requireService(GroupBuyService.class);
         mediaServiceRef.set(mediaService);
 
         String merchantJwtSecret = resolveSetting(context, MERCHANT_JWT_SECRET_KEY);
@@ -257,7 +259,8 @@ public final class MallB2b2cExtension implements AdminExtension {
                 governancePolicy, productService, inventoryService, shippingTemplateService,
                 couponService, orderService, shipmentService, afterSaleService,
                 logisticsService, mediaService, guaranteeCatalogService, productReviewService,
-                analyticsService, seckillService, notificationService, invoiceService, layoutHandlers);
+                analyticsService, seckillService, groupBuyService,
+                notificationService, invoiceService, layoutHandlers);
         LOG.info("MallB2b2cExtension initialized with {} contract handlers", httpHandlers.handlers().size());
     }
 

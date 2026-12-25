@@ -209,18 +209,21 @@ public final class DefaultOrderService implements OrderService {
         AfterSaleRepository afterSaleRepository = new AfterSaleRepository();
         MemberAddressRepository addressRepository = new MemberAddressRepository();
         SeckillRepository seckillRepository = new SeckillRepository();
+        GroupBuyRepository groupBuyRepository = new GroupBuyRepository();
 
         this.support = new OrderSupport(this.pool, this.repository, addressRepository, outboxPort);
         this.pricingPlanner = new OrderPricingPlanner(
                 this.pool, governancePolicy, orderSplitStrategy, promoAllocationStrategy,
                 effPoints, this.repository, couponRepository, shippingTemplateRepository,
-                seckillRepository, this.support);
+                seckillRepository, groupBuyRepository, this.support);
         this.placementCoordinator = new OrderPlacementCoordinator(
                 this.pool, inventoryService, paymentGatewayRegistry, ledgerPort, outboxPort, idGenerator,
-                effPoints, effSeckillLua, effMetrics, this.repository, seckillRepository, this.pricingPlanner, this.support);
+                effPoints, effSeckillLua, effMetrics, this.repository, seckillRepository,
+                groupBuyRepository, this.pricingPlanner, this.support);
         this.paymentCoordinator = new OrderPaymentCoordinator(
                 this.pool, inventoryService, settlementStrategy, paymentGatewayRegistry, ledgerPort, outboxPort,
-                effPoints, effSeckillLua, effMetrics, this.repository, seckillRepository, this.support);
+                effPoints, effSeckillLua, effMetrics, this.repository, seckillRepository,
+                groupBuyRepository, this.support);
         this.completionCoordinator = new OrderCompletionCoordinator(
                 this.pool, settlementStrategy, ledgerPort, outboxPort, effLifecycle, effDebt,
                 effAutoReview, effDist, this.repository, afterSaleRepository, this.support);

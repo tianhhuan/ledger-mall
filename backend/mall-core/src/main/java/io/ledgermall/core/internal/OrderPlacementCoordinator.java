@@ -11,6 +11,7 @@ import io.ledgermall.core.internal.OrderSupport.AddressSnapshot;
 import io.ledgermall.core.internal.OrderSupport.CheckoutPlan;
 import io.ledgermall.core.internal.OrderSupport.SeckillCheckoutPlan;
 import io.ledgermall.core.internal.OrderSupport.SeckillLinePlan;
+import io.ledgermall.core.model.GroupBuyCheckoutPlan;
 import io.ledgermall.core.model.MallOrder;
 import io.ledgermall.core.model.MallScope;
 import io.ledgermall.core.model.OrderDetail;
@@ -78,6 +79,7 @@ final class OrderPlacementCoordinator {
     private final MallMetricsPort metricsPort;
     private final OrderRepository repository;
     private final SeckillRepository seckillRepository;
+    private final GroupBuyRepository groupBuyRepository;
     private final OrderPricingPlanner pricingPlanner;
     private final OrderSupport support;
 
@@ -92,6 +94,7 @@ final class OrderPlacementCoordinator {
                               MallMetricsPort metricsPort,
                               OrderRepository repository,
                               SeckillRepository seckillRepository,
+                              GroupBuyRepository groupBuyRepository,
                               OrderPricingPlanner pricingPlanner,
                               OrderSupport support) {
         this.pool = pool;
@@ -105,6 +108,7 @@ final class OrderPlacementCoordinator {
         this.metricsPort = metricsPort;
         this.repository = repository;
         this.seckillRepository = seckillRepository;
+        this.groupBuyRepository = groupBuyRepository;
         this.pricingPlanner = pricingPlanner;
         this.support = support;
     }
@@ -159,6 +163,7 @@ final class OrderPlacementCoordinator {
                                                 scope, memberId, command.items(),
                                                 command.fromCart(), command.couponNo(), command.couponNos(),
                                                 command.pointsToUse(), command.seckillActivityId(),
+                                                command.groupBuyItemId(), command.groupBuyGroupId(),
                                                 addressSnap.candidateRegionCodes())
                                         .recover(cause -> repository.findPayOrderByIdempotencyKey(
                                                         pool, scope.tenantId(), memberId, idempotencyKey)
@@ -214,7 +219,8 @@ final class OrderPlacementCoordinator {
         OrderPreviewResult preview = checkoutPlan.preview();
         List<UserCoupon> coupons = checkoutPlan.coupons();
         SeckillCheckoutPlan seckillPlan = checkoutPlan.seckillPlan();
-        String orderType = seckillPlan != null ? "SECKILL" : "NORMAL";
+        GroupBuyCheckoutPlan groupBuyPlan = checkoutPlan.groupBuyPlan();
+        String orderType = groupBuyPlan != null ? "GROUP_BUY" : seckillPlan != null ? "SECKILL" : "NORMAL";
         Long seckillActivityId = seckillPlan != null ? seckillPlan.activity().id() : null;
         String payOrderNo = idGenerator.nextId("PAY");
         Instant expiresAt = Instant.now().plusSeconds(ttlSeconds);
@@ -288,8 +294,22 @@ final class OrderPlacementCoordinator {
                                                             payOrderNo, "MALL_PAY_ORDER", payOrderNo, expiresAt, reserveLines))
                                                     .mapEmpty());
 
+                                    // Step 3b: Group-buy slot + item stock reservation (after inventory to keep lock order)
+                                    Future<Void> groupReserveFuture = reserveFuture;
+                                    if (groupBuyPlan != null) {
+                                        String newGroupNo = groupBuyPlan.existingGroupId() == null
+                                                ? idGenerator.nextId("GRP") : null;
+                                        groupReserveFuture = reserveFuture.compose(ignored ->
+                                                groupBuyRepository.reserveInOrderTx(
+                                                        conn, scope.tenantId(), memberId, payOrderNo,
+                                                        groupBuyPlan.item().id(), groupBuyPlan.activity().id(),
+                                                        groupBuyPlan.existingGroupId(), groupBuyPlan.quantity(),
+                                                        groupBuyPlan.unitPriceCents(), newGroupNo)
+                                                        .mapEmpty());
+                                    }
+
                                     // Step 4: Insert L2 mall_order -> L3 mall_order_item -> mall_order_promo_allocation
-                                    Future<List<OrderDetail>> ordersFuture = reserveFuture.compose(ignored ->
+                                    Future<List<OrderDetail>> ordersFuture = groupReserveFuture.compose(ignored ->
                                             insertOrdersAndItems(conn, scope.tenantId(), memberId, payOrder, preview,
                                                     checkoutPlan.layerAllocationsBySku(), addressSnap, buyerRemark));
 
@@ -500,6 +520,10 @@ final class OrderPlacementCoordinator {
                                     : Future.succeededFuture())
                             .compose(ignored -> inventoryService.confirmWithConnection(
                                     conn, scope, new ConfirmInventoryCommand(payOrderNo, payOrderNo)))
+                            .compose(ignored -> "GROUP_BUY".equals(payOrder.orderType())
+                                    ? groupBuyRepository.confirmParticipantPaid(
+                                            conn, scope.tenantId(), payOrderNo).mapEmpty()
+                                    : Future.succeededFuture())
                             .compose(ignored -> support.publishPaidOutbox(conn, scope.tenantId(), payOrder));
                 }));
     }

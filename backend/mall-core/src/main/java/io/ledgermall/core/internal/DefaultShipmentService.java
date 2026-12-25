@@ -5,6 +5,7 @@ import io.ledgermall.core.command.CreateShipmentCommand;
 import io.ledgermall.core.command.CreateShipmentItemInput;
 import io.ledgermall.core.error.MallErrorCode;
 import io.ledgermall.core.error.MallException;
+import io.ledgermall.core.model.GroupBuyGroupStatus;
 import io.ledgermall.core.model.ItemType;
 import io.ledgermall.core.model.MallScope;
 import io.ledgermall.core.model.OrderItem;
@@ -42,6 +43,7 @@ public final class DefaultShipmentService implements ShipmentService {
     private final OrderRepository orderRepository = new OrderRepository();
     private final ShipmentRepository shipmentRepository = new ShipmentRepository();
     private final AfterSaleRepository afterSaleRepository = new AfterSaleRepository();
+    private final GroupBuyRepository groupBuyRepository = new GroupBuyRepository();
 
     public DefaultShipmentService(Pool pool,
                                   MerchantScopePolicy scopePolicy,
@@ -83,7 +85,15 @@ public final class DefaultShipmentService implements ShipmentService {
                                     MallErrorCode.ORDER_NOT_FOUND, "orderNo",
                                     "Order not found: " + normalizedOrderNo));
                         }
-                        return merchantGuard.assertWriteAllowed(scope, order.merchantId()).compose(ignored -> {
+                        return groupBuyRepository.findGroupByPayOrderNo(
+                                        conn, scope.tenantId(), order.payOrderNo())
+                                .compose(group -> {
+                            if (group != null && group.status() != GroupBuyGroupStatus.SUCCESS) {
+                                return Future.failedFuture(new MallException(
+                                        MallErrorCode.GROUP_BUY_NOT_READY, "orderNo",
+                                        "Group-buy order cannot be shipped before group success"));
+                            }
+                            return merchantGuard.assertWriteAllowed(scope, order.merchantId()).compose(ignored -> {
                             if (order.status() != OrderStatus.PAID
                                     && order.status() != OrderStatus.PARTIALLY_SHIPPED) {
                                 return Future.failedFuture(new MallException(
@@ -236,7 +246,8 @@ public final class DefaultShipmentService implements ShipmentService {
                                                                             shipment, createdItems));
                                                         });
                                             }));
-                        });
+                            });
+                                });
                     }));
         });
     }

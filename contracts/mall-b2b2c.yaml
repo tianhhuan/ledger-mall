@@ -2849,6 +2849,131 @@ paths:
         default:
           $ref: '#/components/responses/Error'
 
+  /api/v1/mall/merchant/group-buys/activities:
+    get:
+      tags:
+        - MallMerchantOperations
+      operationId: mallMerchantListGroupBuyActivities
+      summary: 商户端分页查询本店拼团活动
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/MallGroupBuyActivityStatus'
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: pageSize
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallGroupBuyActivityPage'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      tags:
+        - MallMerchantOperations
+      operationId: mallMerchantCreateGroupBuyActivity
+      summary: 商户端创建本店拼团活动（默认关闭买家入口）
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallCreateGroupBuyActivityRequest'
+      responses:
+        '201':
+          description: 创建成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallGroupBuyActivityDetail'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/merchant/group-buys/activities/{activityId}:
+    put:
+      tags:
+        - MallMerchantOperations
+      operationId: mallMerchantUpdateGroupBuyActivity
+      summary: 商户端更新本店拼团活动时间窗、状态与买家入口开关
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - name: activityId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallUpdateGroupBuyActivityRequest'
+      responses:
+        '200':
+          description: 更新成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallGroupBuyActivityDetail'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/mall/merchant/group-buys/activities/{activityId}/items:
+    post:
+      tags:
+        - MallMerchantOperations
+      operationId: mallMerchantUpsertGroupBuyItem
+      summary: 商户端配置本店拼团 SKU 团价、人数、限购、有效期与库存
+      x-extension: true
+      security:
+        - merchantBearerAuth: []
+      parameters:
+        - name: activityId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallUpsertGroupBuyItemRequest'
+      responses:
+        '200':
+          description: 配置成功。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallGroupBuyItemView'
+        default:
+          $ref: '#/components/responses/Error'
+
   /api/v1/mall/merchant/notifications/unread-count:
     get:
       tags:

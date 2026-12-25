@@ -41,6 +41,7 @@ import io.ledgermall.core.service.OrderService;
 import io.ledgermall.core.service.ProductReviewService;
 import io.ledgermall.core.service.ProductService;
 import io.ledgermall.core.service.RegionService;
+import io.ledgermall.core.service.GroupBuyService;
 import io.ledgermall.core.service.SeckillService;
 import io.ledgermall.core.service.ShipmentService;
 import io.ledgermall.core.service.ShippingTemplateService;
@@ -325,6 +326,8 @@ public final class MallExtension implements AdminExtension {
 
         var seckillService = SeckillService.create(pool, scopePolicy, seckillLuaPort, orderService, metrics);
         context.registerService(SeckillService.class, seckillService);
+        var groupBuyService = GroupBuyService.create(pool, scopePolicy, orderService);
+        context.registerService(GroupBuyService.class, groupBuyService);
 
         var opsConfigService = OpsConfigService.create(pool);
         context.registerService(OpsConfigService.class, opsConfigService);
@@ -479,6 +482,7 @@ public final class MallExtension implements AdminExtension {
         ProductReviewService productReviewService = context.requireService(ProductReviewService.class);
         MallAnalyticsService analyticsService = context.requireService(MallAnalyticsService.class);
         SeckillService seckillService = context.requireService(SeckillService.class);
+        GroupBuyService groupBuyService = context.requireService(GroupBuyService.class);
         DistributionService distributionService = context.requireService(DistributionService.class);
         OpsConfigService opsConfigService = context.requireService(OpsConfigService.class);
         MediaService mediaService = context.requireService(MediaService.class);
@@ -569,7 +573,7 @@ public final class MallExtension implements AdminExtension {
                 regionService, memberAddressService, expressCarrierService,
                 logisticsService, favoriteService, mediaService,
                 guaranteeCatalogService, productReviewService, analyticsService,
-                seckillService, distributionService, opsConfigService,
+                seckillService, groupBuyService, distributionService, opsConfigService,
                 metricsService, outboxOpsService, notificationService,
                 notificationTemplateService, notificationDeliveryOpsService,
                 authenticator, rateLimiter, captchaService, riskService, searchRebuildService,

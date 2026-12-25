@@ -62,6 +62,7 @@ final class OrderPaymentCoordinator {
     private final MallMetricsPort metricsPort;
     private final OrderRepository repository;
     private final SeckillRepository seckillRepository;
+    private final GroupBuyRepository groupBuyRepository;
     private final OrderSupport support;
 
     OrderPaymentCoordinator(Pool pool,
@@ -75,6 +76,7 @@ final class OrderPaymentCoordinator {
                             MallMetricsPort metricsPort,
                             OrderRepository repository,
                             SeckillRepository seckillRepository,
+                            GroupBuyRepository groupBuyRepository,
                             OrderSupport support) {
         this.pool = pool;
         this.inventoryService = inventoryService;
@@ -87,6 +89,7 @@ final class OrderPaymentCoordinator {
         this.metricsPort = metricsPort;
         this.repository = repository;
         this.seckillRepository = seckillRepository;
+        this.groupBuyRepository = groupBuyRepository;
         this.support = support;
     }
 
@@ -362,6 +365,10 @@ final class OrderPaymentCoordinator {
                                     .compose(ignored -> "SECKILL".equals(payOrder.orderType())
                                             ? seckillRepository.confirmSeckillOrders(conn, scope.tenantId(), payOrderNo)
                                             : Future.succeededFuture())
+                                    .compose(ignored -> "GROUP_BUY".equals(payOrder.orderType())
+                                            ? groupBuyRepository.confirmParticipantPaid(
+                                                    conn, scope.tenantId(), payOrderNo).mapEmpty()
+                                            : Future.succeededFuture())
                                     // Global lock order 5: MallLedgerPort.postSettlementWithConnection
                                     .compose(ignored -> postCaptureSettlements(
                                             conn, scope, payOrder, orders, plansByOrderNo, resolvedAccounts))
@@ -433,6 +440,12 @@ final class OrderPaymentCoordinator {
                             .compose(ignored -> "SECKILL".equals(payOrder.orderType())
                                     ? seckillRepository.releaseSeckillOrders(conn, scope.tenantId(), payOrderNo)
                                     : Future.succeededFuture(List.<SeckillRepository.SeckillOrderRec>of()))
+                            // Global lock order 3c: Group-buy unpaid placeholder release
+                            .compose(releasedSeckill -> ("GROUP_BUY".equals(payOrder.orderType())
+                                    ? groupBuyRepository.releaseParticipantOnClose(
+                                            conn, scope.tenantId(), payOrderNo, closeReason).mapEmpty()
+                                    : Future.succeededFuture())
+                                    .map(ignored -> releasedSeckill))
                             // Global lock order 4: mall_user_coupon LOCKED -> AVAILABLE/EXPIRED
                             .compose(releasedSeckill -> (payOrder.couponNos().isEmpty()
                                             ? Future.<Void>succeededFuture()
