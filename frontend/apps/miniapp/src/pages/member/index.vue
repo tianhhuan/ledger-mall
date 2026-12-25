@@ -20,6 +20,7 @@ import MemberLogin from '../../components/MemberLogin.vue'
 import { miniappApi as api } from '../../api/uniClient'
 import { useMemberPage } from '../../utils/memberPage'
 const baseEntries = [
+  { label: '我的拼团', path: '/pages/group-buy/mine' }, { label: '拼团专区', path: '/pages/group-buy/index' },
   { label: '收货地址', path: 'addresses' }, { label: '我的收藏', path: 'favorites' },
   { label: '领券中心', path: 'coupons' }, { label: '我的优惠券', path: 'coupons?mine=1' },
   { label: '我的评价', path: 'reviews' },
@@ -36,7 +37,7 @@ const { signedIn, busy, error, reload, run } = useMemberPage(async current => {
   api.checkinStatus().then(() => { if (current()) checkinAvailable.value = true })
     .catch(() => { if (current()) checkinAvailable.value = false })
 }, () => { member.value = undefined; checkinAvailable.value = false })
-function open(path: string) { uni.navigateTo({ url: '/pages/member/' + path }) }
+function open(path: string) { uni.navigateTo({ url: path.startsWith('/') ? path : '/pages/member/' + path }) }
 function logout() {
   void run(async current => {
     try { await api.logout() } finally { if (current()) api.tokenStore.clear() }

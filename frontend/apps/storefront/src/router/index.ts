@@ -73,6 +73,24 @@ export const storefrontRoutes: RouteRecordRaw[] = [
         meta: { title: '限时秒杀' },
       },
       {
+        path: 'group-buys',
+        name: 'group-buys',
+        component: () => import('@/views/groupbuy/GroupBuyView.vue'),
+        meta: { title: '拼团专区' },
+      },
+      {
+        path: 'group-buys/mine',
+        name: 'group-buys-mine',
+        component: () => import('@/views/groupbuy/MyGroupBuysView.vue'),
+        meta: { title: '我的拼团', requiresAuth: true },
+      },
+      {
+        path: 'group-buys/groups/:groupNo',
+        name: 'group-buy-group',
+        component: () => import('@/views/groupbuy/GroupBuyGroupView.vue'),
+        meta: { title: '拼团详情', hideMobileTabBar: true },
+      },
+      {
         path: 'distribution',
         name: 'distribution',
         component: () => import('@/views/distribution/DistributionView.vue'),

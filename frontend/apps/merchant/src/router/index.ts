@@ -105,6 +105,15 @@ export const merchantRoutes: RouteRecordRaw[] = [
         },
       },
       {
+        path: 'group-buy',
+        name: 'group-buy',
+        component: () => import('@/views/marketing/GroupBuyView.vue'),
+        meta: {
+          title: '店铺拼团管理',
+          allowedRoles: ['OWNER', 'OPERATOR'],
+        },
+      },
+      {
         path: 'orders',
         name: 'orders',
         component: () => import('@/views/orders/OrdersView.vue'),

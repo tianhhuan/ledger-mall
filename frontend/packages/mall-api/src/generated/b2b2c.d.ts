@@ -4328,6 +4328,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mall/group-buys/activities/{activityId}/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** C 端查询活动下待成团列表（按服务端时间过滤有效团） */
+        get: operations["mallListStoreGroupBuyGroups"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/group-buys/groups/{groupNo}/share": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** C 端查询分享参团安全视图（不暴露成员联系方式） */
+        get: operations["mallGetGroupBuyGroupShare"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/group-buys/mine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** C 端分页查询我的拼团与退款进度 */
+        get: operations["mallListMyGroupBuys"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mall/group-buys/orders": {
         parameters: {
             query?: never;
@@ -4768,6 +4819,23 @@ export interface paths {
         put?: never;
         /** B 端配置拼团 SKU 团价、人数、限购、有效期与库存 */
         post: operations["mallAdminUpsertGroupBuyItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/group-buys/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** B 端分页查询拼团实例记录 */
+        get: operations["mallAdminListGroupBuyGroups"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -7012,6 +7080,23 @@ export interface paths {
         put?: never;
         /** 商户端配置本店拼团 SKU 团价、人数、限购、有效期与库存 */
         post: operations["mallMerchantUpsertGroupBuyItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/merchant/group-buys/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 商户端分页查询本店拼团实例记录 */
+        get: operations["mallMerchantListGroupBuyGroups"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -10931,6 +11016,149 @@ export interface components {
         MallGroupBuyGroupDetail: {
             group: components["schemas"]["MallGroupBuyGroupView"];
             participants: components["schemas"]["MallGroupBuyParticipantView"][];
+        };
+        MallGroupBuyPendingGroupView: {
+            groupId: components["schemas"]["Id"];
+            groupNo: string;
+            activityId: components["schemas"]["Id"];
+            itemId: components["schemas"]["Id"];
+            merchantId: components["schemas"]["Id"];
+            spuId: components["schemas"]["Id"];
+            skuId: components["schemas"]["Id"];
+            spuTitle: string;
+            skuName: string;
+            salePriceCents?: number;
+            groupPriceCents: number;
+            purchaseLimit: number;
+            remainingStock: number;
+            requiredMembers: number;
+            joinedMembers: number;
+            paidMembers: number;
+            leaderDisplayName: string;
+            expiresAt: components["schemas"]["UtcTimestamp"];
+            createdAt: components["schemas"]["UtcTimestamp"];
+        };
+        MallGroupBuyPendingGroupPage: {
+            items: components["schemas"]["MallGroupBuyPendingGroupView"][];
+            total: number;
+            page: number;
+            pageSize: number;
+            serverTime: components["schemas"]["UtcTimestamp"];
+        };
+        MallGroupBuyShareView: {
+            groupId: components["schemas"]["Id"];
+            groupNo: string;
+            activityId: components["schemas"]["Id"];
+            activityTitle: string;
+            itemId: components["schemas"]["Id"];
+            merchantId: components["schemas"]["Id"];
+            spuId: components["schemas"]["Id"];
+            skuId: components["schemas"]["Id"];
+            spuTitle: string;
+            skuName: string;
+            salePriceCents?: number;
+            groupPriceCents: number;
+            groupSize: number;
+            purchaseLimit: number;
+            requiredMembers: number;
+            joinedMembers: number;
+            paidMembers: number;
+            status: components["schemas"]["MallGroupBuyGroupStatus"];
+            expiresAt: components["schemas"]["UtcTimestamp"];
+            /** Format: date-time */
+            succeededAt?: string | null;
+            /** Format: date-time */
+            failedAt?: string | null;
+            failureReason?: string | null;
+            leaderDisplayName: string;
+            createdAt: components["schemas"]["UtcTimestamp"];
+            serverTime: components["schemas"]["UtcTimestamp"];
+        };
+        MallGroupBuyMineItemView: {
+            participantId: components["schemas"]["Id"];
+            groupId: components["schemas"]["Id"];
+            groupNo: string;
+            activityId: components["schemas"]["Id"];
+            activityTitle: string;
+            itemId: components["schemas"]["Id"];
+            merchantId: components["schemas"]["Id"];
+            spuId: components["schemas"]["Id"];
+            skuId: components["schemas"]["Id"];
+            spuTitle: string;
+            skuName: string;
+            salePriceCents?: number;
+            quantity: number;
+            unitPriceCents: number;
+            leader: boolean;
+            participantStatus: components["schemas"]["MallGroupBuyParticipantStatus"];
+            groupStatus: components["schemas"]["MallGroupBuyGroupStatus"];
+            requiredMembers: number;
+            joinedMembers: number;
+            paidMembers: number;
+            expiresAt: components["schemas"]["UtcTimestamp"];
+            /** Format: date-time */
+            succeededAt?: string | null;
+            /** Format: date-time */
+            failedAt?: string | null;
+            failureReason?: string | null;
+            payOrderNo: string;
+            orderNo?: string | null;
+            orderStatus?: string | null;
+            /** Format: date-time */
+            paidAt?: string | null;
+            /** Format: date-time */
+            releasedAt?: string | null;
+            releaseReason?: string | null;
+            afterSaleNo?: string | null;
+            /** Format: date-time */
+            refundedAt?: string | null;
+            refundFailureReason?: string | null;
+            afterSaleStatus?: string | null;
+            refundStatusDetail?: string | null;
+            refundBuyerCents?: number | null;
+            createdAt: components["schemas"]["UtcTimestamp"];
+            updatedAt: components["schemas"]["UtcTimestamp"];
+        };
+        MallGroupBuyMinePage: {
+            items: components["schemas"]["MallGroupBuyMineItemView"][];
+            total: number;
+            page: number;
+            pageSize: number;
+            serverTime: components["schemas"]["UtcTimestamp"];
+        };
+        MallGroupBuyGroupRecordView: {
+            id: components["schemas"]["Id"];
+            groupNo: string;
+            activityId: components["schemas"]["Id"];
+            activityTitle: string;
+            itemId: components["schemas"]["Id"];
+            merchantId: components["schemas"]["Id"];
+            skuId: components["schemas"]["Id"];
+            spuId: components["schemas"]["Id"];
+            spuTitle: string;
+            skuName: string;
+            groupPriceCents: number;
+            leaderMemberId: components["schemas"]["Id"];
+            requiredMembers: number;
+            joinedMembers: number;
+            paidMembers: number;
+            status: components["schemas"]["MallGroupBuyGroupStatus"];
+            expiresAt: components["schemas"]["UtcTimestamp"];
+            /** Format: date-time */
+            succeededAt?: string | null;
+            /** Format: date-time */
+            failedAt?: string | null;
+            failureReason?: string | null;
+            version: number;
+            createdAt: components["schemas"]["UtcTimestamp"];
+            updatedAt: components["schemas"]["UtcTimestamp"];
+        };
+        MallGroupBuyGroupRecordPage: {
+            items: components["schemas"]["MallGroupBuyGroupRecordView"][];
+            total: number;
+            page: number;
+            pageSize: number;
+            serverTime: components["schemas"]["UtcTimestamp"];
         };
         MallCreateGroupBuyActivityRequest: {
             merchantId?: string | null;
@@ -21085,6 +21313,81 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    mallListStoreGroupBuyGroups: {
+        parameters: {
+            query?: {
+                itemId?: components["schemas"]["Id"];
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path: {
+                activityId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallGroupBuyPendingGroupPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallGetGroupBuyGroupShare: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                groupNo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallGroupBuyShareView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallListMyGroupBuys: {
+        parameters: {
+            query?: {
+                status?: components["schemas"]["MallGroupBuyParticipantStatus"];
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallGroupBuyMinePage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     mallPlaceGroupBuyOrder: {
         parameters: {
             query?: never;
@@ -21826,6 +22129,33 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MallGroupBuyItemView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminListGroupBuyGroups: {
+        parameters: {
+            query?: {
+                merchantId?: components["schemas"]["Id"];
+                activityId?: components["schemas"]["Id"];
+                status?: components["schemas"]["MallGroupBuyGroupStatus"];
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallGroupBuyGroupRecordPage"];
                 };
             };
             default: components["responses"]["Error"];
@@ -25741,6 +26071,32 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MallGroupBuyItemView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallMerchantListGroupBuyGroups: {
+        parameters: {
+            query?: {
+                activityId?: components["schemas"]["Id"];
+                status?: components["schemas"]["MallGroupBuyGroupStatus"];
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallGroupBuyGroupRecordPage"];
                 };
             };
             default: components["responses"]["Error"];

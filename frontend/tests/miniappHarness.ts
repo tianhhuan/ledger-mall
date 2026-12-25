@@ -6,6 +6,7 @@ import Detail from '../apps/miniapp/src/pages/product/detail.vue'
 
 const hooks = vi.hoisted(() => ({
   load: (_params: Record<string, string>) => {}, show: () => {}, hide: () => {}, bottom: () => {}, unload: () => {},
+  share: () => ({}),
 }))
 vi.mock('@dcloudio/uni-app', () => ({
   onLoad: (fn: typeof hooks.load) => { hooks.load = fn },
@@ -13,6 +14,7 @@ vi.mock('@dcloudio/uni-app', () => ({
   onHide: (fn: typeof hooks.hide) => { hooks.hide = fn },
   onReachBottom: (fn: typeof hooks.bottom) => { hooks.bottom = fn },
   onUnload: (fn: typeof hooks.unload) => { hooks.unload = fn },
+  onShareAppMessage: (fn: typeof hooks.share) => { hooks.share = fn },
 }))
 
 export interface UniRequest {
@@ -32,6 +34,7 @@ export function installUni(request: (req: UniRequest) => void) {
     removeStorageSync: (key: string) => storage.delete(key),
     getStorageInfoSync: () => ({ keys: [...storage.keys()] }),
     showToast: vi.fn(), pageScrollTo: vi.fn(), navigateTo: vi.fn(), navigateBack: vi.fn(), switchTab: vi.fn(), redirectTo: vi.fn(),
+    setClipboardData: vi.fn((opts?: { success?: () => void }) => { opts?.success?.() }),
   }
   vi.stubGlobal('uni', uni)
   return { uni, storage }
@@ -43,10 +46,11 @@ export function mountPage(component: Component, query: Record<string, string> = 
   hooks.hide = () => {}
   hooks.unload = () => {}
   hooks.bottom = () => {}
+  hooks.share = () => ({})
   const wrapper = mount(component, {
     global: { components: { picker: { render() { return h('picker', this.$slots.default?.()) } } } },
   })
-  const events = { ...hooks }
+  const events = { ...hooks, shareMessage: () => hooks.share() }
   events.load(query)
   events.show()
   return { wrapper, events }

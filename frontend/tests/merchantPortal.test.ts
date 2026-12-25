@@ -107,6 +107,7 @@ describe('Merchant Portal role guards, B2C isolation, 401 eviction, onboarding &
       '/products',
       '/shipping-templates',
       '/coupons',
+      '/group-buy',
       '/orders',
       '/after-sales',
       '/invoices',
@@ -119,7 +120,7 @@ describe('Merchant Portal role guards, B2C isolation, 401 eviction, onboarding &
 
     expect(
       filterMerchantNavigation(MERCHANT_NAVIGATION, 'OPERATOR').flatMap((g) => g.items.map((i) => i.path)),
-    ).toEqual(['/', '/products', '/shipping-templates', '/coupons', '/orders', '/after-sales', '/invoices', '/shop-layout', '/reviews'])
+    ).toEqual(['/', '/products', '/shipping-templates', '/coupons', '/group-buy', '/orders', '/after-sales', '/invoices', '/shop-layout', '/reviews'])
 
     expect(
       filterMerchantNavigation(MERCHANT_NAVIGATION, 'FINANCE').flatMap((g) => g.items.map((i) => i.path)),
@@ -138,6 +139,7 @@ describe('Merchant Portal role guards, B2C isolation, 401 eviction, onboarding &
           '/products',
           '/shipping-templates',
           '/coupons',
+          '/group-buy',
           '/orders',
           '/after-sales',
           '/invoices',
@@ -150,13 +152,13 @@ describe('Merchant Portal role guards, B2C isolation, 401 eviction, onboarding &
       },
       {
         role: 'OPERATOR',
-        allowed: ['/', '/products', '/shipping-templates', '/coupons', '/orders', '/after-sales', '/invoices', '/shop-layout', '/reviews'],
+        allowed: ['/', '/products', '/shipping-templates', '/coupons', '/group-buy', '/orders', '/after-sales', '/invoices', '/shop-layout', '/reviews'],
         forbidden: ['/operators', '/settlements', '/payout-accounts', '/withdrawals'],
       },
       {
         role: 'FINANCE',
         allowed: ['/', '/settlements', '/payout-accounts', '/withdrawals'],
-        forbidden: ['/operators', '/products', '/shipping-templates', '/coupons', '/orders', '/after-sales', '/invoices'],
+        forbidden: ['/operators', '/products', '/shipping-templates', '/coupons', '/group-buy', '/orders', '/after-sales', '/invoices'],
       },
     ]
 

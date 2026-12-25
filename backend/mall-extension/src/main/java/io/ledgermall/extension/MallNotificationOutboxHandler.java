@@ -6,6 +6,7 @@ import io.ledgermall.core.internal.DefaultAfterSaleService;
 import io.ledgermall.core.internal.DefaultOrderService;
 import io.ledgermall.core.internal.DefaultShipmentService;
 import io.ledgermall.core.service.AfterSaleService;
+import io.ledgermall.core.service.GroupBuyService;
 import io.ledgermall.core.service.InvoiceService;
 import io.ledgermall.core.internal.NotificationTemplateRenderer;
 import io.ledgermall.core.model.NotificationTemplate;
@@ -51,7 +52,8 @@ public final class MallNotificationOutboxHandler implements OutboxHandler {
             TOPIC_WITHDRAWAL_PAID,
             TOPIC_WITHDRAWAL_FAILED,
             TOPIC_OPS_RECONCILE_ALERT,
-            InvoiceService.TOPIC_INVOICE_RED_FLUSH_REQUIRED
+            InvoiceService.TOPIC_INVOICE_RED_FLUSH_REQUIRED,
+            GroupBuyService.TOPIC_GROUP_BUY_SUCCESS
     );
 
     private static final Logger LOG = LoggerFactory.getLogger(MallNotificationOutboxHandler.class);
@@ -96,6 +98,7 @@ public final class MallNotificationOutboxHandler implements OutboxHandler {
             case TOPIC_WITHDRAWAL_FAILED -> handleWithdrawalFailed(tenantId, payload);
             case TOPIC_OPS_RECONCILE_ALERT -> handleReconcileAlert(tenantId, payload);
             case InvoiceService.TOPIC_INVOICE_RED_FLUSH_REQUIRED -> handleInvoiceRedFlushRequired(tenantId, payload);
+            case GroupBuyService.TOPIC_GROUP_BUY_SUCCESS -> handleGroupBuySuccess(tenantId, payload);
             default -> Future.succeededFuture();
         };
     }
@@ -436,6 +439,73 @@ public final class MallNotificationOutboxHandler implements OutboxHandler {
             }
             return dispatchAll(commands);
         });
+    }
+
+    private Future<Void> handleGroupBuySuccess(String tenantId, JsonObject payload) {
+        String groupNo = payload.getString("groupNo");
+        if (isBlank(groupNo)) {
+            return Future.succeededFuture();
+        }
+        return pool.preparedQuery("""
+                        SELECT g.activity_id, g.item_id, a.title AS activity_title,
+                               p.title AS spu_title, k.sku_name
+                        FROM mall_group_buy_group g
+                        JOIN mall_group_buy_activity a ON a.tenant_id = g.tenant_id AND a.id = g.activity_id
+                        JOIN mall_group_buy_item it ON it.tenant_id = g.tenant_id AND it.id = g.item_id
+                        JOIN mall_spu p ON p.tenant_id = it.tenant_id AND p.id = it.spu_id
+                        JOIN mall_sku k ON k.tenant_id = it.tenant_id AND k.id = it.sku_id
+                        WHERE g.tenant_id = ? AND g.group_no = ?
+                        LIMIT 1
+                        """)
+                .execute(Tuple.of(tenantId, groupNo))
+                .compose(rs -> {
+                    if (!rs.iterator().hasNext()) {
+                        return Future.succeededFuture();
+                    }
+                    Row info = rs.iterator().next();
+                    String activityId = Long.toUnsignedString(info.getLong("activity_id"));
+                    String itemId = Long.toUnsignedString(info.getLong("item_id"));
+                    String activityTitle = nonBlankOrDefault(info.getString("activity_title"), "拼团活动");
+                    String spuTitle = nonBlankOrDefault(info.getString("spu_title"), "拼团商品");
+                    String skuName = nonBlankOrDefault(info.getString("sku_name"), "默认规格");
+                    return pool.preparedQuery("""
+                                    SELECT member_id
+                                    FROM mall_group_buy_participant
+                                    WHERE tenant_id = ? AND group_no = ?
+                                      AND status IN ('PAID', 'SUCCESS')
+                                    ORDER BY id ASC
+                                    """)
+                            .execute(Tuple.of(tenantId, groupNo))
+                            .compose(memberRs -> {
+                                List<NotificationDispatchCommand> commands = new ArrayList<>();
+                                for (Row memberRow : memberRs) {
+                                    long memberId = memberRow.getLong("member_id");
+                                    if (memberId <= 0L) {
+                                        continue;
+                                    }
+                                    JsonObject vars = new JsonObject()
+                                            .put("groupNo", groupNo)
+                                            .put("activityId", activityId)
+                                            .put("activityTitle", activityTitle)
+                                            .put("itemId", itemId)
+                                            .put("spuTitle", spuTitle)
+                                            .put("skuName", skuName);
+                                    commands.add(new NotificationDispatchCommand(
+                                            tenantId,
+                                            NotificationService.REALM_MALL,
+                                            memberId,
+                                            "GROUP_BUY_SUCCESS",
+                                            groupNo,
+                                            "拼团成团通知",
+                                            "您参与的拼团活动【" + activityTitle + "】已成团（团号 " + groupNo
+                                                    + "），商品 " + spuTitle + " / " + skuName
+                                                    + " 将尽快为您安排发货。",
+                                            vars,
+                                            "GROUP_BUY_SUCCESS:" + groupNo + ":mall:" + memberId));
+                                }
+                                return dispatchAll(commands);
+                            });
+                });
     }
 
     private Future<Void> handleReconcileAlert(String tenantId, JsonObject payload) {

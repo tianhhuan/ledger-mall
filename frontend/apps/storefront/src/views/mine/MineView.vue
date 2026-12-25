@@ -5,6 +5,7 @@ import {
   Award,
   ChevronRight,
   FileText,
+  Flame,
   Heart,
   LogIn,
   LogOut,
@@ -32,6 +33,7 @@ const unbindingProvider = ref<string | null>(null)
 const menuEntries = computed(() => {
   const items = [
     { to: '/orders', label: '我的订单', desc: '待支付、物流追踪与售后', icon: Package, testId: 'mine-orders-link' },
+    { to: '/group-buys/mine', label: '我的拼团', desc: '拼团进度、邀请分享与退款进度', icon: Flame, testId: 'mine-group-buys-link' },
     { to: '/coupons', label: '领券中心', desc: '平台券与店铺券叠加抵扣', icon: Ticket, testId: 'mine-coupons-link' },
     { to: '/favorites', label: '我的收藏', desc: '关注的好物与降价提醒', icon: Heart, testId: 'mine-favorites-link' },
     { to: '/addresses', label: '收货地址簿', desc: '管理常用收货人与默认地址', icon: MapPin, testId: 'mine-addresses-link' },

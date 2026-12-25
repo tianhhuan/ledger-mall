@@ -171,11 +171,15 @@ final class MallContractTest {
             "mallListStoreGroupBuyActivities",
             "mallGetStoreGroupBuyActivity",
             "mallGetGroupBuyGroup",
+            "mallListStoreGroupBuyGroups",
+            "mallGetGroupBuyGroupShare",
+            "mallListMyGroupBuys",
             "mallPlaceGroupBuyOrder",
             "mallAdminListGroupBuyActivities",
             "mallAdminCreateGroupBuyActivity",
             "mallAdminUpdateGroupBuyActivity",
             "mallAdminUpsertGroupBuyItem",
+            "mallAdminListGroupBuyGroups",
             "mallBindDistributorReferrer",
             "mallGetMyDistributionProfile",
             "mallListMyDistributionOrders",
@@ -377,6 +381,7 @@ final class MallContractTest {
             "mallMerchantCreateGroupBuyActivity",
             "mallMerchantUpdateGroupBuyActivity",
             "mallMerchantUpsertGroupBuyItem",
+            "mallMerchantListGroupBuyGroups",
             // Phase C1 merchant inbox (4 endpoints)
             "mallMerchantGetNotificationUnreadCount",
             "mallMerchantListNotifications",
@@ -424,7 +429,7 @@ final class MallContractTest {
         List<Contract.Operation> mallOps = merged.operations().stream()
                 .filter(op -> op.extension() && op.path().startsWith("/api/v1/mall/"))
                 .toList();
-        assertEquals(242, mallOps.size());
+        assertEquals(246, mallOps.size());
         Set<String> expectedPathA = new java.util.HashSet<>(EXPECTED_OPERATIONS);
         expectedPathA.addAll(EXPECTED_B2C_OPERATIONS);
         assertEquals(expectedPathA, mallOps.stream().map(Contract.Operation::id).collect(Collectors.toSet()));
@@ -631,11 +636,15 @@ final class MallContractTest {
         assertPublic(byId.get("mallListStoreGroupBuyActivities"));
         assertPublic(byId.get("mallGetStoreGroupBuyActivity"));
         assertPublic(byId.get("mallGetGroupBuyGroup"));
+        assertPublic(byId.get("mallListStoreGroupBuyGroups"));
+        assertPublic(byId.get("mallGetGroupBuyGroupShare"));
+        assertSecured(byId.get("mallListMyGroupBuys"), "mallBearerAuth", null);
         assertSecured(byId.get("mallPlaceGroupBuyOrder"), "mallBearerAuth", null);
         assertSecured(byId.get("mallAdminListGroupBuyActivities"), "bearerAuth", "mall:groupbuy:read");
         assertSecured(byId.get("mallAdminCreateGroupBuyActivity"), "bearerAuth", "mall:groupbuy:write");
         assertSecured(byId.get("mallAdminUpdateGroupBuyActivity"), "bearerAuth", "mall:groupbuy:write");
         assertSecured(byId.get("mallAdminUpsertGroupBuyItem"), "bearerAuth", "mall:groupbuy:write");
+        assertSecured(byId.get("mallAdminListGroupBuyGroups"), "bearerAuth", "mall:groupbuy:read");
         assertSecured(byId.get("mallAdminGetDistributionConfig"), "bearerAuth", "mall:distribution:read");
         assertSecured(byId.get("mallAdminUpdateDistributionConfig"), "bearerAuth", "mall:distribution:write");
         assertSecured(byId.get("mallAdminListDistributors"), "bearerAuth", "mall:distribution:read");
@@ -805,7 +814,7 @@ final class MallContractTest {
         List<Contract.Operation> mallOps = mergedB2b2c.operations().stream()
                 .filter(op -> op.extension() && op.path().startsWith("/api/v1/mall/"))
                 .toList();
-        assertEquals(341, mallOps.size());
+        assertEquals(346, mallOps.size());
 
         Set<String> expectedAll = new java.util.HashSet<>(EXPECTED_OPERATIONS);
         expectedAll.addAll(EXPECTED_B2B2C_OPERATIONS);
@@ -918,6 +927,7 @@ final class MallContractTest {
         assertSecured(byId.get("mallMerchantCreateGroupBuyActivity"), "merchantBearerAuth", null);
         assertSecured(byId.get("mallMerchantUpdateGroupBuyActivity"), "merchantBearerAuth", null);
         assertSecured(byId.get("mallMerchantUpsertGroupBuyItem"), "merchantBearerAuth", null);
+        assertSecured(byId.get("mallMerchantListGroupBuyGroups"), "merchantBearerAuth", null);
         assertSecured(byId.get("mallMerchantGetNotificationUnreadCount"), "merchantBearerAuth", null);
         assertSecured(byId.get("mallMerchantListNotifications"), "merchantBearerAuth", null);
         assertSecured(byId.get("mallMerchantMarkNotificationRead"), "merchantBearerAuth", null);

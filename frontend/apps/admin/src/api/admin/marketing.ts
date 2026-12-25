@@ -28,6 +28,20 @@ export type CreateSeckillActivityRequest = AdminSchemas['MallCreateSeckillActivi
 export type UpdateSeckillActivityRequest = AdminSchemas['MallUpdateSeckillActivityRequest']
 export type UpsertSeckillItemRequest = AdminSchemas['MallUpsertSeckillItemRequest']
 
+// Group Buy (Phase H1/H3)
+export type GroupBuyActivityStatus = AdminSchemas['MallGroupBuyActivityStatus']
+export type GroupBuyItemStatus = AdminSchemas['MallGroupBuyItemStatus']
+export type GroupBuyItemView = AdminSchemas['MallGroupBuyItemView']
+export type GroupBuyActivityView = AdminSchemas['MallGroupBuyActivityView']
+export type GroupBuyActivityDetailView = AdminSchemas['MallGroupBuyActivityDetail']
+export type GroupBuyActivityPage = AdminSchemas['MallGroupBuyActivityPage']
+export type GroupBuyGroupStatus = AdminSchemas['MallGroupBuyGroupStatus']
+export type GroupBuyGroupRecordView = AdminSchemas['MallGroupBuyGroupRecordView']
+export type GroupBuyGroupRecordPage = AdminSchemas['MallGroupBuyGroupRecordPage']
+export type CreateGroupBuyActivityRequest = AdminSchemas['MallCreateGroupBuyActivityRequest']
+export type UpdateGroupBuyActivityRequest = AdminSchemas['MallUpdateGroupBuyActivityRequest']
+export type UpsertGroupBuyItemRequest = AdminSchemas['MallUpsertGroupBuyItemRequest']
+
 // Two-Level Distribution
 export type DistributorStatus = AdminSchemas['MallDistributorStatus']
 export type DistributionOrderStatus = AdminSchemas['MallDistributionOrderStatus']
@@ -129,6 +143,62 @@ export function createAdminMarketingApi({ client }: AdminApiContext) {
         await client.POST('/api/v1/mall/admin/seckill/activities/{activityId}/items', {
           params: { path: { activityId } },
           body,
+        }),
+      )
+    },
+
+    // Group Buy
+    async listGroupBuyActivities(query?: {
+      merchantId?: string
+      status?: GroupBuyActivityStatus
+      page?: number
+      pageSize?: number
+    }): Promise<GroupBuyActivityPage> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/admin/group-buys/activities', {
+          params: { query },
+        }),
+      )
+    },
+    async createGroupBuyActivity(
+      body: CreateGroupBuyActivityRequest,
+    ): Promise<GroupBuyActivityDetailView> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/admin/group-buys/activities', { body }),
+      )
+    },
+    async updateGroupBuyActivity(
+      activityId: string,
+      body: UpdateGroupBuyActivityRequest,
+    ): Promise<GroupBuyActivityDetailView> {
+      return unwrapData(
+        await client.PUT('/api/v1/mall/admin/group-buys/activities/{activityId}', {
+          params: { path: { activityId } },
+          body,
+        }),
+      )
+    },
+    async upsertGroupBuyItem(
+      activityId: string,
+      body: UpsertGroupBuyItemRequest,
+    ): Promise<GroupBuyItemView> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/admin/group-buys/activities/{activityId}/items', {
+          params: { path: { activityId } },
+          body,
+        }),
+      )
+    },
+    async listGroupBuyGroups(query?: {
+      merchantId?: string
+      activityId?: string
+      status?: GroupBuyGroupStatus
+      page?: number
+      pageSize?: number
+    }): Promise<GroupBuyGroupRecordPage> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/admin/group-buys/groups', {
+          params: { query },
         }),
       )
     },

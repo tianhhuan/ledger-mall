@@ -6,9 +6,15 @@ import io.ledgermall.core.model.GroupBuyActivity;
 import io.ledgermall.core.model.GroupBuyActivityDetail;
 import io.ledgermall.core.model.GroupBuyActivityStatus;
 import io.ledgermall.core.model.GroupBuyGroupDetail;
+import io.ledgermall.core.model.GroupBuyGroupRecord;
+import io.ledgermall.core.model.GroupBuyGroupStatus;
 import io.ledgermall.core.model.GroupBuyItem;
 import io.ledgermall.core.model.GroupBuyItemStatus;
+import io.ledgermall.core.model.GroupBuyMineItem;
 import io.ledgermall.core.model.GroupBuyOrderResult;
+import io.ledgermall.core.model.GroupBuyParticipantStatus;
+import io.ledgermall.core.model.GroupBuyPendingGroup;
+import io.ledgermall.core.model.GroupBuyShareView;
 import io.ledgermall.core.model.MallScope;
 import io.ledgermall.core.model.PageResult;
 import io.ledgermall.core.spi.MallOutboxPort;
@@ -24,6 +30,7 @@ import java.util.List;
 public interface GroupBuyService {
     String TOPIC_GROUP_BUY_EXPIRE = "mall.group_buy.expire";
     String TOPIC_GROUP_BUY_FAILED = "mall.group_buy.failed";
+    String TOPIC_GROUP_BUY_SUCCESS = "mall.group_buy.success";
 
 
     Future<PageResult<GroupBuyActivity>> listAdminActivities(MallScope scope, Long merchantId,
@@ -49,6 +56,19 @@ public interface GroupBuyService {
     Future<GroupBuyActivityDetail> getStoreActivity(MallScope scope, long activityId);
 
     Future<GroupBuyGroupDetail> getGroup(MallScope scope, String groupNo);
+
+    Future<PageResult<GroupBuyPendingGroup>> listPendingGroups(MallScope scope, long activityId,
+                                                                Long itemId, int page, int pageSize);
+
+    Future<GroupBuyShareView> getGroupShare(MallScope scope, String groupNo);
+
+    Future<PageResult<GroupBuyMineItem>> listMyGroupBuys(MallScope scope, long memberId,
+                                                         GroupBuyParticipantStatus status,
+                                                         int page, int pageSize);
+
+    Future<PageResult<GroupBuyGroupRecord>> listAdminGroupRecords(MallScope scope, Long merchantId,
+                                                                  Long activityId, GroupBuyGroupStatus status,
+                                                                  int page, int pageSize);
 
     Future<GroupBuyOrderResult> placeGroupBuyOrder(MallScope scope, long memberId, long itemId,
                                                    Long groupId, int quantity, PlaceOrderCommand baseCommand);

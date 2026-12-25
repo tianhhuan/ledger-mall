@@ -36,6 +36,7 @@ import type {
 } from '@/api/storefrontClient'
 import { getStorefrontApi, useMemberAuthStore } from '@/stores/auth'
 import { useCartStore } from '@/stores/cart'
+import GroupBuyPanel from '@/views/groupbuy/GroupBuyPanel.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -110,7 +111,11 @@ async function fetchDetail() {
   try {
     const res = await api.getSpuDetail(spuId.value)
     detail.value = res
-    const firstAvailable = res.skus.find(isSkuSelectable) ?? res.skus[0] ?? null
+    const querySkuId = typeof route.query.groupBuySkuId === 'string' ? route.query.groupBuySkuId : ''
+    const preferredSku = querySkuId
+      ? res.skus.find((sku) => sku.id === querySkuId && isSkuSelectable(sku))
+      : null
+    const firstAvailable = preferredSku ?? res.skus.find(isSkuSelectable) ?? res.skus[0] ?? null
     selectedSkuId.value = firstAvailable ? firstAvailable.id : ''
     quantity.value = 1
     if (auth.isAuthenticated) {
@@ -559,6 +564,8 @@ onMounted(() => {
         </CardContent>
       </Card>
     </div>
+
+    <GroupBuyPanel v-if="detail && selectedSkuId" :sku-id="selectedSkuId" />
 
     <!-- Product Reviews Section -->
     <Card v-if="detail" class="rounded-2xl border border-border shadow-panel" data-testid="detail-reviews-section">

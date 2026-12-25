@@ -25,6 +25,7 @@ export interface AdminNavItem {
     | 'settlements'
     | 'withdrawals'
     | 'seckill'
+    | 'groupBuy'
     | 'distribution'
     | 'opsConfig'
   requiredModule?: MallModuleRequirement
@@ -212,6 +213,15 @@ export const ADMIN_NAVIGATION: AdminNavGroup[] = [
         icon: 'seckill',
         requiredModule: 'mall',
         requiredPermission: 'mall:seckill:read',
+      },
+      {
+        id: 'marketing-group-buy',
+        title: '拼团活动与记录',
+        path: '/marketing/group-buy',
+        routeName: 'marketing-group-buy',
+        icon: 'groupBuy',
+        requiredModule: 'mall',
+        requiredPermission: 'mall:groupbuy:read',
       },
       {
         id: 'marketing-distribution',

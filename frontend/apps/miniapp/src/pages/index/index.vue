@@ -10,6 +10,10 @@
       <navigator url="/pages/articles/index?kind=ARTICLE">精选文章</navigator>
       <navigator url="/pages/articles/index?kind=HELP">帮助中心</navigator>
     </view>
+    <view class="section" style="display:flex;justify-content:space-around">
+      <navigator url="/pages/group-buy/index" data-testid="mini-home-group-buy-link">拼团专区</navigator>
+      <navigator url="/pages/group-buy/mine">我的拼团</navigator>
+    </view>
 
     <!-- Published home layout (Phase G3/G4), rendered in document order -->
     <view v-if="layoutBlocks.length > 0">

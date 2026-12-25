@@ -9,12 +9,16 @@ import io.ledgermall.core.model.GroupBuyActivityDetail;
 import io.ledgermall.core.model.GroupBuyActivityStatus;
 import io.ledgermall.core.model.GroupBuyGroup;
 import io.ledgermall.core.model.GroupBuyGroupDetail;
+import io.ledgermall.core.model.GroupBuyGroupRecord;
 import io.ledgermall.core.model.GroupBuyGroupStatus;
 import io.ledgermall.core.model.GroupBuyItem;
 import io.ledgermall.core.model.GroupBuyItemStatus;
+import io.ledgermall.core.model.GroupBuyMineItem;
 import io.ledgermall.core.model.GroupBuyOrderResult;
 import io.ledgermall.core.model.GroupBuyParticipant;
 import io.ledgermall.core.model.GroupBuyParticipantStatus;
+import io.ledgermall.core.model.GroupBuyPendingGroup;
+import io.ledgermall.core.model.GroupBuyShareView;
 import io.ledgermall.core.model.MallScope;
 import io.ledgermall.core.model.PageResult;
 import io.ledgermall.core.service.AfterSaleService;
@@ -281,6 +285,92 @@ public final class DefaultGroupBuyService implements GroupBuyService {
                 }
                 return repository.findParticipantsByGroupId(pool, scope.tenantId(), group.id())
                         .map(participants -> new GroupBuyGroupDetail(group, participants));
+            });
+        });
+    }
+
+    @Override
+    public Future<PageResult<GroupBuyPendingGroup>> listPendingGroups(MallScope scope, long activityId,
+                                                                       Long itemId, int page, int pageSize) {
+        return checked(() -> {
+            require(scope != null, "scope", "scope is required");
+            require(activityId > 0L, "activityId", "activityId must be positive");
+            if (itemId != null) {
+                require(itemId > 0L, "itemId", "itemId must be positive");
+            }
+            require(page >= 1, "page", "page must be >= 1");
+            require(pageSize >= 1 && pageSize <= 100, "pageSize", "pageSize must be between 1 and 100");
+            return repository.findActivityById(pool, scope.tenantId(), activityId).compose(act -> {
+                Instant now = Instant.now();
+                if (act == null
+                        || act.status() != GroupBuyActivityStatus.ACTIVE
+                        || !act.buyerEntryEnabled()
+                        || now.isBefore(act.startAt())
+                        || !now.isBefore(act.endAt())) {
+                    return Future.failedFuture(new MallException(
+                            MallErrorCode.GROUP_BUY_ACTIVITY_NOT_FOUND, "activityId",
+                            "Group-buy activity not found or entry disabled: " + activityId));
+                }
+                return repository.listPendingGroups(pool, scope.tenantId(), activityId,
+                        itemId, page, pageSize);
+            });
+        });
+    }
+
+    @Override
+    public Future<GroupBuyShareView> getGroupShare(MallScope scope, String rawGroupNo) {
+        return checked(() -> {
+            require(scope != null, "scope", "scope is required");
+            String groupNo = requireNonBlank(rawGroupNo, "groupNo", 64);
+            return repository.findGroupShare(pool, scope.tenantId(), groupNo).compose(share -> {
+                if (share == null) {
+                    return Future.failedFuture(new MallException(
+                            MallErrorCode.GROUP_BUY_GROUP_NOT_FOUND, "groupNo",
+                            "Group-buy group not found: " + groupNo));
+                }
+                return Future.succeededFuture(share);
+            });
+        });
+    }
+
+    @Override
+    public Future<PageResult<GroupBuyMineItem>> listMyGroupBuys(MallScope scope, long memberId,
+                                                                 GroupBuyParticipantStatus status,
+                                                                 int page, int pageSize) {
+        return checked(() -> {
+            require(scope != null, "scope", "scope is required");
+            require(memberId > 0L, "memberId", "memberId must be positive");
+            require(page >= 1, "page", "page must be >= 1");
+            require(pageSize >= 1 && pageSize <= 100, "pageSize", "pageSize must be between 1 and 100");
+            return repository.listMine(pool, scope.tenantId(), memberId, status, page, pageSize);
+        });
+    }
+
+    @Override
+    public Future<PageResult<GroupBuyGroupRecord>> listAdminGroupRecords(MallScope scope, Long rawMerchantId,
+                                                                         Long activityId, GroupBuyGroupStatus status,
+                                                                         int page, int pageSize) {
+        return checked(() -> {
+            require(scope != null, "scope", "scope is required");
+            if (rawMerchantId != null) {
+                require(rawMerchantId >= 0L, "merchantId", "merchantId must be >= 0");
+            }
+            if (activityId != null) {
+                require(activityId > 0L, "activityId", "activityId must be positive");
+            }
+            require(page >= 1, "page", "page must be >= 1");
+            require(pageSize >= 1 && pageSize <= 100, "pageSize", "pageSize must be between 1 and 100");
+            return merchantGuard.requireReadScope(scope).compose(resolved -> {
+                if (rawMerchantId != null && !resolved.platformGlobalRead()
+                        && !Objects.equals(resolved.scopedMerchantId(), rawMerchantId)) {
+                    return Future.failedFuture(new MallException(
+                            MallErrorCode.MERCHANT_SCOPE_DENIED, "merchantId",
+                            "Cannot query group-buy records of another merchant"));
+                }
+                return merchantGuard.merchantFilter(scope, "g.merchant_id")
+                        .compose(filter -> repository.listGroupRecords(
+                                pool, scope.tenantId(), filter, rawMerchantId, activityId,
+                                status, page, pageSize));
             });
         });
     }

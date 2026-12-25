@@ -550,23 +550,37 @@ final class OrderPlacementCoordinator {
                     if (result == null || result.participant() == null) {
                         return Future.succeededFuture();
                     }
-                    if (!result.groupFailedNow() && !result.latePaidOnFailed()) {
-                        return Future.succeededFuture();
-                    }
+                    Future<Void> chain = Future.succeededFuture();
                     var group = result.group();
-                    String reason = group != null && group.failureReason() != null
-                            ? group.failureReason() : "GROUP_BUY_EXPIRED";
-                    String payloadJson = new JsonObject()
-                            .put("tenantId", scope.tenantId())
-                            .put("groupId", group == null ? null : Long.toUnsignedString(group.id()))
-                            .put("groupNo", group == null ? null : group.groupNo())
-                            .put("failureReason", reason)
-                            .encode();
-                    return outboxPort.publish(conn, GroupBuyService.TOPIC_GROUP_BUY_FAILED,
-                                    "GROUP_BUY_FAILED:" + (group == null ? payOrderNo : group.groupNo())
-                                            + ":PAY:" + payOrderNo,
-                                    payloadJson, Instant.now())
-                            .mapEmpty();
+                    if (result.groupFailedNow() || result.latePaidOnFailed()) {
+                        String reason = group != null && group.failureReason() != null
+                                ? group.failureReason() : "GROUP_BUY_EXPIRED";
+                        String payloadJson = new JsonObject()
+                                .put("tenantId", scope.tenantId())
+                                .put("groupId", group == null ? null : Long.toUnsignedString(group.id()))
+                                .put("groupNo", group == null ? null : group.groupNo())
+                                .put("failureReason", reason)
+                                .encode();
+                        chain = chain.compose(ignored -> outboxPort.publish(conn,
+                                        GroupBuyService.TOPIC_GROUP_BUY_FAILED,
+                                        "GROUP_BUY_FAILED:" + (group == null ? payOrderNo : group.groupNo())
+                                                + ":PAY:" + payOrderNo,
+                                        payloadJson, Instant.now())
+                                .mapEmpty());
+                    }
+                    if (result.groupSucceededNow()) {
+                        String payloadJson = new JsonObject()
+                                .put("tenantId", scope.tenantId())
+                                .put("groupId", group == null ? null : Long.toUnsignedString(group.id()))
+                                .put("groupNo", group == null ? null : group.groupNo())
+                                .encode();
+                        chain = chain.compose(ignored -> outboxPort.publish(conn,
+                                        GroupBuyService.TOPIC_GROUP_BUY_SUCCESS,
+                                        "GROUP_BUY_SUCCESS:" + (group == null ? payOrderNo : group.groupNo()),
+                                        payloadJson, Instant.now())
+                                .mapEmpty());
+                    }
+                    return chain;
                 });
     }
 

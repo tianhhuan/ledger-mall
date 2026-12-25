@@ -11,6 +11,7 @@ export interface MerchantNavItem {
     | 'products'
     | 'shipping'
     | 'coupons'
+    | 'groupBuy'
     | 'orders'
     | 'afterSales'
     | 'settlements'
@@ -74,6 +75,14 @@ export const MERCHANT_NAVIGATION: MerchantNavGroup[] = [
         path: '/coupons',
         routeName: 'coupons',
         icon: 'coupons',
+        allowedRoles: ['OWNER', 'OPERATOR'],
+      },
+      {
+        id: 'group-buy',
+        title: '店铺拼团管理',
+        path: '/group-buy',
+        routeName: 'group-buy',
+        icon: 'groupBuy',
         allowedRoles: ['OWNER', 'OPERATOR'],
       },
       {

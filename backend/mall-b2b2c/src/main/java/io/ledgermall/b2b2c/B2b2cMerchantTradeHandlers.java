@@ -26,6 +26,7 @@ import io.ledgermall.core.model.AuditStatus;
 import io.ledgermall.core.model.CouponDiscountType;
 import io.ledgermall.core.model.CouponTemplateStatus;
 import io.ledgermall.core.model.GroupBuyActivityStatus;
+import io.ledgermall.core.model.GroupBuyGroupStatus;
 import io.ledgermall.core.model.GroupBuyItemStatus;
 import io.ledgermall.core.model.ItemType;
 import io.ledgermall.core.model.MallScope;
@@ -139,7 +140,8 @@ final class B2b2cMerchantTradeHandlers {
                 Map.entry("mallMerchantListGroupBuyActivities", this::merchantListGroupBuyActivities),
                 Map.entry("mallMerchantCreateGroupBuyActivity", this::merchantCreateGroupBuyActivity),
                 Map.entry("mallMerchantUpdateGroupBuyActivity", this::merchantUpdateGroupBuyActivity),
-                Map.entry("mallMerchantUpsertGroupBuyItem", this::merchantUpsertGroupBuyItem));
+                Map.entry("mallMerchantUpsertGroupBuyItem", this::merchantUpsertGroupBuyItem),
+                Map.entry("mallMerchantListGroupBuyGroups", this::merchantListGroupBuyGroups));
     }
 
     private Future<JsonObject> merchantListSpus(RoutingContext ctx) {
@@ -676,6 +678,19 @@ final class B2b2cMerchantTradeHandlers {
                         sortOrder, status)
                 .map(MallCoreJson::groupBuyItem);
     }
+    private Future<JsonObject> merchantListGroupBuyGroups(RoutingContext ctx) {
+        MerchantPrincipal principal = B2b2cHttpSupport.requireMerchantPrincipal(ctx, B2b2cHttpSupport.ALL_ROLES);
+        Map<String, Object> params = B2b2cHttpSupport.parameters(ctx);
+        Long activityId = B2b2cHttpSupport.parseOptionalId((String) params.get("activityId"), "activityId");
+        GroupBuyGroupStatus status = B2b2cHttpSupport.parseEnum((String) params.get("status"),
+                GroupBuyGroupStatus.class, "status", null);
+        int page = ((Number) params.getOrDefault("page", 1)).intValue();
+        int pageSize = ((Number) params.getOrDefault("pageSize", 20)).intValue();
+        return groupBuyService.listAdminGroupRecords(
+                        B2b2cHttpSupport.merchantScope(principal), null, activityId, status, page, pageSize)
+                .map(result -> MallCoreJson.groupBuyGroupRecordPage(result, Instant.now()));
+    }
+
     private Future<JsonObject> merchantListSeckillActivities(RoutingContext ctx) {
         MerchantPrincipal principal = B2b2cHttpSupport.requireMerchantPrincipal(ctx, B2b2cHttpSupport.ALL_ROLES);
         Map<String, Object> params = B2b2cHttpSupport.parameters(ctx);

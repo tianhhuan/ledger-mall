@@ -8,19 +8,45 @@
     },
     {
       "path": "pages/articles/index",
-      "style": { "navigationBarTitleText": "商城资讯与帮助" }
+      "style": {
+        "navigationBarTitleText": "商城资讯与帮助"
+      }
     },
     {
       "path": "pages/discover/index",
-      "style": { "navigationBarTitleText": "分类与搜索" }
+      "style": {
+        "navigationBarTitleText": "分类与搜索"
+      }
+    },
+    {
+      "path": "pages/group-buy/mine",
+      "style": {
+        "navigationBarTitleText": "我的拼团"
+      }
+    },
+    {
+      "path": "pages/group-buy/group",
+      "style": {
+        "navigationBarTitleText": "拼团详情"
+      }
+    },
+    {
+      "path": "pages/group-buy/index",
+      "style": {
+        "navigationBarTitleText": "拼团专区"
+      }
     },
     {
       "path": "pages/seckill/index",
-      "style": { "navigationBarTitleText": "限时秒杀" }
+      "style": {
+        "navigationBarTitleText": "限时秒杀"
+      }
     },
     {
       "path": "pages/shop/index",
-      "style": { "navigationBarTitleText": "店铺" }
+      "style": {
+        "navigationBarTitleText": "店铺"
+      }
     },
     {
       "path": "pages/product/detail",
@@ -36,27 +62,39 @@
     },
     {
       "path": "pages/member/index",
-      "style": { "navigationBarTitleText": "个人中心" }
+      "style": {
+        "navigationBarTitleText": "个人中心"
+      }
     },
     {
       "path": "pages/member/addresses",
-      "style": { "navigationBarTitleText": "地址簿" }
+      "style": {
+        "navigationBarTitleText": "地址簿"
+      }
     },
     {
       "path": "pages/member/coupons",
-      "style": { "navigationBarTitleText": "优惠券" }
+      "style": {
+        "navigationBarTitleText": "优惠券"
+      }
     },
     {
       "path": "pages/member/favorites",
-      "style": { "navigationBarTitleText": "我的收藏" }
+      "style": {
+        "navigationBarTitleText": "我的收藏"
+      }
     },
     {
       "path": "pages/member/reviews",
-      "style": { "navigationBarTitleText": "我的评价" }
+      "style": {
+        "navigationBarTitleText": "我的评价"
+      }
     },
     {
       "path": "pages/member/checkin",
-      "style": { "navigationBarTitleText": "每日签到" }
+      "style": {
+        "navigationBarTitleText": "每日签到"
+      }
     },
     {
       "path": "pages/checkout/index",

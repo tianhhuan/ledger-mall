@@ -5,11 +5,15 @@ import io.ledgermall.core.error.MallException;
 import io.ledgermall.core.model.GroupBuyActivity;
 import io.ledgermall.core.model.GroupBuyActivityStatus;
 import io.ledgermall.core.model.GroupBuyGroup;
+import io.ledgermall.core.model.GroupBuyGroupRecord;
 import io.ledgermall.core.model.GroupBuyGroupStatus;
 import io.ledgermall.core.model.GroupBuyItem;
 import io.ledgermall.core.model.GroupBuyItemStatus;
+import io.ledgermall.core.model.GroupBuyMineItem;
 import io.ledgermall.core.model.GroupBuyParticipant;
 import io.ledgermall.core.model.GroupBuyParticipantStatus;
+import io.ledgermall.core.model.GroupBuyPendingGroup;
+import io.ledgermall.core.model.GroupBuyShareView;
 import io.ledgermall.core.model.PageResult;
 import io.ledgermall.core.service.SqlMerchantGuard.SqlFilterClause;
 import io.vertx.core.Future;
@@ -61,7 +65,8 @@ final class GroupBuyRepository {
     record GroupAllocation(GroupBuyGroup group, GroupBuyParticipant participant) {}
 
     record ConfirmPaidResult(GroupBuyParticipant participant, GroupBuyGroup group,
-                             boolean groupFailedNow, boolean latePaidOnFailed) {}
+                             boolean groupFailedNow, boolean latePaidOnFailed,
+                             boolean groupSucceededNow) {}
 
     Future<SkuInfo> findSkuInfo(SqlClient client, String tenantId, long skuId) {
         return first(client, """
@@ -529,12 +534,12 @@ final class GroupBuyRepository {
     Future<ConfirmPaidResult> confirmParticipantPaid(SqlConnection conn, String tenantId, String payOrderNo) {
         return lockParticipantByPayOrderNo(conn, tenantId, payOrderNo).compose(participant -> {
             if (participant == null) {
-                return Future.succeededFuture(new ConfirmPaidResult(null, null, false, false));
+                return Future.succeededFuture(new ConfirmPaidResult(null, null, false, false, false));
             }
             if (participant.status() == GroupBuyParticipantStatus.PAID
                     || participant.status() == GroupBuyParticipantStatus.SUCCESS) {
                 return findGroupById(conn, tenantId, participant.groupId())
-                        .map(group -> new ConfirmPaidResult(participant, group, false, false));
+                        .map(group -> new ConfirmPaidResult(participant, group, false, false, false));
             }
             if (participant.status() != GroupBuyParticipantStatus.RESERVED) {
                 return Future.failedFuture(new MallException(
@@ -556,11 +561,11 @@ final class GroupBuyRepository {
                         if (group.status() == GroupBuyGroupStatus.SUCCESS) {
                             return markParticipantSuccess(conn, tenantId, participant.id()).compose(done ->
                                     findGroupById(conn, tenantId, group.id())
-                                            .map(g -> new ConfirmPaidResult(done, g, false, false)));
+                                            .map(g -> new ConfirmPaidResult(done, g, false, false, false)));
                         }
                         if (group.status() == GroupBuyGroupStatus.FAILED) {
                             return findParticipantByPayOrderNo(conn, tenantId, payOrderNo)
-                                    .map(paid -> new ConfirmPaidResult(paid, group, false, true));
+                                    .map(paid -> new ConfirmPaidResult(paid, group, false, true, false));
                         }
                         if (!Instant.now().isBefore(group.expiresAt())) {
                             // Payment arrived at/after expiry: close the group FAILED and flag the late
@@ -578,7 +583,7 @@ final class GroupBuyRepository {
                                             .compose(updatedGroup -> findParticipantByPayOrderNo(
                                                             conn, tenantId, payOrderNo)
                                                     .map(paid -> new ConfirmPaidResult(
-                                                            paid, updatedGroup, rows.rowCount() > 0, true))));
+                                                            paid, updatedGroup, rows.rowCount() > 0, true, false))));
                         }
                         return query(conn, """
                                         UPDATE mall_group_buy_group
@@ -596,12 +601,13 @@ final class GroupBuyRepository {
                                                         .map(paid -> new ConfirmPaidResult(
                                                                 paid, current,
                                                                 current.status() == GroupBuyGroupStatus.FAILED,
-                                                                current.status() == GroupBuyGroupStatus.FAILED)));
+                                                                current.status() == GroupBuyGroupStatus.FAILED,
+                                                                false)));
                                     }
                                     return findGroupById(conn, tenantId, group.id()).compose(updated -> {
                                         if (updated.paidMembers() < updated.requiredMembers()) {
                                             return findParticipantByPayOrderNo(conn, tenantId, payOrderNo)
-                                                    .map(paid -> new ConfirmPaidResult(paid, updated, false, false));
+                                                    .map(paid -> new ConfirmPaidResult(paid, updated, false, false, false));
                                         }
                                         return query(conn, """
                                                         UPDATE mall_group_buy_group
@@ -611,18 +617,24 @@ final class GroupBuyRepository {
                                                             updated_at = UTC_TIMESTAMP(3)
                                                         WHERE tenant_id = ? AND id = ? AND status = 'PENDING'
                                                         """, tenantId, updated.id())
-                                                .compose(successRows -> successRows.rowCount() <= 0
-                                                        ? Future.succeededFuture()
-                                                        : query(conn, """
-                                                                UPDATE mall_group_buy_participant
-                                                                SET status = 'SUCCESS', updated_at = UTC_TIMESTAMP(3)
-                                                                WHERE tenant_id = ? AND group_id = ? AND status = 'PAID'
-                                                                """, tenantId, updated.id()).mapEmpty())
-                                                .compose(ignored -> findGroupById(conn, tenantId, updated.id()))
-                                                .compose(finalGroup -> findParticipantByPayOrderNo(
-                                                                conn, tenantId, payOrderNo)
-                                                        .map(paid -> new ConfirmPaidResult(
-                                                                paid, finalGroup, false, false)));
+                                                .compose(successRows -> {
+                                                    boolean becameSuccess = successRows.rowCount() > 0;
+                                                    Future<Void> markPaid = becameSuccess
+                                                            ? query(conn, """
+                                                                    UPDATE mall_group_buy_participant
+                                                                    SET status = 'SUCCESS', updated_at = UTC_TIMESTAMP(3)
+                                                                    WHERE tenant_id = ? AND group_id = ? AND status = 'PAID'
+                                                                    """, tenantId, updated.id()).mapEmpty()
+                                                            : Future.succeededFuture();
+                                                    return markPaid
+                                                            .compose(ignored -> findGroupById(
+                                                                    conn, tenantId, updated.id()))
+                                                            .compose(finalGroup -> findParticipantByPayOrderNo(
+                                                                    conn, tenantId, payOrderNo)
+                                                                    .map(paid -> new ConfirmPaidResult(
+                                                                            paid, finalGroup, false, false,
+                                                                            becameSuccess)));
+                                                });
                                     });
                                 });
                     });
@@ -814,6 +826,303 @@ final class GroupBuyRepository {
                 WHERE tenant_id = ? AND pay_order_no = ?
                 ORDER BY id ASC LIMIT 1
                 """, tenantId, payOrderNo).map(row -> row == null ? null : row.getString("order_no"));
+    }
+
+    Future<PageResult<GroupBuyPendingGroup>> listPendingGroups(SqlClient client, String tenantId,
+                                                                long activityId, Long itemId,
+                                                                int page, int pageSize) {
+        StringBuilder where = new StringBuilder("""
+                WHERE g.tenant_id = ? AND g.activity_id = ? AND g.status = 'PENDING'
+                  AND g.joined_members > 0
+                  AND g.expires_at > UTC_TIMESTAMP(3) AND it.status = 'ACTIVE'
+                """);
+        List<Object> params = new ArrayList<>();
+        params.add(tenantId);
+        params.add(activityId);
+        if (itemId != null) {
+            where.append(" AND g.item_id = ?");
+            params.add(itemId);
+        }
+        String countSql = "SELECT COUNT(*) AS total FROM mall_group_buy_group g "
+                + "JOIN mall_group_buy_item it ON it.tenant_id = g.tenant_id AND it.id = g.item_id "
+                + where;
+        int offset = (page - 1) * pageSize;
+        List<Object> dataParams = new ArrayList<>(params);
+        dataParams.add(pageSize);
+        dataParams.add(offset);
+        String dataSql = """
+                SELECT g.id AS group_id, g.group_no, g.activity_id, g.item_id, g.merchant_id,
+                       it.spu_id, it.sku_id, p.title AS spu_title, k.sku_name, k.sale_price_cents,
+                       it.group_price_cents, it.purchase_limit, it.remaining_stock,
+                       g.required_members, g.joined_members, g.paid_members,
+                       m.nickname AS leader_nickname, g.expires_at, g.created_at
+                FROM mall_group_buy_group g
+                JOIN mall_group_buy_item it ON it.tenant_id = g.tenant_id AND it.id = g.item_id
+                JOIN mall_spu p ON p.tenant_id = it.tenant_id AND p.id = it.spu_id
+                JOIN mall_sku k ON k.tenant_id = it.tenant_id AND k.id = it.sku_id
+                LEFT JOIN mall_member m ON m.tenant_id = g.tenant_id AND m.id = g.leader_member_id
+                """ + where + " ORDER BY g.expires_at ASC, g.id ASC LIMIT ? OFFSET ?";
+        return first(client, countSql, params.toArray()).compose(countRow -> {
+            long total = countRow == null ? 0L : countRow.getLong("total");
+            if (total == 0L) {
+                return Future.succeededFuture(new PageResult<>(List.of(), 0L, page, pageSize));
+            }
+            return query(client, dataSql, dataParams.toArray())
+                    .map(rs -> new PageResult<>(
+                            rows(rs, GroupBuyRepository::mapPendingGroup), total, page, pageSize));
+        });
+    }
+
+    Future<GroupBuyShareView> findGroupShare(SqlClient client, String tenantId, String groupNo) {
+        return first(client, """
+                        SELECT g.id AS group_id, g.group_no, g.activity_id, a.title AS activity_title,
+                               g.item_id, g.merchant_id, it.spu_id, g.sku_id,
+                               p.title AS spu_title, k.sku_name, k.sale_price_cents,
+                               it.group_price_cents, it.group_size, it.purchase_limit,
+                               g.required_members, g.joined_members, g.paid_members, g.status,
+                               g.expires_at, g.succeeded_at, g.failed_at, g.failure_reason,
+                               m.nickname AS leader_nickname, g.created_at
+                        FROM mall_group_buy_group g
+                        JOIN mall_group_buy_activity a ON a.tenant_id = g.tenant_id AND a.id = g.activity_id
+                        JOIN mall_group_buy_item it ON it.tenant_id = g.tenant_id AND it.id = g.item_id
+                        JOIN mall_spu p ON p.tenant_id = it.tenant_id AND p.id = it.spu_id
+                        JOIN mall_sku k ON k.tenant_id = it.tenant_id AND k.id = it.sku_id
+                        LEFT JOIN mall_member m ON m.tenant_id = g.tenant_id AND m.id = g.leader_member_id
+                        WHERE g.tenant_id = ? AND g.group_no = ?
+                        """, tenantId, groupNo)
+                .map(row -> row == null ? null : mapShare(row));
+    }
+
+    Future<PageResult<GroupBuyMineItem>> listMine(SqlClient client, String tenantId, long memberId,
+                                                  GroupBuyParticipantStatus status, int page, int pageSize) {
+        StringBuilder where = new StringBuilder(" WHERE gp.tenant_id = ? AND gp.member_id = ?");
+        List<Object> params = new ArrayList<>();
+        params.add(tenantId);
+        params.add(memberId);
+        if (status != null) {
+            where.append(" AND gp.status = ?");
+            params.add(status.name());
+        }
+        String countSql = "SELECT COUNT(*) AS total FROM mall_group_buy_participant gp" + where;
+        int offset = (page - 1) * pageSize;
+        List<Object> dataParams = new ArrayList<>(params);
+        dataParams.add(pageSize);
+        dataParams.add(offset);
+        String dataSql = """
+                SELECT gp.id AS participant_id, gp.group_id, gp.group_no, gp.activity_id,
+                       a.title AS activity_title, gp.item_id, g.merchant_id, it.spu_id, it.sku_id,
+                       p.title AS spu_title, k.sku_name, k.sale_price_cents,
+                       gp.quantity, gp.unit_price_cents, gp.is_leader, gp.status AS participant_status,
+                       g.status AS group_status, g.required_members, g.joined_members, g.paid_members,
+                       g.expires_at, g.succeeded_at, g.failed_at, g.failure_reason,
+                       gp.pay_order_no, o.order_no, o.status AS order_status,
+                       gp.paid_at, gp.released_at, gp.release_reason,
+                       gp.after_sale_no, gp.refunded_at, gp.refund_failure_reason,
+                       s.status AS after_sale_status, s.refund_status_detail, s.refund_buyer_cents,
+                       gp.created_at, gp.updated_at
+                FROM mall_group_buy_participant gp
+                JOIN mall_group_buy_group g ON g.tenant_id = gp.tenant_id AND g.id = gp.group_id
+                JOIN mall_group_buy_activity a ON a.tenant_id = gp.tenant_id AND a.id = gp.activity_id
+                JOIN mall_group_buy_item it ON it.tenant_id = gp.tenant_id AND it.id = gp.item_id
+                JOIN mall_spu p ON p.tenant_id = it.tenant_id AND p.id = it.spu_id
+                JOIN mall_sku k ON k.tenant_id = it.tenant_id AND k.id = it.sku_id
+                LEFT JOIN mall_order o ON o.tenant_id = gp.tenant_id AND o.pay_order_no = gp.pay_order_no
+                LEFT JOIN mall_after_sale s ON s.tenant_id = gp.tenant_id AND s.after_sale_no = gp.after_sale_no
+                """ + where + " ORDER BY gp.id DESC LIMIT ? OFFSET ?";
+        return first(client, countSql, params.toArray()).compose(countRow -> {
+            long total = countRow == null ? 0L : countRow.getLong("total");
+            if (total == 0L) {
+                return Future.succeededFuture(new PageResult<>(List.of(), 0L, page, pageSize));
+            }
+            return query(client, dataSql, dataParams.toArray())
+                    .map(rs -> new PageResult<>(rows(rs, GroupBuyRepository::mapMineItem),
+                            total, page, pageSize));
+        });
+    }
+
+    Future<PageResult<GroupBuyGroupRecord>> listGroupRecords(SqlClient client, String tenantId,
+                                                              SqlFilterClause scopeFilter,
+                                                              Long requestedMerchantId, Long activityId,
+                                                              GroupBuyGroupStatus status,
+                                                              int page, int pageSize) {
+        StringBuilder where = new StringBuilder(" WHERE g.tenant_id = ?").append(scopeFilter.sqlFragment());
+        List<Object> params = new ArrayList<>();
+        params.add(tenantId);
+        params.addAll(scopeFilter.params());
+        if (requestedMerchantId != null) {
+            where.append(" AND g.merchant_id = ?");
+            params.add(requestedMerchantId);
+        }
+        if (activityId != null) {
+            where.append(" AND g.activity_id = ?");
+            params.add(activityId);
+        }
+        if (status != null) {
+            where.append(" AND g.status = ?");
+            params.add(status.name());
+        }
+        String countSql = "SELECT COUNT(*) AS total FROM mall_group_buy_group g" + where;
+        int offset = (page - 1) * pageSize;
+        List<Object> dataParams = new ArrayList<>(params);
+        dataParams.add(pageSize);
+        dataParams.add(offset);
+        String dataSql = """
+                SELECT g.id AS group_id, g.group_no, g.activity_id, a.title AS activity_title,
+                       g.item_id, g.merchant_id, g.sku_id, it.spu_id,
+                       p.title AS spu_title, k.sku_name, it.group_price_cents,
+                       g.leader_member_id, g.required_members, g.joined_members, g.paid_members,
+                       g.status, g.expires_at, g.succeeded_at, g.failed_at, g.failure_reason,
+                       g.version, g.created_at, g.updated_at
+                FROM mall_group_buy_group g
+                JOIN mall_group_buy_activity a ON a.tenant_id = g.tenant_id AND a.id = g.activity_id
+                JOIN mall_group_buy_item it ON it.tenant_id = g.tenant_id AND it.id = g.item_id
+                JOIN mall_spu p ON p.tenant_id = it.tenant_id AND p.id = it.spu_id
+                JOIN mall_sku k ON k.tenant_id = it.tenant_id AND k.id = it.sku_id
+                """ + where + " ORDER BY g.id DESC LIMIT ? OFFSET ?";
+        return first(client, countSql, params.toArray()).compose(countRow -> {
+            long total = countRow == null ? 0L : countRow.getLong("total");
+            if (total == 0L) {
+                return Future.succeededFuture(new PageResult<>(List.of(), 0L, page, pageSize));
+            }
+            return query(client, dataSql, dataParams.toArray())
+                    .map(rs -> new PageResult<>(rows(rs, GroupBuyRepository::mapGroupRecord),
+                            total, page, pageSize));
+        });
+    }
+
+    private static GroupBuyPendingGroup mapPendingGroup(Row row) {
+        return new GroupBuyPendingGroup(
+                row.getLong("group_id"),
+                row.getString("group_no"),
+                row.getLong("activity_id"),
+                row.getLong("item_id"),
+                row.getLong("merchant_id"),
+                row.getLong("spu_id"),
+                row.getLong("sku_id"),
+                row.getString("spu_title"),
+                row.getString("sku_name"),
+                nullableLong(row, "sale_price_cents"),
+                row.getLong("group_price_cents"),
+                row.getInteger("purchase_limit"),
+                row.getInteger("remaining_stock"),
+                row.getInteger("required_members"),
+                row.getInteger("joined_members"),
+                row.getInteger("paid_members"),
+                maskLeaderName(row.getString("leader_nickname")),
+                instant(row, "expires_at"),
+                instant(row, "created_at"));
+    }
+
+    private static GroupBuyShareView mapShare(Row row) {
+        return new GroupBuyShareView(
+                row.getLong("group_id"),
+                row.getString("group_no"),
+                row.getLong("activity_id"),
+                row.getString("activity_title"),
+                row.getLong("item_id"),
+                row.getLong("merchant_id"),
+                row.getLong("spu_id"),
+                row.getLong("sku_id"),
+                row.getString("spu_title"),
+                row.getString("sku_name"),
+                nullableLong(row, "sale_price_cents"),
+                row.getLong("group_price_cents"),
+                row.getInteger("group_size"),
+                row.getInteger("purchase_limit"),
+                row.getInteger("required_members"),
+                row.getInteger("joined_members"),
+                row.getInteger("paid_members"),
+                GroupBuyGroupStatus.valueOf(row.getString("status")),
+                instant(row, "expires_at"),
+                instant(row, "succeeded_at"),
+                instant(row, "failed_at"),
+                row.getString("failure_reason"),
+                maskLeaderName(row.getString("leader_nickname")),
+                instant(row, "created_at"),
+                Instant.now());
+    }
+
+    private static GroupBuyMineItem mapMineItem(Row row) {
+        return new GroupBuyMineItem(
+                row.getLong("participant_id"),
+                row.getLong("group_id"),
+                row.getString("group_no"),
+                row.getLong("activity_id"),
+                row.getString("activity_title"),
+                row.getLong("item_id"),
+                row.getLong("merchant_id"),
+                row.getLong("spu_id"),
+                row.getLong("sku_id"),
+                row.getString("spu_title"),
+                row.getString("sku_name"),
+                nullableLong(row, "sale_price_cents"),
+                row.getInteger("quantity"),
+                row.getLong("unit_price_cents"),
+                row.getInteger("is_leader") != 0,
+                GroupBuyParticipantStatus.valueOf(row.getString("participant_status")),
+                GroupBuyGroupStatus.valueOf(row.getString("group_status")),
+                row.getInteger("required_members"),
+                row.getInteger("joined_members"),
+                row.getInteger("paid_members"),
+                instant(row, "expires_at"),
+                instant(row, "succeeded_at"),
+                instant(row, "failed_at"),
+                row.getString("failure_reason"),
+                row.getString("pay_order_no"),
+                row.getString("order_no"),
+                row.getString("order_status"),
+                instant(row, "paid_at"),
+                instant(row, "released_at"),
+                row.getString("release_reason"),
+                row.getString("after_sale_no"),
+                instant(row, "refunded_at"),
+                row.getString("refund_failure_reason"),
+                row.getString("after_sale_status"),
+                row.getString("refund_status_detail"),
+                nullableLong(row, "refund_buyer_cents"),
+                instant(row, "created_at"),
+                instant(row, "updated_at"));
+    }
+
+    private static GroupBuyGroupRecord mapGroupRecord(Row row) {
+        return new GroupBuyGroupRecord(
+                row.getLong("group_id"),
+                row.getString("group_no"),
+                row.getLong("activity_id"),
+                row.getString("activity_title"),
+                row.getLong("item_id"),
+                row.getLong("merchant_id"),
+                row.getLong("sku_id"),
+                row.getLong("spu_id"),
+                row.getString("spu_title"),
+                row.getString("sku_name"),
+                row.getLong("group_price_cents"),
+                row.getLong("leader_member_id"),
+                row.getInteger("required_members"),
+                row.getInteger("joined_members"),
+                row.getInteger("paid_members"),
+                GroupBuyGroupStatus.valueOf(row.getString("status")),
+                instant(row, "expires_at"),
+                instant(row, "succeeded_at"),
+                instant(row, "failed_at"),
+                row.getString("failure_reason"),
+                row.getLong("version"),
+                instant(row, "created_at"),
+                instant(row, "updated_at"));
+    }
+
+    private static Long nullableLong(Row row, String column) {
+        Object value = row.getValue(column);
+        return value == null ? null : ((Number) value).longValue();
+    }
+
+    private static String maskLeaderName(String rawNickname) {
+        if (rawNickname == null || rawNickname.isBlank()) {
+            return "团长";
+        }
+        String trimmed = rawNickname.strip();
+        int firstCp = trimmed.codePointAt(0);
+        return new String(Character.toChars(firstCp)) + "**";
     }
 
     private static GroupBuyActivity mapActivity(Row row) {

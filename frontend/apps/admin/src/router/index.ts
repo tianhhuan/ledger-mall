@@ -222,6 +222,16 @@ export const adminRoutes: RouteRecordRaw[] = [
         },
       },
       {
+        path: 'marketing/group-buy',
+        name: 'marketing-group-buy',
+        component: () => import('@/views/marketing/GroupBuyView.vue'),
+        meta: {
+          title: '拼团活动与记录',
+          requiredModule: 'mall',
+          requiredPermission: 'mall:groupbuy:read',
+        },
+      },
+      {
         path: 'marketing/distribution',
         name: 'marketing-distribution',
         component: () => import('@/views/marketing/DistributionView.vue'),

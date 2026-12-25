@@ -38,6 +38,7 @@ const iconMap: Record<MerchantNavItem['icon'], unknown> = {
   products: Package,
   shipping: Truck,
   coupons: Tag,
+  groupBuy: ShoppingBag,
   orders: ShoppingBag,
   afterSales: ShieldCheck,
   settlements: ReceiptText,

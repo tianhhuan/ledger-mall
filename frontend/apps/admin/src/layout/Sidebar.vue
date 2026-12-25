@@ -63,6 +63,7 @@ const iconMap: Record<AdminNavItem['icon'], unknown> = {
   settlements: ReceiptText,
   withdrawals: Wallet,
   seckill: Flame,
+  groupBuy: Flame,
   distribution: Share2,
   opsConfig: LayoutGrid,
 }

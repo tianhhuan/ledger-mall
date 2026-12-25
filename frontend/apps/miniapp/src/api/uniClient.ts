@@ -260,6 +260,10 @@ type CreateReviewBody = NonNullable<
   B2b2cPaths['/api/v1/mall/orders/{orderNo}/reviews']['post']['requestBody']
 >['content']['application/json']
 
+type PlaceGroupBuyOrderBody = NonNullable<
+  B2b2cPaths['/api/v1/mall/group-buys/orders']['post']['requestBody']
+>['content']['application/json']
+
 export function createMiniappClient(options: CreateMiniappClientOptions = {}) {
   const baseUrl =
     options.baseUrl ??
@@ -393,6 +397,42 @@ export function createMiniappClient(options: CreateMiniappClientOptions = {}) {
     },
     async listSeckillActivities(): Promise<B2b2cComponents['schemas']['MallSeckillActivityListResponse']> {
       return unwrapData(await client.GET('/api/v1/mall/seckill/activities'))
+    },
+    async listStoreGroupBuyActivities(): Promise<B2b2cComponents['schemas']['MallGroupBuyActivityListResponse']> {
+      return unwrapData(await client.GET('/api/v1/mall/group-buys/activities'))
+    },
+    async getStoreGroupBuyActivity(activityId: string): Promise<B2b2cComponents['schemas']['MallGroupBuyActivityDetail']> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/group-buys/activities/{activityId}', {
+          params: { path: { activityId } },
+        }),
+      )
+    },
+    async listStoreGroupBuyGroups(activityId: string, itemId?: string): Promise<B2b2cComponents['schemas']['MallGroupBuyPendingGroupPage']> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/group-buys/activities/{activityId}/groups', {
+          params: { path: { activityId }, query: itemId ? { itemId, page: 1, pageSize: 20 } : { page: 1, pageSize: 20 } },
+        }),
+      )
+    },
+    async getGroupBuyGroupShare(groupNo: string): Promise<B2b2cComponents['schemas']['MallGroupBuyShareView']> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/group-buys/groups/{groupNo}/share', {
+          params: { path: { groupNo } },
+        }),
+      )
+    },
+    async listMyGroupBuys(query?: { status?: B2b2cComponents['schemas']['MallGroupBuyParticipantStatus']; page?: number; pageSize?: number }): Promise<B2b2cComponents['schemas']['MallGroupBuyMinePage']> {
+      return unwrapData(
+        await client.GET('/api/v1/mall/group-buys/mine', {
+          params: { query: { page: 1, pageSize: 20, ...query } },
+        }),
+      )
+    },
+    async placeGroupBuyOrder(body: PlaceGroupBuyOrderBody): Promise<B2b2cComponents['schemas']['MallPlaceGroupBuyOrderResponse']> {
+      return unwrapData(
+        await client.POST('/api/v1/mall/group-buys/orders', { body }),
+      )
     },
     async getSeckillActivity(activityId: string): Promise<B2b2cComponents['schemas']['MallSeckillActivityDetail']> {
       return unwrapData(
