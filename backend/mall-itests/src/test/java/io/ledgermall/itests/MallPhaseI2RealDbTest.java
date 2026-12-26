@@ -83,6 +83,20 @@ final class MallPhaseI2RealDbTest {
                     INSERT INTO sys_user (username, nickname, password_hash, enabled, is_super_admin)
                     SELECT 'pickup-reader', 'Reader', password_hash, TRUE, FALSE FROM sys_user WHERE username = 'admin'
                     """).execute());
+            await(env.setup.query("""
+                    INSERT INTO sys_user (username, nickname, password_hash, enabled, is_super_admin)
+                    SELECT 'pickup-verifier', 'Verifier', password_hash, TRUE, FALSE FROM sys_user WHERE username = 'admin'
+                    """).execute());
+            await(env.setup.query("""
+                    INSERT INTO sys_user_role (user_id, role_id)
+                    SELECT u.id, r.id FROM sys_user u JOIN sys_role r ON r.code = 'OPERATOR'
+                    WHERE u.username = 'pickup-verifier'
+                    """).execute());
+            await(env.setup.query("""
+                    INSERT INTO sys_role_menu (role_id, menu_id)
+                    SELECT r.id, m.id FROM sys_role r JOIN sys_menu m ON m.permission = 'mall:pickup:verify'
+                    WHERE r.code = 'OPERATOR'
+                    """).execute());
             var cfg = env.config(env.port, false, Map.of(
                     "MYSQL_POOL_SIZE", "2", "APP_LEDGER_EXTENSION_ENABLED", "true",
                     "APP_MODULE_MALL_PAYMENT_SECRET", PAYMENT_SECRET,
@@ -154,10 +168,39 @@ final class MallPhaseI2RealDbTest {
             assertStatus(200, send(env, "PUT", stores, admin, update.put("status", "DISABLED").put("version", 1)));
             assertStatus(403, send(env, "POST", VERIFY + "lookup", admin, code));
             assertStatus(200, send(env, "PUT", stores, admin, update.put("status", "ACTIVE").put("version", 2)));
+            // Exercise a second, independently rate-limited operator, authorized for this same store.
+            String verifier = new JsonObject(assertStatus(201, send(env, "POST", "/api/v1/auth/login", null,
+                    new JsonObject().put("username", "pickup-verifier").put("password", env.seedPassword))).body())
+                    .getString("accessToken");
+            String verifierId = queryString(env, "SELECT CAST(id AS CHAR) FROM sys_user WHERE username = 'pickup-verifier'");
+            assertNotNull(verifierId);
+            assertStatus(201, send(env, "POST", stores + "/staff", admin, new JsonObject()
+                    .put("staffNo", "J2_OP").put("name", "核销人员").put("roleCode", "VERIFIER")
+                    .put("mobile", "13900669006").put("operatorId", verifierId)));
+            assertStatus(409, send(env, "POST", VERIFY + "confirm", verifier, qr));
+            String raceNo = raceOrder.getString("orderNo");
+            String oldToken = issueCredential(env, member, raceNo).getString("credentialToken");
+            JsonObject oldPreview = lookup(env, verifier, VERIFY, oldToken);
+            String replacement = issueCredential(env, member, raceNo).getString("credentialToken");
+            assertStatus(409, send(env, "POST", VERIFY + "confirm", verifier, confirmation(oldPreview, replacement)));
+            JsonObject checked = lookup(env, verifier, VERIFY, qr.getString("code"));
+            assertStatus(409, send(env, "POST", VERIFY + "confirm", admin, confirmation(checked, qr.getString("code"))));
+            assertStatus(409, send(env, "POST", VERIFY + "confirm", verifier,
+                    confirmation(checked, qr.getString("code")).put("orderNo", raceNo)));
+            assertStatus(409, send(env, "POST", VERIFY + "confirm", verifier,
+                    confirmation(checked, replacement).put("orderNo", raceNo)));
+            assertStatus(409, send(env, "POST", VERIFY + "confirm", verifier, new JsonObject().put("code", replacement)));
+            assertStatus(403, send(env, "POST", VERIFY + "confirm", verifier,
+                    confirmation(checked, qr.getString("code")).put("storeId", "99999")));
+            assertEquals("PICKUP_PENDING_VERIFY", orderStatus(env, member, raceNo));
+            assertEquals("PICKUP_PENDING_VERIFY", orderStatus(env, member, no));
+            assertEquals(0L, accountBalance(env, "SELF_OPERATED_REVENUE", 1));
+            assertEquals(0L, countRows(env, "SELECT COUNT(*) AS c FROM mall_pickup_credential WHERE status = 'USED'"));
             for (JsonObject input : List.of(qr, code)) {
                 JsonObject preview = new JsonObject(assertStatus(200, send(env, "POST", VERIFY + "lookup", admin, input)).body());
                 CONTRACT.validateResponse(OPS.get("mallAdminLookupPickupVerification"), preview);
                 assertEquals(no, preview.getString("orderNo"));
+                input.mergeIn(confirmation(preview, input.getString("code")));
             }
             var confirms = parallel(() -> send(env, "POST", VERIFY + "confirm", admin, qr),
                     () -> send(env, "POST", VERIFY + "confirm", admin, code));
@@ -176,8 +219,7 @@ final class MallPhaseI2RealDbTest {
             approveRefund(env, admin, applyAfterSale(env, member, no, order.getString("orderItemId"), "j1-as"));
             assertEquals(0L, accountBalance(env, "SELF_OPERATED_REVENUE", 1));
 
-            String raceNo = raceOrder.getString("orderNo");
-            JsonObject raceCode = new JsonObject().put("code", issueCredential(env, member, raceNo).getString("credentialToken"));
+            JsonObject raceCode = confirmation(lookup(env, admin, VERIFY, replacement), replacement);
             var race = parallel(() -> send(env, "POST", VERIFY + "confirm", admin, raceCode),
                     () -> send(env, "POST", "/api/v1/mall/after-sales", member,
                             refundBody(raceNo, raceOrder.getString("orderItemId"), "j1-as-race")));
@@ -192,6 +234,18 @@ final class MallPhaseI2RealDbTest {
             assertEquals(20_000L, accountBalance(env, "BUYER_BALANCE", memberId));
             assertTrue(await(new LedgerFacade(env.setup).reconciliation().reconcile("mall-default")).balanced());
         }
+    }
+
+    private static final String MERCHANT_VERIFY = "/api/v1/mall/merchant/pickup/verification/";
+
+    private JsonObject lookup(TestEnvironment env, String operator, String path, String code) throws Exception {
+        return new JsonObject(assertStatus(200, send(env, "POST", path + "lookup", operator,
+                new JsonObject().put("code", code))).body());
+    }
+
+    private static JsonObject confirmation(JsonObject preview, String code) {
+        return new JsonObject().put("code", code).put("orderNo", preview.getString("orderNo"))
+                .put("storeId", preview.getString("storeId")).put("previewId", preview.getString("previewId"));
     }
 
     private void approveRefund(TestEnvironment env, String admin, String afterSaleNo) throws Exception {
@@ -372,9 +426,9 @@ final class MallPhaseI2RealDbTest {
             long settlementBalanceBefore = merchantSettlementBalance(env, merchantAId);
             List<HttpResponse<String>> confirmRace = parallel(
                     () -> send(env, "POST", "/api/v1/mall/merchant/pickup/verification/confirm",
-                            merchantA, new JsonObject().put("code", code1)),
+                            merchantA, confirmation(previewShort, code1)),
                     () -> send(env, "POST", "/api/v1/mall/merchant/pickup/verification/confirm",
-                            merchantA, new JsonObject().put("code", token1)));
+                            merchantA, confirmation(preview1, token1)));
             long successCount = confirmRace.stream().filter(r -> r.statusCode() == 200).count();
             long conflictCount = confirmRace.stream().filter(r -> r.statusCode() == 409).count();
             assertEquals(1L, successCount, "Exactly one concurrent confirmation must succeed");
@@ -425,6 +479,7 @@ final class MallPhaseI2RealDbTest {
             String order3No = order3.getString("orderNo");
             JsonObject cred3 = issueCredential(env, m2, order3No);
             String token3 = cred3.getString("credentialToken");
+            JsonObject preview3 = lookup(env, merchantA, MERCHANT_VERIFY, token3);
             await(env.setup.preparedQuery("""
                     UPDATE mall_pickup_credential
                     SET created_at = DATE_SUB(UTC_TIMESTAMP(3), INTERVAL 10 SECOND),
@@ -433,7 +488,7 @@ final class MallPhaseI2RealDbTest {
                     """).execute(Tuple.of(order3No)));
             HttpResponse<String> expired = send(env, "POST",
                     "/api/v1/mall/merchant/pickup/verification/confirm", merchantA,
-                    new JsonObject().put("code", token3));
+                    confirmation(preview3, token3));
             assertEquals(409, expired.statusCode(), expired.body());
             assertEquals("MALL_PICKUP_CREDENTIAL_EXPIRED",
                     new JsonObject(expired.body()).getString("errorCode"));
@@ -461,10 +516,11 @@ final class MallPhaseI2RealDbTest {
             String order4ItemId = order4.getString("orderItemId");
             JsonObject cred4 = issueCredential(env, m1, order4No);
             String token4 = cred4.getString("credentialToken");
+            JsonObject preview4 = lookup(env, merchantA, MERCHANT_VERIFY, token4);
             String asNo4 = applyAfterSale(env, m1, order4No, order4ItemId, "i2-as-4");
             HttpResponse<String> blocked = send(env, "POST",
                     "/api/v1/mall/merchant/pickup/verification/confirm", merchantA,
-                    new JsonObject().put("code", token4));
+                    confirmation(preview4, token4));
             assertEquals(409, blocked.statusCode(), blocked.body());
             assertEquals("MALL_PICKUP_ORDER_HAS_OPEN_AFTER_SALE",
                     new JsonObject(blocked.body()).getString("errorCode"));
@@ -472,6 +528,8 @@ final class MallPhaseI2RealDbTest {
                     "SELECT status FROM mall_pickup_credential WHERE tenant_id = 'default' AND order_no = ? ORDER BY id DESC LIMIT 1",
                     order4No));
             assertStatus(200, send(env, "POST", "/api/v1/mall/after-sales/" + asNo4 + "/cancel", m1, null));
+            // A pre-J2 client can still confirm its latest successful lookup by code alone.
+            lookup(env, merchantA, MERCHANT_VERIFY, token4);
             JsonObject completed4 = new JsonObject(assertStatus(200, send(env, "POST",
                     "/api/v1/mall/merchant/pickup/verification/confirm", merchantA,
                     new JsonObject().put("code", token4))).body());
@@ -482,6 +540,7 @@ final class MallPhaseI2RealDbTest {
             String order5No = order5.getString("orderNo");
             String order5ItemId = order5.getString("orderItemId");
             JsonObject cred5 = issueCredential(env, m2, order5No);
+            JsonObject preview5 = lookup(env, merchantA, MERCHANT_VERIFY, cred5.getString("credentialToken"));
             String asNo5 = applyAfterSale(env, m2, order5No, order5ItemId, "i2-as-5");
             JsonObject refunded5 = new JsonObject(assertStatus(200, send(env, "POST",
                     "/api/v1/mall/merchant/after-sales/" + asNo5 + "/review", merchantA,
@@ -489,7 +548,7 @@ final class MallPhaseI2RealDbTest {
             assertEquals("REFUNDED", refunded5.getJsonObject("afterSale").getString("status"));
             HttpResponse<String> refundedVerify = send(env, "POST",
                     "/api/v1/mall/merchant/pickup/verification/confirm", merchantA,
-                    new JsonObject().put("code", cred5.getString("credentialToken")));
+                    confirmation(preview5, cred5.getString("credentialToken")));
             assertEquals(409, refundedVerify.statusCode(), refundedVerify.body());
             assertEquals("MALL_PICKUP_ORDER_NOT_VERIFIABLE",
                     new JsonObject(refundedVerify.body()).getString("errorCode"));
@@ -500,11 +559,12 @@ final class MallPhaseI2RealDbTest {
             String order6No = order6.getString("orderNo");
             JsonObject cred6 = issueCredential(env, m1, order6No);
             String token6 = cred6.getString("credentialToken");
+            JsonObject preview6 = lookup(env, operatorToken, MERCHANT_VERIFY, token6);
             assertStatus(200, send(env, "DELETE",
                     "/api/v1/mall/merchant/pickup/staff/" + opStaffId, merchantA));
             HttpResponse<String> revoked = send(env, "POST",
                     "/api/v1/mall/merchant/pickup/verification/confirm", operatorToken,
-                    new JsonObject().put("code", token6));
+                    confirmation(preview6, token6));
             assertEquals(403, revoked.statusCode(), revoked.body());
             assertEquals("MALL_PICKUP_STAFF_NOT_AUTHORIZED",
                     new JsonObject(revoked.body()).getString("errorCode"));
@@ -515,9 +575,11 @@ final class MallPhaseI2RealDbTest {
                             .put("name", "核销操作员").put("mobile", "13900669013")
                             .put("roleCode", "VERIFIER").put("operatorId", operatorId)
                             .put("status", "ACTIVE")));
+            assertStatus(409, send(env, "POST", MERCHANT_VERIFY + "confirm", operatorToken, confirmation(preview6, token6)));
+            JsonObject fresh6 = lookup(env, operatorToken, MERCHANT_VERIFY, token6);
             JsonObject confirmed6 = new JsonObject(assertStatus(200, send(env, "POST",
                     "/api/v1/mall/merchant/pickup/verification/confirm", operatorToken,
-                    new JsonObject().put("code", token6))).body());
+                    confirmation(fresh6, token6))).body());
             assertEquals("COMPLETED", confirmed6.getJsonObject("order").getString("status"));
 
             // Anti-guessing: repeated bad codes hit staff failure rate limit.
@@ -553,10 +615,11 @@ final class MallPhaseI2RealDbTest {
             String order8ItemId = order8.getString("orderItemId");
             JsonObject cred8 = issueCredential(env, m1, order8No);
             String token8 = cred8.getString("credentialToken");
+            JsonObject preview8 = lookup(env, merchantA, MERCHANT_VERIFY, token8);
             long merchantBalanceBeforeRace = merchantSettlementBalance(env, merchantAId);
             List<HttpResponse<String>> race8 = parallel(
                     () -> send(env, "POST", "/api/v1/mall/merchant/pickup/verification/confirm",
-                            merchantA, new JsonObject().put("code", token8)),
+                            merchantA, confirmation(preview8, token8)),
                     () -> send(env, "POST", "/api/v1/mall/after-sales", m1,
                             new JsonObject().put("idempotencyKey", "i2-as-8")
                                     .put("orderNo", order8No).put("afterSaleType", "REFUND_ONLY")

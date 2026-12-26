@@ -33,7 +33,7 @@ const { realm, api } = defineProps<{
   realm: 'admin' | 'merchant'
   api: {
     lookupPickupVerification(body: Schemas['MallPickupVerificationRequest']): Promise<PickupVerificationPreviewView>
-    confirmPickupVerification(body: Schemas['MallPickupVerificationRequest']): Promise<PickupOrderDetailView>
+    confirmPickupVerification(body: Required<Schemas['MallPickupConfirmationRequest']>): Promise<PickupOrderDetailView>
     listPickupVerificationLogs(query: { page: number; pageSize: number }): Promise<Schemas['MallPickupVerificationLogPage']>
   }
 }>()
@@ -51,7 +51,7 @@ const lookupBusy = ref(false)
 const confirmBusy = ref(false)
 const logsLoading = ref(false)
 const logsError = ref('')
-const preview = shallowRef<PickupVerificationPreviewView | null>(null)
+const preview = shallowRef<(PickupVerificationPreviewView & { code: string; deadline: number }) | null>(null)
 const confirmed = shallowRef<PickupOrderDetailView | null>(null)
 const logs = shallowRef<PickupVerificationLogView[]>([])
 const scanning = ref(false)
@@ -60,10 +60,19 @@ let scanStream: MediaStream | null = null
 let scanId = 0
 let logsId = 0
 let revision = 0
-watch(code, () => {
+let expiry: ReturnType<typeof setTimeout> | undefined
+function invalidate() {
   revision++
+  clearTimeout(expiry)
   preview.value = null
-}, { flush: 'sync' })
+  lookupBusy.value = false
+}
+watch(code, invalidate, { flush: 'sync' })
+
+function expirePreview() {
+  invalidate()
+  toast.info('凭证已过期，请买家刷新后重新核对')
+}
 
 async function loadLogs() {
   const id = ++logsId
@@ -88,37 +97,59 @@ async function lookup() {
     return
   }
   if (lookupBusy.value || confirmBusy.value || scanning.value) return
+  invalidate()
   const current = revision
-  preview.value = null
+  const started = Date.now()
   lookupBusy.value = true
   confirmed.value = null
   try {
     const result = await api.lookupPickupVerification({ code: trimmed })
-    if (revision === current) preview.value = result
+    if (revision !== current) return
+    const deadline = started + (Date.parse(result.credentialExpiresAt) - Date.parse(result.serverTime))
+    const remaining = deadline - Date.now()
+    if (!Number.isFinite(remaining) || remaining <= 0 || !result.previewId) {
+      expirePreview()
+      return
+    }
+    preview.value = { ...result, code: trimmed, deadline }
+    expiry = setTimeout(expirePreview, remaining)
   } catch (error) {
     if (revision !== current) return
     preview.value = null
     toast.error(error instanceof Error ? error.message : '核验凭证失败')
   } finally {
-    lookupBusy.value = false
-    await loadLogs()
+    if (current === revision) {
+      lookupBusy.value = false
+      await loadLogs()
+    }
   }
 }
 
 async function confirmVerify() {
-  const trimmed = code.value.trim()
-  if (!preview.value || !trimmed) return
+  const checked = preview.value
+  if (!checked || checked.code !== code.value.trim()) return
   if (confirmBusy.value || lookupBusy.value || scanning.value) return
+  if (Date.now() >= checked.deadline) return expirePreview()
+  clearTimeout(expiry)
   confirmBusy.value = true
+  const current = revision
   try {
-    confirmed.value = await api.confirmPickupVerification({ code: trimmed })
+    const result = await api.confirmPickupVerification({
+      code: checked.code, orderNo: checked.orderNo, storeId: checked.storeId, previewId: checked.previewId,
+    })
+    if (current !== revision) return
+    if (result.order.orderNo !== checked.orderNo || result.order.status !== 'COMPLETED') {
+      throw new Error('核销结果与预览不符，请查阅核销记录，不要重复交付')
+    }
+    confirmed.value = result
     preview.value = null
     code.value = ''
     toast.success('自提核销成功，订单已完成')
     await loadLogs()
   } catch (error) {
-    preview.value = null
-    toast.error(error instanceof Error ? error.message : '确认核销失败')
+    if (current !== revision) return
+    invalidate()
+    toast.error(error instanceof Error ? error.message : '确认核销失败，请重新核对')
     await loadLogs()
   } finally {
     confirmBusy.value = false
@@ -136,7 +167,8 @@ function stopScan() {
 }
 
 async function startScan() {
-  if (lookupBusy.value || confirmBusy.value) return
+  if (confirmBusy.value) return
+  invalidate()
   const ctor = window.BarcodeDetector
   if (!ctor || !navigator.mediaDevices?.getUserMedia) {
     toast.info('当前设备不支持摄像头扫码，请输入自提短码或凭证串')
@@ -195,7 +227,7 @@ onMounted(() => {
   void loadLogs()
 })
 onUnmounted(() => {
-  revision++
+  invalidate()
   logsId++
   stopScan()
 })
@@ -227,7 +259,7 @@ onUnmounted(() => {
           <div class="min-w-64 flex-1">
             <Input v-model="code" placeholder="输入 6 位短码或扫码凭证串" autocomplete="off" :disabled="confirmBusy || scanning" :data-testid="`${realm}-verify-code`" />
           </div>
-          <Button type="button" variant="outline" size="sm" :disabled="lookupBusy || confirmBusy" :data-testid="`${realm}-verify-scan-btn`" @click="startScan">
+          <Button type="button" variant="outline" size="sm" :disabled="confirmBusy" :data-testid="`${realm}-verify-scan-btn`" @click="startScan">
             <Camera class="size-4" /> {{ scanning ? '停止扫码' : '扫码' }}
           </Button>
           <Button type="button" size="sm" :disabled="lookupBusy || confirmBusy || scanning" :data-testid="`${realm}-verify-lookup-btn`" @click="lookup">
@@ -270,7 +302,7 @@ onUnmounted(() => {
         <Button
           type="button"
           class="w-full sm:w-auto"
-          :disabled="confirmBusy"
+          :disabled="confirmBusy || lookupBusy || scanning"
           :data-testid="`${realm}-verify-confirm-btn`"
           @click="confirmVerify"
         >

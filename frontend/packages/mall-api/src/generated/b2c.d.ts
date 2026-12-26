@@ -8674,7 +8674,16 @@ export interface components {
             code: string;
             storeId?: components["schemas"]["Id"];
         };
+        /** @description 新客户端须回传预览的 previewId、orderNo、storeId 和原凭证。旧客户端未传 previewId、orderNo 时只能确认本账号最近一次成功核对的同一凭证。 */
+        MallPickupConfirmationRequest: {
+            code: string;
+            storeId?: components["schemas"]["Id"];
+            orderNo?: string;
+            previewId?: components["schemas"]["Id"];
+        };
         MallPickupVerificationPreviewView: {
+            previewId: components["schemas"]["Id"];
+            serverTime: components["schemas"]["UtcTimestamp"];
             orderNo: string;
             orderStatus: components["schemas"]["MallOrderStatus"];
             fulfillmentType: components["schemas"]["MallFulfillmentType"];
@@ -20000,7 +20009,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["MallPickupVerificationRequest"];
+                "application/json": components["schemas"]["MallPickupConfirmationRequest"];
             };
         };
         responses: {

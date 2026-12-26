@@ -329,7 +329,7 @@ final class PickupRepository {
             Long usedByOperatorId,
             Instant createdAt) {}
 
-    record StaffBinding(long staffId, long storeId) {}
+    record StaffBinding(long staffId, long storeId, long staffVersion, long storeVersion) {}
 
     Future<CredentialRow> findCredentialByTokenHash(SqlClient client, String tenantId, String tokenHash) {
         return first(client, """
@@ -410,7 +410,7 @@ final class PickupRepository {
     }
 
     private static final String ACTIVE_BINDING = """
-            SELECT st.id AS staff_id, st.store_id
+            SELECT st.id AS staff_id, st.store_id, st.version AS staff_version, s.version AS store_version
             FROM mall_pickup_staff st
             JOIN mall_pickup_store s ON s.tenant_id = st.tenant_id AND s.id = st.store_id
               AND s.merchant_id = st.merchant_id
@@ -424,10 +424,24 @@ final class PickupRepository {
         if (!scope.isAdminPlatform()) args.addLong(scope.merchantId());
         return client.preparedQuery(ACTIVE_BINDING + owners + " ORDER BY st.id ASC").execute(args)
                 .map(rs -> rows(rs, row -> new StaffBinding(
-                        row.getLong("staff_id"), row.getLong("store_id"))));
+                        row.getLong("staff_id"), row.getLong("store_id"),
+                        row.getLong("staff_version"), row.getLong("store_version"))));
     }
 
-    Future<Void> lockVerifier(SqlConnection conn, MallScope scope, MallOrder order, long staffId) {
+    Future<Long> recordPreview(SqlClient client, MallScope scope, MallOrder order, StaffBinding binding,
+                               long credentialId, String channel) {
+        return query(client, """
+                INSERT INTO mall_pickup_verify_log
+                    (tenant_id, store_id, staff_id, operator_id, actor_merchant_id, order_no, credential_id,
+                     order_version, staff_version, store_version, action, result, channel, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'LOOKUP', 'SUCCESS', ?, UTC_TIMESTAMP(3))
+                """, scope.tenantId(), binding.storeId(), binding.staffId(), scope.operatorId(), scope.merchantId(),
+                order.orderNo(), credentialId, order.version(), binding.staffVersion(), binding.storeVersion(), channel)
+                .map(MallSql::insertedId);
+    }
+
+    Future<Void> lockVerifier(SqlConnection conn, MallScope scope, MallOrder order, long staffId,
+                              long credentialId, Long previewId) {
         requireVerifier(scope);
         if (!ownsOrder(scope, order)) {
             return Future.failedFuture(new MallException(MallErrorCode.PICKUP_STAFF_NOT_AUTHORIZED,
@@ -435,10 +449,38 @@ final class PickupRepository {
         }
         return first(conn, ACTIVE_BINDING + " AND st.merchant_id = ? AND st.store_id = ? AND st.id = ? FOR SHARE",
                 scope.tenantId(), scope.operatorId(), order.pickupStoreMerchantId(), order.pickupStoreId(), staffId)
-                .map(row -> {
-                    if (row == null) throw new MallException(MallErrorCode.PICKUP_STAFF_NOT_AUTHORIZED,
+                .compose(binding -> {
+                    if (binding == null) throw new MallException(MallErrorCode.PICKUP_STAFF_NOT_AUTHORIZED,
                             "staffId", "Pickup verification authorization is no longer active");
-                    return null;
+                    // Never search backwards by code/order for a legacy request: only the latest lookup counts.
+                    String sql = """
+                            SELECT result, order_no, store_id, credential_id, staff_id, order_version,
+                                   staff_version, store_version
+                            FROM mall_pickup_verify_log
+                            WHERE tenant_id = ? AND actor_merchant_id <=> ? AND operator_id = ? AND action = 'LOOKUP'
+                            """;
+                    Tuple args = Tuple.of(scope.tenantId(), scope.merchantId(), scope.operatorId());
+                    if (previewId == null) {
+                        sql += " ORDER BY id DESC LIMIT 1";
+                    } else {
+                        sql += " AND id = ?";
+                        args.addLong(previewId);
+                    }
+                    return conn.preparedQuery(sql).execute(args).map(rows -> {
+                        Row row = rows.iterator().hasNext() ? rows.iterator().next() : null;
+                        if (row == null || !"SUCCESS".equals(row.getString("result"))
+                                || !order.orderNo().equals(row.getString("order_no"))
+                                || !order.pickupStoreId().equals(row.getLong("store_id"))
+                                || !Long.valueOf(credentialId).equals(row.getLong("credential_id"))
+                                || !Long.valueOf(staffId).equals(row.getLong("staff_id"))
+                                || !Long.valueOf(order.version()).equals(row.getLong("order_version"))
+                                || !binding.getLong("staff_version").equals(row.getLong("staff_version"))
+                                || !binding.getLong("store_version").equals(row.getLong("store_version"))) {
+                            throw new MallException(MallErrorCode.PICKUP_CREDENTIAL_INVALID,
+                                    "previewId", "Pickup preview is stale or mismatched; look up the order again");
+                        }
+                        return null;
+                    });
                 });
     }
 

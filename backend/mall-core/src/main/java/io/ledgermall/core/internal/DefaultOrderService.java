@@ -302,9 +302,9 @@ public final class DefaultOrderService implements OrderService {
 
     @Override
     public Future<OrderDetail> completePickupOrder(MallScope scope, String orderNo, long credentialId,
-                                                   long storeId, long staffId, String channel) {
+                                                   long storeId, long staffId, String channel, Long previewId) {
         return completionCoordinator.completePickupOrder(scope, orderNo, credentialId,
-                storeId, staffId, channel);
+                storeId, staffId, channel, previewId);
     }
 
     @Override

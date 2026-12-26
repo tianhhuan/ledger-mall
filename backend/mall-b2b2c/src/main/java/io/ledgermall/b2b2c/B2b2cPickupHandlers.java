@@ -53,7 +53,8 @@ final class B2b2cPickupHandlers {
         Long storeId = B2b2cHttpSupport.parseOptionalId(
                 body == null ? null : body.getString("storeId"), "storeId");
         return pickupService.confirmPickupVerification(
-                        B2b2cHttpSupport.merchantScope(principal), code, storeId)
+                        B2b2cHttpSupport.merchantScope(principal), code, storeId, body.getString("orderNo"),
+                        B2b2cHttpSupport.parseOptionalId(body.getString("previewId"), "previewId"))
                 .map(B2b2cJson::orderDetail);
     }
 

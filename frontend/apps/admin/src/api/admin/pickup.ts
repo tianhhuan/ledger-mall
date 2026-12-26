@@ -21,7 +21,7 @@ export function createAdminPickupApi({ client }: AdminApiContext) {
     async lookupPickupVerification(body: AdminSchemas['MallPickupVerificationRequest']) {
       return unwrapData(await client.POST('/api/v1/mall/admin/pickup/verification/lookup', { body }))
     },
-    async confirmPickupVerification(body: AdminSchemas['MallPickupVerificationRequest']) {
+    async confirmPickupVerification(body: AdminSchemas['MallPickupConfirmationRequest']) {
       return unwrapData(await client.POST('/api/v1/mall/admin/pickup/verification/confirm', { body }))
     },
     async listPickupVerificationLogs(query?: { storeId?: string; page?: number; pageSize?: number }) {

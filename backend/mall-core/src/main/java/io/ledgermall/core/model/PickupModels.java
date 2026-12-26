@@ -142,6 +142,8 @@ public final class PickupModels {
     }
 
     public record VerificationPreview(
+            long previewId,
+            Instant serverTime,
             String orderNo,
             String orderStatus,
             String fulfillmentType,

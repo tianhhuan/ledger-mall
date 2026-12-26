@@ -91,7 +91,7 @@ export function createMerchantPickupApi({ client }: MerchantApiContext) {
         await client.POST('/api/v1/mall/merchant/pickup/verification/lookup', { body }),
       )
     },
-    async confirmPickupVerification(body: PickupVerificationRequest): Promise<PickupOrderDetailView> {
+    async confirmPickupVerification(body: MerchantSchemas['MallPickupConfirmationRequest']): Promise<PickupOrderDetailView> {
       return unwrapData(
         await client.POST('/api/v1/mall/merchant/pickup/verification/confirm', { body }),
       )

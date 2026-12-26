@@ -3636,7 +3636,7 @@
           "content" : {
             "application/json" : {
               "schema" : {
-                "$ref" : "#/components/schemas/MallPickupVerificationRequest"
+                "$ref" : "#/components/schemas/MallPickupConfirmationRequest"
               }
             }
           }

@@ -80,7 +80,8 @@ final class MallPickupHandlers {
         MallScope scope = adminScope(ctx, MallHttpSupport.requireAdminPrincipal(ctx));
         JsonObject body = MallHttpSupport.body(ctx);
         return pickupService.confirmPickupVerification(scope, body.getString("code"),
-                        MallHttpSupport.parseOptionalId(body.getString("storeId"), "storeId"))
+                        MallHttpSupport.parseOptionalId(body.getString("storeId"), "storeId"),
+                        body.getString("orderNo"), MallHttpSupport.parseOptionalId(body.getString("previewId"), "previewId"))
                 .map(MallJson::orderDetail);
     }
 

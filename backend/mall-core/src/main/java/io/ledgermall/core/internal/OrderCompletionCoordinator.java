@@ -104,13 +104,13 @@ final class OrderCompletionCoordinator {
                     return support.loadOrderDetail(scope.tenantId(), order);
                 }
                 return prepareOrderCompletion(scope, order)
-                        .compose(prep -> executeCompleteOrderTx(scope, memberId, normalizedOrderNo, prep, CompletionMode.BUYER, 0L, 0L, 0L, null));
+                        .compose(prep -> executeCompleteOrderTx(scope, memberId, normalizedOrderNo, prep, CompletionMode.BUYER, 0L, 0L, 0L, null, null));
             });
         });
     }
 
     Future<OrderDetail> completePickupOrder(MallScope scope, String orderNo, long credentialId,
-                                            long storeId, long staffId, String channel) {
+                                            long storeId, long staffId, String channel, Long previewId) {
         return checked(() -> {
             require(scope != null, "scope", "scope is required");
             String normalizedOrderNo = requireNonBlank(orderNo, "orderNo", 64);
@@ -142,7 +142,7 @@ final class OrderCompletionCoordinator {
                             return prepareOrderCompletion(scope, order, true)
                                     .compose(prep -> executeCompleteOrderTx(scope, order.memberId(),
                                             normalizedOrderNo, prep, CompletionMode.PICKUP_VERIFY,
-                                            credentialId, storeId, staffId, channel));
+                                            credentialId, storeId, staffId, channel, previewId));
                         });
             });
         });
@@ -170,7 +170,7 @@ final class OrderCompletionCoordinator {
                             return prepareOrderCompletion(scope, order)
                                     .compose(prep -> executeCompleteOrderTx(
                                             scope, order.memberId(), normalizedOrderNo, prep, CompletionMode.AUTO_CONFIRM,
-                                            0L, 0L, 0L, null))
+                                            0L, 0L, 0L, null, null))
                                     .mapEmpty();
                         });
             });
@@ -299,7 +299,7 @@ final class OrderCompletionCoordinator {
     private Future<OrderDetail> executeCompleteOrderTx(MallScope scope, long memberId, String orderNo,
                                                        PreparedSettlement prep, CompletionMode mode,
                                                        long credentialId, long storeId,
-                                                       long staffId, String channel) {
+                                                       long staffId, String channel, Long previewId) {
         return pool.withTransaction(conn -> {
             Future<Void> merchantLock = prep.merchantId() == 1L
                     ? Future.succeededFuture()
@@ -372,7 +372,7 @@ final class OrderCompletionCoordinator {
                                         "Pickup order has an in-flight after-sale"));
                             }
                             Future<Void> credentialFuture = mode == CompletionMode.PICKUP_VERIFY
-                                    ? pickupRepository.lockVerifier(conn, scope, order, staffId)
+                                    ? pickupRepository.lockVerifier(conn, scope, order, staffId, credentialId, previewId)
                                         .compose(v -> query(conn, """
                                             UPDATE mall_pickup_credential
                                             SET status = 'USED', used_at = UTC_TIMESTAMP(3),

@@ -5355,7 +5355,7 @@
           "content" : {
             "application/json" : {
               "schema" : {
-                "$ref" : "#/components/schemas/MallPickupVerificationRequest"
+                "$ref" : "#/components/schemas/MallPickupConfirmationRequest"
               }
             }
           }
@@ -11433,11 +11433,40 @@
           }
         }
       },
+      "MallPickupConfirmationRequest" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "required" : [ "code" ],
+        "properties" : {
+          "code" : {
+            "type" : "string",
+            "minLength" : 1,
+            "maxLength" : 128
+          },
+          "storeId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "orderNo" : {
+            "type" : "string",
+            "minLength" : 1,
+            "maxLength" : 64
+          },
+          "previewId" : {
+            "$ref" : "#/components/schemas/Id"
+          }
+        }
+      },
       "MallPickupVerificationPreviewView" : {
         "type" : "object",
         "additionalProperties" : false,
-        "required" : [ "orderNo", "orderStatus", "fulfillmentType", "merchantId", "storeId", "storeName", "storeAddress", "buyerDisplayName", "payableAmountCents", "refundedAmountCents", "items", "credentialExpiresAt", "attemptsRemaining" ],
+        "required" : [ "orderNo", "orderStatus", "fulfillmentType", "merchantId", "storeId", "storeName", "storeAddress", "buyerDisplayName", "payableAmountCents", "refundedAmountCents", "items", "credentialExpiresAt", "attemptsRemaining", "previewId", "serverTime" ],
         "properties" : {
+          "previewId" : {
+            "$ref" : "#/components/schemas/Id"
+          },
+          "serverTime" : {
+            "$ref" : "#/components/schemas/UtcTimestamp"
+          },
           "orderNo" : {
             "type" : "string"
           },

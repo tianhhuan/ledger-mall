@@ -63,7 +63,7 @@ public interface OrderService {
     Future<OrderDetail> completeOrder(MallScope scope, long memberId, String orderNo);
 
     Future<OrderDetail> completePickupOrder(MallScope scope, String orderNo, long credentialId,
-                                            long storeId, long staffId, String channel);
+                                            long storeId, long staffId, String channel, Long previewId);
 
     Future<Void> autoConfirmOrder(MallScope scope, String orderNo);
 

@@ -39,7 +39,8 @@ public interface PickupService {
 
     Future<PickupModels.VerificationPreview> lookupPickupVerification(MallScope scope, String code, Long storeId);
 
-    Future<OrderDetail> confirmPickupVerification(MallScope scope, String code, Long storeId);
+    Future<OrderDetail> confirmPickupVerification(MallScope scope, String code, Long storeId,
+                                                   String orderNo, Long previewId);
 
     Future<PageResult<PickupModels.VerifyLog>> listPickupVerificationLogs(MallScope scope, Long storeId,
                                                                            int page, int pageSize);

@@ -9,6 +9,9 @@ import OrderDetailView from '@storefront/views/orders/OrderDetailView.vue'
 import { createMerchantApi, type MerchantMeResponse } from '@merchant/api/merchantClient'
 import { configureMerchantApi, useMerchantAuthStore } from '@merchant/stores/auth'
 import MerchantVerifyView from '@merchant/views/pickup/VerifyView.vue'
+import AdminVerifyView from '@/views/ops/PickupVerifyView.vue'
+import { configureAdminApi, useAuthStore } from '@/stores/auth'
+import { createAdminApi } from '@/api/adminClient'
 
 function createMemoryStorage(): StorageLike {
   const store = new Map<string, string>()
@@ -67,6 +70,7 @@ const merchantMe: MerchantMeResponse = {
   merchant: { merchantId: '5001', tenantId: 'default', merchantCode: 'I2_MA', merchantName: 'I2店铺A', merchantType: 'THIRD_PARTY', status: 'ACTIVE', operateStatus: 'ACTIVE', contactName: '店主', contactMobile: '13800138000', settlementBankName: '招商银行', settlementBankAccountHolder: 'I2店铺A', settlementBankAccountMasked: '6214 **** **** 3344', defaultCommissionBps: 800, minWithdrawCents: 100, version: 1, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z', settlementBalance: { totalBalanceCents: 0, frozenBalanceCents: 0, availableBalanceCents: 0 } },
 }
 const verifyPreview = {
+  previewId: '101', serverTime: '2026-01-01T12:00:00.000Z',
   orderNo: 'ORD-I2-1', orderStatus: 'PICKUP_PENDING_VERIFY', fulfillmentType: 'PICKUP',
   merchantId: '5001', storeId: 'S1', storeName: 'I2自提A店', storeAddress: '浙江省 杭州市 西湖区 文三路 99 号',
   buyerDisplayName: 'I**', payableAmountCents: 3000, refundedAmountCents: 0,
@@ -75,7 +79,92 @@ const verifyPreview = {
   credentialExpiresAt: '2026-01-01T12:05:00.000Z', attemptsRemaining: 4,
 }
 
-afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
+
+describe.each(['admin', 'merchant'])('J2 %s 核销确认一致性', (realm) => {
+  it('改码、乱序、扫码、再次核对和过期废弃旧预览；双击仅提交一次已核对的凭证', async () => {
+    const pending: Array<(r: Response) => void> = []
+    const confirms: Array<Record<string, unknown>> = []
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+      const url = reqUrl(input)
+      const base = `/api/v1/mall/${realm}/pickup/verification/`
+      if (url.endsWith(base + 'lookup')) return new Promise<Response>(resolve => pending.push(resolve))
+      if (url.endsWith(base + 'confirm')) {
+        confirms.push(await reqBody(input, init))
+        return jsonResponse({ order: { orderNo: 'B', status: 'COMPLETED' } })
+      }
+      if (url.includes(base + 'logs')) return jsonResponse({ items: [], total: 0, page: 1, pageSize: 20 })
+      throw new Error('Unexpected pickup route')
+    })
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const options = { baseUrl: 'http://localhost', storage: createMemoryStorage(), fetch: fetchMock }
+    if (realm === 'admin') {
+      const api = createAdminApi(options)
+      api.tokenStore.setSession({ accessToken: 'admin-test' })
+      configureAdminApi(api)
+      useAuthStore(pinia).user = {
+        sessionId: 'j2', permissions: ['mall:pickup:verify'], roles: [],
+        profile: { id: '1', username: 'verifier', nickname: 'Verifier', email: null, phone: null, gender: 'UNKNOWN',
+          deptId: null, avatarUrl: null, isSuperAdmin: false, pwdResetAt: null, updatedAt: '2026-01-01T00:00:00.000Z' },
+      }
+    } else {
+      const api = createMerchantApi(options)
+      api.tokenStore.setSession({ accessToken: 'merchant-test' })
+      configureMerchantApi(api)
+    }
+    const wrapper = mount(realm === 'admin' ? AdminVerifyView : MerchantVerifyView, { global: { plugins: [pinia] } })
+    const el = (part: string) => wrapper.find(`[data-testid="${realm}-verify-${part}"]`)
+    const query = async (value: string) => {
+      await el('code').setValue(value)
+      await el('lookup-btn').trigger('click')
+      await flushPromises()
+      expect(el('confirm-btn').exists()).toBe(false)
+    }
+    const a = { ...verifyPreview, orderNo: 'A', storeId: '1' }
+    const b = { ...verifyPreview, orderNo: 'B', storeId: '2', previewId: '102' }
+    await query('111111')
+    pending[0](jsonResponse(a))
+    await flushPromises()
+    expect(el('preview').text()).toContain('订单 · A')
+    await el('code').setValue('222222')
+    expect(el('confirm-btn').exists()).toBe(false)
+    await query('111111')
+    await query('222222')
+    pending[2](jsonResponse(b))
+    await flushPromises()
+    pending[1](jsonResponse(a))
+    await flushPromises()
+    expect(el('preview').text()).toContain('订单 · B')
+    await query('222222')
+    pending[3](jsonResponse({ ...b, credentialExpiresAt: b.serverTime }))
+    await flushPromises()
+    expect(el('preview').exists()).toBe(false)
+    await query('111111')
+    pending[4](jsonResponse(a))
+    await flushPromises()
+    const stop = vi.fn()
+    vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [{ stop }] }) } })
+    vi.spyOn(HTMLVideoElement.prototype, 'play').mockResolvedValue(undefined)
+    vi.spyOn(HTMLMediaElement.prototype, 'srcObject', 'set').mockImplementation(() => {})
+    vi.stubGlobal('BarcodeDetector', class {
+      async detect() { return [{ rawValue: 'qr-for-B' }] }
+    })
+    await el('scan-btn').trigger('click')
+    await vi.waitFor(() => expect(pending).toHaveLength(6))
+    expect(stop).toHaveBeenCalledOnce()
+    expect(el('confirm-btn').exists()).toBe(false)
+    pending[5](jsonResponse(b))
+    await flushPromises()
+    expect(el('preview').text()).toContain('订单 · B')
+    const button = el('confirm-btn')
+    await Promise.all([button.trigger('click'), button.trigger('click')])
+    await flushPromises()
+    expect(confirms).toEqual([{ code: 'qr-for-B', previewId: '102', orderNo: 'B', storeId: '2' }])
+    expect(el('success').text()).toContain('订单 B')
+    wrapper.unmount()
+  })
+})
 
 describe('Phase I2 自提凭证展示与移动扫码核销冒烟', () => {
   it('Storefront 订单详情展示自提凭证短码/二维码/门店快照与有效期', async () => {
@@ -172,7 +261,7 @@ describe('Phase I2 自提凭证展示与移动扫码核销冒烟', () => {
     await wrapper.get('[data-testid="merchant-verify-confirm-btn"]').trigger('click')
     await flushPromises()
     await flushPromises()
-    expect(confirms).toEqual([{ code: '123456' }])
+    expect(confirms).toEqual([{ code: '123456', orderNo: 'ORD-I2-1', storeId: 'S1', previewId: '101' }])
     expect(wrapper.get('[data-testid="merchant-verify-success"]').text()).toContain('核销成功')
     expect(logsCalls).toBeGreaterThanOrEqual(3)
     // Log API response never contains plaintext credential display fields.

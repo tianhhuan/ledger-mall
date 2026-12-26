@@ -407,7 +407,7 @@ public final class DefaultPickupService implements PickupService {
             require(memberId > 0L, "memberId", "memberId must be positive");
             String normalizedOrderNo = requireNonBlank(orderNo, "orderNo", 64);
             String tenantId = scope.tenantId();
-            return orderRepository.findOrderByNo(pool, tenantId, normalizedOrderNo).compose(order -> {
+            return pool.withTransaction(conn -> orderRepository.lockOrderByNo(conn, tenantId, normalizedOrderNo).compose(order -> {
                 if (order == null || order.memberId() != memberId) {
                     return Future.failedFuture(new MallException(
                             MallErrorCode.ORDER_NOT_FOUND, "orderNo", "Order not found: " + normalizedOrderNo));
@@ -425,7 +425,7 @@ public final class DefaultPickupService implements PickupService {
                             MallErrorCode.ORDER_STATE_CONFLICT, "orderNo",
                             "Fully refunded pickup order cannot issue a verification credential"));
                 }
-                return afterSaleRepository.countInFlightByOrderId(pool, tenantId, order.id())
+                return afterSaleRepository.countInFlightByOrderId(conn, tenantId, order.id())
                         .compose(inFlight -> {
                             if (inFlight > 0L) {
                                 return Future.failedFuture(new MallException(
@@ -433,7 +433,7 @@ public final class DefaultPickupService implements PickupService {
                                         "Pickup order has an in-flight after-sale"));
                             }
                             long storeId = order.pickupStoreId();
-                            return repository.findStoreById(pool, tenantId, storeId, false).compose(store -> {
+                            return repository.findStoreById(conn, tenantId, storeId, false).compose(store -> {
                                 String storeName = order.pickupStoreName() != null ? order.pickupStoreName()
                                         : (store != null ? store.name() : "自提门店");
                                 String storeAddress = order.pickupStoreAddress() != null ? order.pickupStoreAddress()
@@ -449,19 +449,18 @@ public final class DefaultPickupService implements PickupService {
                                 String shortHash = sha256Hex(salt + ":" + shortCode);
                                 final String finalStoreName = storeName;
                                 final String finalStoreAddress = storeAddress;
-                                return pool.withTransaction(conn ->
-                                                repository.revokeActiveCredentials(conn, tenantId, normalizedOrderNo)
-                                                        .compose(ignored -> repository.insertCredential(
-                                                                conn, tenantId, order.id(), normalizedOrderNo,
-                                                                storeId, memberId, tokenHash, shortHash,
-                                                                salt, expiresAt, CREDENTIAL_MAX_ATTEMPTS)))
+                                return repository.revokeActiveCredentials(conn, tenantId, normalizedOrderNo)
+                                        .compose(ignored -> repository.insertCredential(
+                                                conn, tenantId, order.id(), normalizedOrderNo,
+                                                storeId, memberId, tokenHash, shortHash,
+                                                salt, expiresAt, CREDENTIAL_MAX_ATTEMPTS))
                                         .map(credentialId -> new PickupModels.Credential(
                                                 normalizedOrderNo, storeId, finalStoreName, finalStoreAddress,
                                                 shortCode, token, expiresAt, Instant.now().truncatedTo(ChronoUnit.MILLIS),
                                                 CREDENTIAL_MAX_ATTEMPTS));
                             });
                         });
-            });
+            }));
         });
     }
 
@@ -471,25 +470,27 @@ public final class DefaultPickupService implements PickupService {
         return checked(() -> {
             Attempt attempt = new Attempt("LOOKUP", scope, code, storeId);
             return resolveVerification(scope, code, storeId, attempt)
-                    .compose(resolved -> buildPreview(scope.tenantId(), resolved, attempt)
-                            .compose(preview -> repository.insertVerifyLog(pool, scope,
-                                            resolved.credential.storeId(), resolved.binding.staffId(),
-                                            resolved.credential.orderNo(), resolved.credential.id(),
-                                            "LOOKUP", "SUCCESS", null, attempt.channel)
-                                    .map(preview)))
+                    .compose(resolved -> buildPreview(scope, resolved, attempt))
                     .recover(cause -> failWithLog(attempt, cause));
         });
     }
 
     @Override
-    public Future<OrderDetail> confirmPickupVerification(MallScope scope, String code, Long storeId) {
+    public Future<OrderDetail> confirmPickupVerification(MallScope scope, String code, Long storeId,
+                                                          String orderNo, Long previewId) {
         return checked(() -> {
             Attempt attempt = new Attempt("CONFIRM", scope, code, storeId);
             return resolveVerification(scope, code, storeId, attempt)
-                    .compose(resolved -> orderService.completePickupOrder(scope,
-                                    resolved.credential.orderNo(), resolved.credential.id(),
-                                    resolved.credential.storeId(), resolved.binding.staffId(),
-                                    attempt.channel))
+                    .compose(resolved -> {
+                        if ((previewId != null || orderNo != null) && (previewId == null || storeId == null
+                                || !resolved.order.orderNo().equals(orderNo))) {
+                            return Future.failedFuture(new MallException(MallErrorCode.PICKUP_CREDENTIAL_INVALID,
+                                    "previewId", "Order and store must match the pickup preview"));
+                        }
+                        return orderService.completePickupOrder(scope, resolved.credential.orderNo(),
+                                resolved.credential.id(), resolved.credential.storeId(), resolved.binding.staffId(),
+                                attempt.channel, previewId);
+                    })
                     .recover(cause -> failWithLog(attempt, cause));
         });
     }
@@ -691,26 +692,32 @@ public final class DefaultPickupService implements PickupService {
             return repository.findCredentialByTokenHash(pool, tenantId, sha256Hex(code));
         }
         return repository.listActiveCredentialsForStores(pool, tenantId, storeIds).map(rows -> {
+            PickupRepository.CredentialRow match = null;
+            Instant now = Instant.now();
             for (PickupRepository.CredentialRow row : rows) {
+                if (!now.isBefore(row.expiresAt())) continue;
                 String computed = sha256Hex(row.shortCodeSalt() + ":" + code);
                 if (MessageDigest.isEqual(
                         computed.getBytes(StandardCharsets.UTF_8),
                         row.shortCodeHash().getBytes(StandardCharsets.UTF_8))) {
-                    return row;
+                    if (match != null) throw new MallException(MallErrorCode.PICKUP_CREDENTIAL_INVALID,
+                            "code", "Ambiguous short code; scan the QR credential instead");
+                    match = row;
                 }
             }
-            return null;
+            return match;
         });
     }
 
-    private Future<PickupModels.VerificationPreview> buildPreview(String tenantId, ResolvedPickup resolved,
+    private Future<PickupModels.VerificationPreview> buildPreview(MallScope scope, ResolvedPickup resolved,
                                                                    Attempt attempt) {
+        String tenantId = scope.tenantId();
         MallOrder order = resolved.order();
         return Future.all(
                         orderRepository.findItemsByOrderId(pool, tenantId, order.id()),
                         first(pool, "SELECT nickname, mobile FROM mall_member WHERE tenant_id = ? AND id = ?",
-                                tenantId, order.memberId()).map(row -> row == null ? null : row))
-                .map(all -> {
+                                tenantId, order.memberId()))
+                .compose(all -> {
                     List<OrderItem> items = all.resultAt(0);
                     io.vertx.sqlclient.Row memberRow = all.resultAt(1);
                     String displayName = "会员";
@@ -732,21 +739,23 @@ public final class DefaultPickupService implements PickupService {
                     String storeName = order.pickupStoreName() == null ? "自提门店" : order.pickupStoreName();
                     String storeAddress = order.pickupStoreAddress() == null
                             ? order.receiverAddress() : order.pickupStoreAddress();
-                    return new PickupModels.VerificationPreview(
-                            order.orderNo(),
+                    String buyer = displayName;
+                    return repository.recordPreview(pool, scope, order, resolved.binding,
+                            resolved.credential.id(), attempt.channel).map(id -> new PickupModels.VerificationPreview(
+                            id, Instant.now().truncatedTo(ChronoUnit.MILLIS), order.orderNo(),
                             order.status().name(),
                             order.fulfillmentType().name(),
                             order.merchantId(),
                             resolved.credential.storeId(),
                             storeName,
                             storeAddress,
-                            displayName,
+                            buyer,
                             order.payableAmountCents(),
                             order.refundedAmountCents(),
                             order.paidAt(),
                             previewItems,
                             resolved.credential.expiresAt(),
-                            Math.max(0, resolved.credential.maxAttempts() - resolved.credential.attempts()));
+                            Math.max(0, resolved.credential.maxAttempts() - resolved.credential.attempts())));
                 });
     }
 

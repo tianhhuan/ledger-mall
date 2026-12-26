@@ -377,6 +377,8 @@ public final class MallCoreJson {
                 .put("payableAmountCents", p.payableAmountCents())
                 .put("refundedAmountCents", p.refundedAmountCents())
                 .put("items", items)
+                .put("previewId", Long.toUnsignedString(p.previewId()))
+                .put("serverTime", utc(p.serverTime()))
                 .put("credentialExpiresAt", utc(p.credentialExpiresAt()))
                 .put("attemptsRemaining", p.attemptsRemaining());
         if (p.paidAt() != null) {

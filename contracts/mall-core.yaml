@@ -3792,7 +3792,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/MallPickupVerificationRequest'
+              $ref: '#/components/schemas/MallPickupConfirmationRequest'
       responses:
         '200':
           description: 核销完成。
@@ -8741,6 +8741,24 @@ components:
           maxLength: 128
         storeId:
           $ref: '#/components/schemas/Id'
+    MallPickupConfirmationRequest:
+      type: object
+      additionalProperties: false
+      description: 新客户端须回传预览的 previewId、orderNo、storeId 和原凭证。旧客户端未传 previewId、orderNo 时只能确认本账号最近一次成功核对的同一凭证。
+      required: [code]
+      properties:
+        code:
+          type: string
+          minLength: 1
+          maxLength: 128
+        storeId:
+          $ref: '#/components/schemas/Id'
+        orderNo:
+          type: string
+          minLength: 1
+          maxLength: 64
+        previewId:
+          $ref: '#/components/schemas/Id'
     MallPickupVerificationPreviewView:
       type: object
       additionalProperties: false
@@ -8758,7 +8776,13 @@ components:
         - items
         - credentialExpiresAt
         - attemptsRemaining
+        - previewId
+        - serverTime
       properties:
+        previewId:
+          $ref: '#/components/schemas/Id'
+        serverTime:
+          $ref: '#/components/schemas/UtcTimestamp'
         orderNo:
           type: string
         orderStatus:
