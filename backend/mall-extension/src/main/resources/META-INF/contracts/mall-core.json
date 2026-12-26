@@ -5281,7 +5281,7 @@
           "in" : "query",
           "required" : false,
           "schema" : {
-            "$ref" : "#/components/schemas/Id"
+            "$ref" : "#/components/schemas/MallPickupOwnerId"
           }
         }, {
           "name" : "spuIds",
@@ -5298,6 +5298,122 @@
               "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/MallPickupOptionsView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/admin/pickup/verification/lookup" : {
+      "post" : {
+        "operationId" : "mallAdminLookupPickupVerification",
+        "x-extension" : true,
+        "x-permission" : "mall:pickup:verify",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "requestBody" : {
+          "required" : true,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MallPickupVerificationRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallPickupVerificationPreviewView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/admin/pickup/verification/confirm" : {
+      "post" : {
+        "operationId" : "mallAdminConfirmPickupVerification",
+        "x-extension" : true,
+        "x-permission" : "mall:pickup:verify",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "requestBody" : {
+          "required" : true,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MallPickupVerificationRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallOrderDetailView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/mall/admin/pickup/verification/logs" : {
+      "get" : {
+        "operationId" : "mallAdminListPickupVerificationLogs",
+        "x-extension" : true,
+        "x-permission" : "mall:pickup:verify",
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "parameters" : [ {
+          "name" : "storeId",
+          "in" : "query",
+          "schema" : {
+            "$ref" : "#/components/schemas/Id"
+          }
+        }, {
+          "name" : "page",
+          "in" : "query",
+          "schema" : {
+            "type" : "integer",
+            "minimum" : 1,
+            "default" : 1
+          }
+        }, {
+          "name" : "pageSize",
+          "in" : "query",
+          "schema" : {
+            "type" : "integer",
+            "minimum" : 1,
+            "maximum" : 100,
+            "default" : 20
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MallPickupVerificationLogPage"
                 }
               }
             }
@@ -5377,7 +5493,7 @@
           "in" : "query",
           "required" : false,
           "schema" : {
-            "$ref" : "#/components/schemas/Id"
+            "$ref" : "#/components/schemas/MallPickupOwnerId"
           }
         }, {
           "name" : "status",
@@ -11446,6 +11562,10 @@
         "type" : "string",
         "enum" : [ "DELIVERY", "PICKUP" ]
       },
+      "MallPickupOwnerId" : {
+        "type" : "string",
+        "pattern" : "^(0|[1-9][0-9]{0,19})$"
+      },
       "MallPickupStoreStatus" : {
         "type" : "string",
         "enum" : [ "ACTIVE", "DISABLED" ]
@@ -11493,7 +11613,7 @@
             "type" : "string"
           },
           "merchantId" : {
-            "$ref" : "#/components/schemas/Id"
+            "$ref" : "#/components/schemas/MallPickupOwnerId"
           },
           "storeId" : {
             "$ref" : "#/components/schemas/Id"
@@ -11540,7 +11660,7 @@
             "type" : "string"
           },
           "merchantId" : {
-            "$ref" : "#/components/schemas/Id"
+            "$ref" : "#/components/schemas/MallPickupOwnerId"
           },
           "storeNo" : {
             "type" : "string"
@@ -11639,7 +11759,7 @@
             "type" : "string"
           },
           "merchantId" : {
-            "$ref" : "#/components/schemas/Id"
+            "$ref" : "#/components/schemas/MallPickupOwnerId"
           },
           "name" : {
             "type" : "string"

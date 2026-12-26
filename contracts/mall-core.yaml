@@ -3740,7 +3740,7 @@ paths:
           in: query
           required: false
           schema:
-            $ref: '#/components/schemas/Id'
+            $ref: '#/components/schemas/MallPickupOwnerId'
         - name: spuIds
           in: query
           required: false
@@ -3754,6 +3754,80 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MallPickupOptionsView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/pickup/verification/lookup:
+    post:
+      tags: [MallPickup]
+      operationId: mallAdminLookupPickupVerification
+      summary: 平台授权核销员扫码或输入短码核对自营门店订单
+      x-extension: true
+      x-permission: mall:pickup:verify
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallPickupVerificationRequest'
+      responses:
+        '200':
+          description: 核对成功，未消费凭证。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallPickupVerificationPreviewView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/pickup/verification/confirm:
+    post:
+      tags: [MallPickup]
+      operationId: mallAdminConfirmPickupVerification
+      summary: 平台授权核销员确认核销自营门店订单
+      x-extension: true
+      x-permission: mall:pickup:verify
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MallPickupVerificationRequest'
+      responses:
+        '200':
+          description: 核销完成。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallOrderDetailView'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/mall/admin/pickup/verification/logs:
+    get:
+      tags: [MallPickup]
+      operationId: mallAdminListPickupVerificationLogs
+      summary: 查询当前核销员获授权的自营门店核销日志
+      x-extension: true
+      x-permission: mall:pickup:verify
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: storeId
+          in: query
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: pageSize
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200':
+          description: 仅返回授权范围内的脱敏记录。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MallPickupVerificationLogPage'
         default:
           $ref: '#/components/responses/Error'
   /api/v1/mall/admin/pickup/settings:
@@ -3811,7 +3885,7 @@ paths:
           in: query
           required: false
           schema:
-            $ref: '#/components/schemas/Id'
+            $ref: '#/components/schemas/MallPickupOwnerId'
         - name: status
           in: query
           required: false
@@ -8794,6 +8868,10 @@ components:
       enum:
         - DELIVERY
         - PICKUP
+    MallPickupOwnerId:
+      type: string
+      pattern: '^(0|[1-9][0-9]{0,19})$'
+      description: 平台门店为 0，自营商户为 1，第三方商户为其商户 ID。
     MallPickupStoreStatus:
       type: string
       enum:
@@ -8852,7 +8930,7 @@ components:
         tenantId:
           type: string
         merchantId:
-          $ref: '#/components/schemas/Id'
+          $ref: '#/components/schemas/MallPickupOwnerId'
         storeId:
           $ref: '#/components/schemas/Id'
         staffNo:
@@ -8905,7 +8983,7 @@ components:
         tenantId:
           type: string
         merchantId:
-          $ref: '#/components/schemas/Id'
+          $ref: '#/components/schemas/MallPickupOwnerId'
         storeNo:
           type: string
         name:
@@ -8989,7 +9067,7 @@ components:
         storeNo:
           type: string
         merchantId:
-          $ref: '#/components/schemas/Id'
+          $ref: '#/components/schemas/MallPickupOwnerId'
         name:
           type: string
         contactName:

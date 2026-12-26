@@ -989,6 +989,51 @@ describe('Path A (mall-app-b2c) Full-Stack Tri-Portal E2E', () => {
     const ordersCsvRes = await adminApi.exportOrdersCsv()
     expect(ordersCsvRes.text).toContain('order_no')
 
+    // J1: bind an Admin, then fulfill a paid order with new pickup checkout disabled.
+    const shop = await adminApi.createPickupStore({
+      storeNo: 'E2E_SELF', name: '自营自提点', contactName: '店长', contactMobile: '13900001004',
+      provinceName: '浙江省', cityName: '杭州市', districtName: '西湖区', detailAddress: '测试路1号',
+      businessHours: Array.from({ length: 7 }, (_, i) => ({
+        dayOfWeek: i + 1, openTime: '09:00', closeTime: '18:00', closed: false,
+      })),
+    })
+    await adminApi.replacePickupStoreProducts(shop.id, { spuIds: [s3SpuId] })
+    await adminOverview.navigate('/pickup')
+    const field = (id: string) => adminOverview.wrapper.get(`[data-testid="admin-pickup-${id}"]`)
+    await harness.waitUntil(() => adminOverview.wrapper.find('[data-testid="admin-pickup-staff-card"]').exists(), 'pickup staff')
+    await field('staff-no').setValue('E2E_STAFF')
+    await field('staff-name').setValue('测试核销员')
+    await field('staff-mobile').setValue('13900001005')
+    await field('staff-operator').setValue('1')
+    await field('staff-add').trigger('click')
+    await harness.waitUntil(() => adminOverview.wrapper.text().includes('E2E_STAFF'), 'staff binding saved')
+    await field('setting-toggle').trigger('click')
+    await harness.waitUntil(() => adminOverview.wrapper.text().includes('自提已开启'), 'pickup enabled')
+    const pickup = await sfBApi.placeOrder({
+      idempotencyKey: 'j1-e2e-pickup', items: [{ skuId: s3SkuId, quantity: 1 }],
+      fulfillmentType: 'PICKUP', pickupStoreId: shop.id, payChannel: 'MOCK_GATEWAY',
+    })
+    const pickupNo = pickup.orders[0].order.orderNo
+    const buyer = await harness.mountStorefront(`/pay/${pickup.payOrder.payOrderNo}`)
+    await harness.waitUntil(() => buyer.wrapper.find('[data-testid="mock-pay-secret-input"]').exists(), 'pickup pay')
+    await buyer.wrapper.get('[data-testid="mock-pay-secret-input"]').setValue(env.mockPaySecret)
+    await buyer.wrapper.get('[data-testid="mock-pay-callback-btn"]').trigger('click')
+    await harness.waitUntil(() => buyer.wrapper.find('[data-testid="pay-success-banner"]').exists(), 'pickup paid')
+    const closed = await adminApi.updatePickupSetting({ enabled: false, version: (await adminApi.getPickupSetting()).version })
+    expect(closed.enabled).toBe(false)
+    const credential = await sfBApi.issuePickupCredential(pickupNo)
+    const verifier = await harness.mountAdmin('/pickup/verify')
+    const verify = (id: string) => verifier.wrapper.find(`[data-testid="admin-verify-${id}"]`)
+    await harness.waitUntil(() => verify('code').exists(), 'admin verification')
+    await verify('code').setValue(credential.shortCode)
+    await verify('lookup-btn').trigger('click')
+    await harness.waitUntil(() => verify('preview').exists(), 'admin order preview')
+    expect(verify('preview').text()).toContain(pickupNo)
+    await verify('confirm-btn').trigger('click')
+    await harness.waitUntil(() => verify('success').exists() && verify('logs-card').text().includes('CONFIRM'), 'pickup audit')
+    expect(verify('success').text()).toContain(pickupNo)
+    expect((await sfBApi.getMyOrder(pickupNo)).order.status).toBe('COMPLETED')
+
     // Final hard assertions for Path A isolation
     expect(auditor.countCalls('merchant', /^\/api\/v1\/mall\/merchant\//)).toBe(0)
     expect(auditor.countCalls('admin', /^\/api\/v1\/mall\/admin\/(merchants|settlements|withdrawals)/)).toBe(0)

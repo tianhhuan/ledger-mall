@@ -273,7 +273,7 @@ final class OrderPricingPlanner {
                             "Pickup orders cannot combine products from multiple merchants"));
                 }
                 long merchantId = merchantIds.iterator().next();
-                if (store.merchantId() > 0L && store.merchantId() != merchantId) {
+                if (PickupRepository.productMerchant(store.merchantId()) != merchantId) {
                     return Future.failedFuture(new MallException(
                             MallErrorCode.PICKUP_STORE_UNAVAILABLE, "pickupStoreId",
                             "Pickup store does not belong to the order merchant"));

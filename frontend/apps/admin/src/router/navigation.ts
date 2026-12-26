@@ -75,6 +75,15 @@ export const ADMIN_NAVIGATION: AdminNavGroup[] = [
         requiredPermission: 'mall:pickup:read',
       },
       {
+        id: 'pickup-verify',
+        title: '自营门店核销',
+        path: '/pickup/verify',
+        routeName: 'pickup-verify',
+        icon: 'pickup',
+        requiredModule: 'mall',
+        requiredPermission: 'mall:pickup:verify',
+      },
+      {
         id: 'ops-reconcile',
         title: '账本对账巡检',
         path: '/ops/reconcile',

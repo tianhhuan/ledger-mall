@@ -59,6 +59,7 @@ final class OrderCompletionCoordinator {
     private final long autoReviewSeconds;
     private final DistributionHook distributionHook;
     private final OrderRepository repository;
+    private final PickupRepository pickupRepository = new PickupRepository();
     private final AfterSaleRepository afterSaleRepository;
     private final OrderSupport support;
     private final GroupBuyRepository groupBuyRepository = new GroupBuyRepository();
@@ -103,26 +104,28 @@ final class OrderCompletionCoordinator {
                     return support.loadOrderDetail(scope.tenantId(), order);
                 }
                 return prepareOrderCompletion(scope, order)
-                        .compose(prep -> executeCompleteOrderTx(scope, memberId, normalizedOrderNo, prep, CompletionMode.BUYER, 0L, 0L, 0L, 0L));
+                        .compose(prep -> executeCompleteOrderTx(scope, memberId, normalizedOrderNo, prep, CompletionMode.BUYER, 0L, 0L, 0L, null));
             });
         });
     }
 
     Future<OrderDetail> completePickupOrder(MallScope scope, String orderNo, long credentialId,
-                                            long storeId, long staffId, long operatorId) {
+                                            long storeId, long staffId, String channel) {
         return checked(() -> {
             require(scope != null, "scope", "scope is required");
             String normalizedOrderNo = requireNonBlank(orderNo, "orderNo", 64);
             require(credentialId > 0L, "credentialId", "credentialId must be positive");
             require(storeId > 0L, "storeId", "storeId must be positive");
             require(staffId > 0L, "staffId", "staffId must be positive");
-            require(operatorId > 0L, "operatorId", "operatorId must be positive");
+            PickupRepository.requireVerifier(scope);
+            require("QR".equals(channel) || "SHORT_CODE".equals(channel), "channel", "Invalid pickup channel");
             return repository.findOrderByNo(pool, scope.tenantId(), normalizedOrderNo).compose(order -> {
                 if (order == null) {
                     return Future.failedFuture(new MallException(
                             MallErrorCode.ORDER_NOT_FOUND, "orderNo", "Order not found: " + normalizedOrderNo));
                 }
-                if (order.fulfillmentType() != FulfillmentType.PICKUP
+                if (!PickupRepository.ownsOrder(scope, order)
+                        || order.fulfillmentType() != FulfillmentType.PICKUP
                         || order.status() != OrderStatus.PICKUP_PENDING_VERIFY
                         || order.pickupStoreId() == null || order.pickupStoreId() != storeId) {
                     return Future.failedFuture(new MallException(
@@ -139,7 +142,7 @@ final class OrderCompletionCoordinator {
                             return prepareOrderCompletion(scope, order, true)
                                     .compose(prep -> executeCompleteOrderTx(scope, order.memberId(),
                                             normalizedOrderNo, prep, CompletionMode.PICKUP_VERIFY,
-                                            credentialId, storeId, staffId, operatorId));
+                                            credentialId, storeId, staffId, channel));
                         });
             });
         });
@@ -167,7 +170,7 @@ final class OrderCompletionCoordinator {
                             return prepareOrderCompletion(scope, order)
                                     .compose(prep -> executeCompleteOrderTx(
                                             scope, order.memberId(), normalizedOrderNo, prep, CompletionMode.AUTO_CONFIRM,
-                                            0L, 0L, 0L, 0L))
+                                            0L, 0L, 0L, null))
                                     .mapEmpty();
                         });
             });
@@ -296,7 +299,7 @@ final class OrderCompletionCoordinator {
     private Future<OrderDetail> executeCompleteOrderTx(MallScope scope, long memberId, String orderNo,
                                                        PreparedSettlement prep, CompletionMode mode,
                                                        long credentialId, long storeId,
-                                                       long staffId, long operatorId) {
+                                                       long staffId, String channel) {
         return pool.withTransaction(conn -> {
             Future<Void> merchantLock = prep.merchantId() == 1L
                     ? Future.succeededFuture()
@@ -369,16 +372,19 @@ final class OrderCompletionCoordinator {
                                         "Pickup order has an in-flight after-sale"));
                             }
                             Future<Void> credentialFuture = mode == CompletionMode.PICKUP_VERIFY
-                                    ? query(conn, """
+                                    ? pickupRepository.lockVerifier(conn, scope, order, staffId)
+                                        .compose(v -> query(conn, """
                                             UPDATE mall_pickup_credential
                                             SET status = 'USED', used_at = UTC_TIMESTAMP(3),
                                                 used_by_staff_id = ?, used_by_operator_id = ?,
                                                 updated_at = UTC_TIMESTAMP(3)
                                             WHERE tenant_id = ? AND id = ? AND order_no = ? AND store_id = ?
-                                              AND status = 'ACTIVE' AND expires_at > UTC_TIMESTAMP(3)
-                                            """, staffId, operatorId, scope.tenantId(), credentialId,
-                                            orderNo, storeId).compose(rows -> rows.rowCount() == 1L
-                                                    ? Future.succeededFuture()
+                                              AND status = 'ACTIVE' AND attempts < max_attempts
+                                              AND expires_at > UTC_TIMESTAMP(3)
+                                            """, staffId, scope.operatorId(), scope.tenantId(), credentialId,
+                                            orderNo, storeId)).compose(rows -> rows.rowCount() == 1L
+                                                    ? pickupRepository.insertVerifyLog(conn, scope, storeId, staffId,
+                                                            orderNo, credentialId, "CONFIRM", "SUCCESS", null, channel)
                                                     : Future.failedFuture(new MallException(
                                                             MallErrorCode.PICKUP_CREDENTIAL_INVALID, "code",
                                                             "Pickup credential is no longer active or has expired")))

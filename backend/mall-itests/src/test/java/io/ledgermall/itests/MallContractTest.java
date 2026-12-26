@@ -168,6 +168,9 @@ final class MallContractTest {
             "mallAdminRecomputeAnalytics",
             "mallGetPickupOptions",
             "mallIssuePickupCredential",
+            "mallAdminLookupPickupVerification",
+            "mallAdminConfirmPickupVerification",
+            "mallAdminListPickupVerificationLogs",
             "mallAdminGetPickupSetting",
             "mallAdminUpdatePickupSetting",
             "mallAdminListPickupStores",
@@ -458,7 +461,7 @@ final class MallContractTest {
         List<Contract.Operation> mallOps = merged.operations().stream()
                 .filter(op -> op.extension() && op.path().startsWith("/api/v1/mall/"))
                 .toList();
-        assertEquals(261, mallOps.size());
+        assertEquals(264, mallOps.size());
         Set<String> expectedPathA = new java.util.HashSet<>(EXPECTED_OPERATIONS);
         expectedPathA.addAll(EXPECTED_B2C_OPERATIONS);
         assertEquals(expectedPathA, mallOps.stream().map(Contract.Operation::id).collect(Collectors.toSet()));
@@ -637,6 +640,9 @@ final class MallContractTest {
         assertSecured(byId.get("mallAdminRecomputeAnalytics"), "bearerAuth", "mall:analytics:write");
         assertPublic(byId.get("mallGetPickupOptions"));
         assertSecured(byId.get("mallIssuePickupCredential"), "mallBearerAuth", null);
+        assertSecured(byId.get("mallAdminLookupPickupVerification"), "bearerAuth", "mall:pickup:verify");
+        assertSecured(byId.get("mallAdminConfirmPickupVerification"), "bearerAuth", "mall:pickup:verify");
+        assertSecured(byId.get("mallAdminListPickupVerificationLogs"), "bearerAuth", "mall:pickup:verify");
         assertSecured(byId.get("mallAdminGetPickupSetting"), "bearerAuth", "mall:pickup:read");
         assertSecured(byId.get("mallAdminUpdatePickupSetting"), "bearerAuth", "mall:pickup:write");
         assertSecured(byId.get("mallAdminListPickupStores"), "bearerAuth", "mall:pickup:read");
@@ -769,7 +775,8 @@ final class MallContractTest {
                 .matcher(seedV002 + "\n" + seedV004 + "\n" + seedV006 + "\n" + seedV008
                         + "\n" + seedV010 + "\n" + seedV017 + "\n" + seedV019 + "\n" + seedV021
                         + "\n" + seedV023 + "\n" + seedV027 + "\n" + seedV029 + "\n" + seedV031
-                        + "\n" + seedV042 + "\n" + seedV045 + "\n" + seedV046 + "\n" + seedB2cV002)
+                        + "\n" + seedV042 + "\n" + seedV045 + "\n" + seedV046 + "\n" + seedB2cV002
+                        + "\n" + Files.readString(root.resolve("db/migrations/modules/mall-core/V048__mall_platform_pickup_verification.sql")))
                 .results()
                 .map(m -> m.group(1))
                 .collect(Collectors.toSet());
@@ -806,6 +813,7 @@ final class MallContractTest {
                 "mall:analytics:write",
                 "mall:pickup:read",
                 "mall:pickup:write",
+                "mall:pickup:verify",
                 "mall:seckill:read",
                 "mall:seckill:write",
                 "mall:groupbuy:read",
@@ -824,7 +832,7 @@ final class MallContractTest {
                 "mall:search:write",
                 "mall:invoice:read",
                 "mall:invoice:write");
-        assertEquals(50, seededPerms.size());
+        assertEquals(51, seededPerms.size());
         assertEquals(expectedPerms, seededPerms);
 
         Set<String> contractPerms = mallOps.stream()
@@ -868,7 +876,7 @@ final class MallContractTest {
         List<Contract.Operation> mallOps = mergedB2b2c.operations().stream()
                 .filter(op -> op.extension() && op.path().startsWith("/api/v1/mall/"))
                 .toList();
-        assertEquals(374, mallOps.size());
+        assertEquals(377, mallOps.size());
 
         Set<String> expectedAll = new java.util.HashSet<>(EXPECTED_OPERATIONS);
         expectedAll.addAll(EXPECTED_B2B2C_OPERATIONS);
@@ -1031,13 +1039,14 @@ final class MallContractTest {
                 + "\n" + Files.readString(root.resolve("db/migrations/modules/mall-core/V042__mall_group_buy_admin_seed.sql"))
                 + "\n" + Files.readString(root.resolve("db/migrations/modules/mall-core/V045__mall_analytics_daily.sql"))
                 + "\n" + Files.readString(root.resolve("db/migrations/modules/mall-core/V046__mall_pickup_stores.sql"))
+                + "\n" + Files.readString(root.resolve("db/migrations/modules/mall-core/V048__mall_platform_pickup_verification.sql"))
                 + "\n" + Files.readString(root.resolve("db/migrations/modules/mall-b2b2c/V002__mall_b2b2c_admin_seed.sql"));
         Set<String> seededPerms = Pattern.compile("'(mall:[a-z0-9-]+(?::[a-z0-9-]+)+)'")
                 .matcher(allSeeds)
                 .results()
                 .map(m -> m.group(1))
                 .collect(Collectors.toSet());
-        assertEquals(53, seededPerms.size());
+        assertEquals(54, seededPerms.size());
 
         Set<String> contractPerms = mallOps.stream()
                 .map(Contract.Operation::permission)

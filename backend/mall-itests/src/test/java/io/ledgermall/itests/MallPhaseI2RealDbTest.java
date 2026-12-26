@@ -16,6 +16,7 @@ import io.ledger.core.model.OverdraftPolicy;
 import io.ledger.core.model.ReconcileReport;
 import io.ledger.core.model.TxType;
 import io.ledgermall.b2b2c.MallB2b2cExtension;
+import io.ledgermall.b2c.MallB2cExtension;
 import io.ledgermall.extension.LedgerGateMallLedgerPort;
 import io.ledgermall.extension.MallExtension;
 import io.vertx.core.json.JsonArray;
@@ -64,6 +65,141 @@ final class MallPhaseI2RealDbTest {
             .version(HttpClient.Version.HTTP_1_1)
             .connectTimeout(Duration.ofSeconds(15))
             .build();
+
+    private static final String ADMIN_PICKUP = "/api/v1/mall/admin/pickup";
+    private static final String VERIFY = ADMIN_PICKUP + "/verification/";
+
+    @Test
+    void platformPickupWithoutMerchantModule(@TempDir Path tempDir) throws Exception {
+        TestEnvironment.requireServices();
+        Path modules = MallContractTest.repoRoot().resolve("db/migrations/modules");
+        try (var env = new TestEnvironment(tempDir.resolve("j1"))) {
+            env.migrateBase();
+            await(new SchemaBaseline(env.setup).verify());
+            env.migrateModule("mall-core", modules.resolve("mall-core"));
+            env.migrateModule("mall-b2c", modules.resolve("mall-b2c"));
+            await(env.setup.query("UPDATE sys_config SET config_value = 'false' WHERE config_key = 'auth.captcha.enabled'").execute());
+            await(env.setup.query("""
+                    INSERT INTO sys_user (username, nickname, password_hash, enabled, is_super_admin)
+                    SELECT 'pickup-reader', 'Reader', password_hash, TRUE, FALSE FROM sys_user WHERE username = 'admin'
+                    """).execute());
+            var cfg = env.config(env.port, false, Map.of(
+                    "MYSQL_POOL_SIZE", "2", "APP_LEDGER_EXTENSION_ENABLED", "true",
+                    "APP_MODULE_MALL_PAYMENT_SECRET", PAYMENT_SECRET,
+                    "APP_MODULE_MALL_JWT_SECRET", "mall-jwt-secret-" + env.suffix + "-" + env.suffix,
+                    "APP_MODULE_MALL_BCRYPT_COST", "4"));
+            await(env.start(cfg, List.of(new LedgerAdminExtension(), new MallB2cExtension(), new MallExtension())));
+            String admin = loginAdmin(env);
+            String reader = new JsonObject(assertStatus(201, send(env, "POST", "/api/v1/auth/login", null,
+                    new JsonObject().put("username", "pickup-reader").put("password", env.seedPassword))).body())
+                    .getString("accessToken");
+            assertStatus(403, send(env, "GET", VERIFY + "logs", reader));
+            assertStatus(401, send(env, "GET", VERIFY + "logs", null));
+            assertStatus(403, send(env, "GET", VERIFY + "logs", admin));
+            String member = registerAndLoginMember(env, "13900669003", "自营买家");
+            assertStatus(401, send(env, "GET", VERIFY + "logs", member));
+            long memberId = getMyMemberId(env, member);
+            fundMemberBalance(env, memberId, 20_000L);
+            String catId = createCategory(env, admin, "J1_CAT", "自营商品");
+            JsonObject spu = new JsonObject(assertStatus(201, send(env, "POST", "/api/v1/mall/admin/spus", admin,
+                    new JsonObject().put("spuCode", "J1_SPU").put("categoryId", catId).put("title", "自提商品")
+                            .put("itemType", "PHYSICAL").put("skus", new JsonArray()
+                                    .add(sku("J1_SKU", "标准", 3000L, 20))))).body());
+            String spuId = spu.getJsonObject("spu").getString("id");
+            String skuId = spu.getJsonArray("skus").getJsonObject(0).getString("id");
+            assertStatus(200, send(env, "POST", "/api/v1/mall/admin/spus/" + spuId + "/publish", admin));
+            JsonObject store = new JsonObject(assertStatus(201, send(env, "POST", ADMIN_PICKUP + "/stores", admin,
+                    storeBody("J1_STORE", "平台店", null))).body());
+            CONTRACT.validateResponse(OPS.get("mallAdminCreatePickupStore"), store);
+            String storeId = store.getString("id");
+            assertEquals("0", store.getString("merchantId"));
+            String stores = ADMIN_PICKUP + "/stores/" + storeId;
+            assertStatus(200, send(env, "PUT", stores + "/products", admin,
+                    new JsonObject().put("spuIds", new JsonArray().add(spuId))));
+            JsonObject binding = new JsonObject().put("staffNo", "J1_OP").put("name", "平台核销员")
+                    .put("mobile", "13900669004").put("roleCode", "VERIFIER").put("operatorId", "1");
+            JsonObject staff = new JsonObject(assertStatus(201, send(env, "POST", stores + "/staff", admin, binding)).body());
+            CONTRACT.validateResponse(OPS.get("mallAdminCreatePickupStaff"), staff);
+            assertStatus(403, send(env, "GET", VERIFY + "logs?storeId=99999", admin));
+            HttpRequest otherTenant = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + env.port + VERIFY + "logs"))
+                    .header("Authorization", "Bearer " + admin).header("X-Tenant-Id", "other").build();
+            assertStatus(403, http.send(otherTenant, HttpResponse.BodyHandlers.ofString()));
+            JsonObject orderBody = new JsonObject().put("idempotencyKey", "j1-disabled")
+                    .put("items", new JsonArray().add(new JsonObject().put("skuId", skuId).put("quantity", 1)))
+                    .put("payChannel", "LEDGER_BALANCE").put("fulfillmentType", "PICKUP").put("pickupStoreId", storeId);
+            assertEquals("MALL_PICKUP_DISABLED", new JsonObject(assertStatus(409, send(env, "POST",
+                    "/api/v1/mall/orders", member, orderBody)).body()).getString("errorCode"));
+            assertStatus(200, send(env, "PUT", ADMIN_PICKUP + "/settings", admin,
+                    new JsonObject().put("enabled", true).put("version", 1)));
+            JsonObject options = new JsonObject(assertStatus(200, send(env, "GET",
+                    "/api/v1/mall/pickup/options?merchantId=0&spuIds=" + spuId, null)).body());
+            CONTRACT.validateResponse(OPS.get("mallGetPickupOptions"), options);
+            assertTrue(options.getJsonArray("stores").getJsonObject(0).getJsonArray("staff").isEmpty());
+            JsonObject order = placePickupOrder(env, member, "j1-order", skuId, storeId);
+            String no = order.getString("orderNo");
+            JsonObject raceOrder = placePickupOrder(env, member, "j1-race", skuId, storeId);
+            assertStatus(200, send(env, "PUT", ADMIN_PICKUP + "/settings", admin,
+                    new JsonObject().put("enabled", false).put("version", 2)));
+            assertStatus(409, send(env, "POST", "/api/v1/mall/orders", member, orderBody.put("idempotencyKey", "j1-off")));
+            JsonObject credential = issueCredential(env, member, no);
+            JsonObject qr = new JsonObject().put("code", credential.getString("credentialToken")).put("storeId", storeId);
+            JsonObject code = new JsonObject().put("code", credential.getString("shortCode"));
+            String staffPath = ADMIN_PICKUP + "/staff/" + staff.getString("id");
+            assertStatus(200, send(env, "DELETE", staffPath, admin));
+            assertStatus(403, send(env, "POST", VERIFY + "confirm", admin, qr));
+            binding.remove("staffNo");
+            assertStatus(200, send(env, "PUT", staffPath, admin, binding.put("version", 2).put("status", "ACTIVE")));
+            JsonObject update = storeBody("J1_STORE", "平台店", null);
+            update.remove("storeNo");
+            assertStatus(200, send(env, "PUT", stores, admin, update.put("status", "DISABLED").put("version", 1)));
+            assertStatus(403, send(env, "POST", VERIFY + "lookup", admin, code));
+            assertStatus(200, send(env, "PUT", stores, admin, update.put("status", "ACTIVE").put("version", 2)));
+            for (JsonObject input : List.of(qr, code)) {
+                JsonObject preview = new JsonObject(assertStatus(200, send(env, "POST", VERIFY + "lookup", admin, input)).body());
+                CONTRACT.validateResponse(OPS.get("mallAdminLookupPickupVerification"), preview);
+                assertEquals(no, preview.getString("orderNo"));
+            }
+            var confirms = parallel(() -> send(env, "POST", VERIFY + "confirm", admin, qr),
+                    () -> send(env, "POST", VERIFY + "confirm", admin, code));
+            assertEquals(List.of(200, 409), confirms.stream().map(HttpResponse::statusCode).sorted().toList());
+            JsonObject completed = new JsonObject(confirms.stream().filter(r -> r.statusCode() == 200).findFirst().orElseThrow().body());
+            CONTRACT.validateResponse(OPS.get("mallAdminConfirmPickupVerification"), completed);
+            assertEquals("COMPLETED", completed.getJsonObject("order").getString("status"));
+            assertEquals(3000L, accountBalance(env, "SELF_OPERATED_REVENUE", 1));
+            assertEquals(1L, countRows(env, "SELECT COUNT(*) AS c FROM sys_outbox_event WHERE biz_key = ?", "ORDER_COMPLETED:" + no));
+            JsonObject logs = new JsonObject(assertStatus(200, send(env, "GET", VERIFY + "logs?storeId=" + storeId, admin)).body());
+            CONTRACT.validateResponse(OPS.get("mallAdminListPickupVerificationLogs"), logs);
+            assertFalse(logs.encode().contains(qr.getString("code")));
+            assertEquals(1L, logs.getJsonArray("items").stream().map(JsonObject.class::cast)
+                    .filter(l -> "CONFIRM".equals(l.getString("action")) && "SUCCESS".equals(l.getString("result"))
+                            && no.equals(l.getString("orderNo")) && staff.getString("id").equals(l.getString("staffId"))).count());
+            approveRefund(env, admin, applyAfterSale(env, member, no, order.getString("orderItemId"), "j1-as"));
+            assertEquals(0L, accountBalance(env, "SELF_OPERATED_REVENUE", 1));
+
+            String raceNo = raceOrder.getString("orderNo");
+            JsonObject raceCode = new JsonObject().put("code", issueCredential(env, member, raceNo).getString("credentialToken"));
+            var race = parallel(() -> send(env, "POST", VERIFY + "confirm", admin, raceCode),
+                    () -> send(env, "POST", "/api/v1/mall/after-sales", member,
+                            refundBody(raceNo, raceOrder.getString("orderItemId"), "j1-as-race")));
+            assertTrue(List.of(200, 409).contains(race.getFirst().statusCode()));
+            boolean won = race.getFirst().statusCode() == 200;
+            assertEquals(won ? 3000L : 0L, accountBalance(env, "SELF_OPERATED_REVENUE", 1));
+            assertEquals(won ? 1L : 0L, countRows(env, "SELECT COUNT(*) AS c FROM mall_pickup_credential WHERE order_no=? AND status='USED'", raceNo));
+            approveRefund(env, admin, new JsonObject(assertStatus(201, race.getLast()).body())
+                    .getJsonObject("afterSale").getString("afterSaleNo"));
+            assertStatus(409, send(env, "POST", VERIFY + "confirm", admin, raceCode));
+            assertEquals(0L, accountBalance(env, "SELF_OPERATED_REVENUE", 1));
+            assertEquals(20_000L, accountBalance(env, "BUYER_BALANCE", memberId));
+            assertTrue(await(new LedgerFacade(env.setup).reconciliation().reconcile("mall-default")).balanced());
+        }
+    }
+
+    private void approveRefund(TestEnvironment env, String admin, String afterSaleNo) throws Exception {
+        var result = new JsonObject(assertStatus(200, send(env, "POST",
+                "/api/v1/mall/admin/after-sales/" + afterSaleNo + "/arbitrate", admin,
+                new JsonObject().put("decision", "APPROVE").put("remark", "自提退款"))).body());
+        assertEquals("REFUNDED", result.getJsonObject("afterSale").getString("status"));
+    }
 
     @Test
     void pickupVerificationCredentialConcurrencyAuditAndAfterSaleRace(@TempDir Path tempDir)
@@ -196,6 +332,22 @@ final class MallPhaseI2RealDbTest {
                     "/api/v1/mall/merchant/pickup/verification/lookup", merchantA,
                     new JsonObject().put("code", token1).put("storeId", storeBId));
             assertEquals(403, wrongStoreParam.statusCode(), wrongStoreParam.body());
+
+            // Even with the same numeric operator ID and a platform binding, Admin cannot verify a merchant order.
+            JsonObject platform = new JsonObject(assertStatus(201, send(env, "POST", ADMIN_PICKUP + "/stores", admin,
+                    storeBody("J1_PLATFORM", "平台门店", null))).body());
+            String platformId = platform.getString("id");
+            assertStatus(201, send(env, "POST", ADMIN_PICKUP + "/stores/" + platformId + "/staff", admin,
+                    new JsonObject().put("staffNo", "J1_PLATFORM_OP").put("name", "平台人员")
+                            .put("mobile", "13900669005").put("roleCode", "VERIFIER").put("operatorId", "1")));
+            assertStatus(409, send(env, "PUT", ADMIN_PICKUP + "/stores/" + platformId + "/products", admin,
+                    new JsonObject().put("spuIds", new JsonArray().add(spuAId))));
+            assertStatus(403, send(env, "POST", VERIFY + "confirm", admin, new JsonObject().put("code", token1)));
+            assertStatus(403, send(env, "GET", VERIFY + "logs?storeId=" + storeAId, admin));
+            assertStatus(403, send(env, "GET", "/api/v1/mall/merchant/pickup/verification/logs?storeId=" + platformId, merchantA));
+            assertStatus(401, send(env, "GET", VERIFY + "logs", merchantA));
+            assertStatus(401, send(env, "GET", "/api/v1/mall/merchant/pickup/verification/logs", admin));
+            assertEquals(0L, countRows(env, "SELECT COUNT(*) AS c FROM mall_pickup_verify_log WHERE actor_merchant_id IS NULL AND order_no = ?", order1No));
 
             // Authorized owner lookup by QR token and by 6-digit short code (does not consume credential).
             JsonObject preview1 = new JsonObject(assertStatus(200, send(env, "POST",
@@ -518,14 +670,17 @@ final class MallPhaseI2RealDbTest {
     private String applyAfterSale(TestEnvironment env, String memberToken, String orderNo,
                                   String orderItemId, String idemKey) throws Exception {
         JsonObject applied = new JsonObject(assertStatus(201, send(env, "POST",
-                "/api/v1/mall/after-sales", memberToken, new JsonObject()
-                        .put("idempotencyKey", idemKey).put("orderNo", orderNo)
+                "/api/v1/mall/after-sales", memberToken, refundBody(orderNo, orderItemId, idemKey))).body());
+        return applied.getJsonObject("afterSale").getString("afterSaleNo");
+    }
+
+    private static JsonObject refundBody(String orderNo, String orderItemId, String idemKey) {
+        return new JsonObject().put("idempotencyKey", idemKey).put("orderNo", orderNo)
                         .put("afterSaleType", "REFUND_ONLY").put("reasonCode", "QUALITY_ISSUE")
                         .put("description", "售后")
                         .put("refundShippingCents", 0)
                         .put("items", new JsonArray().add(new JsonObject()
-                                .put("orderItemId", orderItemId).put("quantity", 1))))).body());
-        return applied.getJsonObject("afterSale").getString("afterSaleNo");
+                                .put("orderItemId", orderItemId).put("quantity", 1)));
     }
 
     private String orderStatus(TestEnvironment env, String memberToken, String orderNo) throws Exception {
@@ -549,7 +704,11 @@ final class MallPhaseI2RealDbTest {
     }
 
     private long merchantSettlementBalance(TestEnvironment env, String merchantId) throws Exception {
-        String code = LedgerGateMallLedgerPort.accountCode("MERCHANT_SETTLEMENT_PAYABLE", Long.parseLong(merchantId));
+        return accountBalance(env, "MERCHANT_SETTLEMENT_PAYABLE", Long.parseLong(merchantId));
+    }
+
+    private long accountBalance(TestEnvironment env, String role, long owner) throws Exception {
+        String code = LedgerGateMallLedgerPort.accountCode(role, owner);
         var rows = await(env.setup.preparedQuery("""
                 SELECT COALESCE(MAX(balance), 0) AS balance
                 FROM ledger_account

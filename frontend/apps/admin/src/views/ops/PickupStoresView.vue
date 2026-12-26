@@ -42,6 +42,7 @@ const errorMessage = ref('')
 const setting = shallowRef<PickupSettingView | null>(null)
 const stores = shallowRef<PickupStoreView[]>([])
 const selected = shallowRef<PickupStoreView | null>(null)
+const platformStore = computed(() => selected.value?.merchantId === '0' || selected.value?.merchantId === '1')
 
 function defaultHours(): PickupBusinessHoursView[] {
   return Array.from({ length: 7 }, (_, i) => ({
@@ -99,6 +100,9 @@ const staffForm = reactive({
 const statusOptions: PickupStoreStatus[] = ['ACTIVE', 'DISABLED']
 
 function selectStore(store: PickupStoreView) {
+  if (store.id !== selected.value?.id) {
+    Object.assign(staffForm, { staffNo: '', name: '', mobile: '', roleCode: 'VERIFIER', operatorId: '' })
+  }
   selected.value = store
   editForm.name = store.name
   editForm.contactName = store.contactName
@@ -174,7 +178,7 @@ async function createStore() {
       regionCode: createForm.regionCode.trim() || null,
       businessHours: createForm.hours,
       status: createForm.status,
-      ...(createForm.merchantId.trim() ? { merchantId: createForm.merchantId.trim() } : {}),
+      ...(auth.deploymentPath === 'b2b2c' && createForm.merchantId.trim() ? { merchantId: createForm.merchantId.trim() } : {}),
     }
     const created = await api.createPickupStore(body)
     toast.success(`门店 ${created.name} 创建成功`)
@@ -241,6 +245,10 @@ async function addStaff() {
     toast.error('请填写核销人员编号、姓名与手机号')
     return
   }
+  if (platformStore.value && !/^[1-9]\d*$/.test(staffForm.operatorId.trim())) {
+    toast.error('请填写有效的管理员账号 ID')
+    return
+  }
   saving.value = true
   try {
     await api.createPickupStaff(selected.value.id, {
@@ -254,6 +262,7 @@ async function addStaff() {
     staffForm.staffNo = ''
     staffForm.name = ''
     staffForm.mobile = ''
+    staffForm.operatorId = ''
     toast.success('核销人员已创建')
     await load()
   } catch (error) {
@@ -295,10 +304,10 @@ onMounted(() => {
       <div>
         <h1 class="text-2xl font-semibold tracking-tight text-foreground">门店自提管理</h1>
         <p class="mt-1 text-xs text-muted-foreground">
-          维护门店、营业时间、可提商品与核销人员；核销能力完成前平台自提开关默认关闭。
+          自提默认关闭。关闭总开关仅停止新单；已付款订单请保留门店与核销员启用，或通过售后退款。
         </p>
       </div>
-      <Button type="button" variant="outline" size="sm" :disabled="loading" data-testid="admin-pickup-refresh" @click="load">
+      <Button type="button" variant="outline" size="sm" :disabled="loading || saving" data-testid="admin-pickup-refresh" @click="load">
         <RefreshCw :class="{ 'animate-spin': loading }" /> 刷新
       </Button>
     </div>
@@ -330,7 +339,7 @@ onMounted(() => {
         <Card class="lg:col-span-2" data-testid="admin-pickup-stores-card">
           <CardHeader class="pb-2">
             <CardTitle class="flex items-center gap-2 text-base"><MapPin class="size-4" /> 门店列表</CardTitle>
-            <CardDescription class="text-xs">共 {{ stores.length }} 家门店；平台可维护全部商户门店。</CardDescription>
+            <CardDescription class="text-xs">共 {{ stores.length }} 家门店；平台核销仅限自营门店。</CardDescription>
           </CardHeader>
           <CardContent class="space-y-2">
             <EmptyState v-if="stores.length === 0" title="暂无门店" description="在右侧创建第一家自提门店。" />
@@ -338,6 +347,7 @@ onMounted(() => {
               v-for="store in stores"
               :key="store.id"
               type="button"
+              :disabled="saving"
               :data-testid="`admin-pickup-store-${store.id}`"
               class="w-full rounded-xl border p-3 text-left text-xs transition-colors"
               :class="selected?.id === store.id ? 'border-primary bg-primary/5' : 'border-border hover:border-primary/40'"
@@ -347,7 +357,7 @@ onMounted(() => {
                 <span class="font-semibold">{{ store.name }}（{{ store.storeNo }}）</span>
                 <StatusBadge :status="store.status" />
               </div>
-              <div class="mt-1 text-muted-foreground">商户 #{{ store.merchantId }} · {{ store.contactName }} {{ store.contactMobile }}</div>
+              <div class="mt-1 text-muted-foreground">{{ ['0', '1'].includes(store.merchantId) ? '平台自营' : `商户 #${store.merchantId}` }} · {{ store.contactName }} {{ store.contactMobile }}</div>
               <div class="mt-0.5 text-muted-foreground">{{ store.cityName }} {{ store.detailAddress }} · 可提商品 {{ store.productSpuIds.length }} · 核销员 {{ store.staff.length }}</div>
             </button>
           </CardContent>
@@ -361,7 +371,7 @@ onMounted(() => {
             </CardHeader>
             <CardContent class="space-y-3">
               <div class="grid gap-2 sm:grid-cols-3">
-                <Input v-model="createForm.merchantId" placeholder="商户ID（可选）" data-testid="admin-pickup-create-merchant" />
+                <Input v-if="auth.deploymentPath === 'b2b2c'" v-model="createForm.merchantId" placeholder="商户 ID（留空为平台自营）" data-testid="admin-pickup-create-merchant" />
                 <Input v-model="createForm.storeNo" placeholder="门店编号" data-testid="admin-pickup-create-store-no" />
                 <Input v-model="createForm.name" placeholder="门店名称" data-testid="admin-pickup-create-name" />
                 <Input v-model="createForm.contactName" placeholder="联系人" data-testid="admin-pickup-create-contact" />
@@ -431,18 +441,19 @@ onMounted(() => {
           <Card v-if="selected" data-testid="admin-pickup-staff-card">
             <CardHeader class="pb-2">
               <CardTitle class="flex items-center gap-2 text-base"><Users class="size-4" /> 核销人员</CardTitle>
-              <CardDescription class="text-xs">维护门店核销人员目录，停用后保留审计记录。</CardDescription>
+              <CardDescription class="text-xs">{{ platformStore ? `绑定具有自营门店核销权限的管理员账号 ID（当前账号 ${auth.user?.profile.id}），停用后保留审计记录。` : '商户门店仅绑定该商户操作员，核销请使用商户端。' }}</CardDescription>
             </CardHeader>
             <CardContent class="space-y-3">
               <Table>
                 <TableHeader>
-                  <TableRow><TableHead>编号</TableHead><TableHead>姓名</TableHead><TableHead>手机号</TableHead><TableHead>角色</TableHead><TableHead>状态</TableHead><TableHead /></TableRow>
+                  <TableRow><TableHead>编号</TableHead><TableHead>姓名</TableHead><TableHead>手机号</TableHead><TableHead>账号 ID</TableHead><TableHead>角色</TableHead><TableHead>状态</TableHead><TableHead /></TableRow>
                 </TableHeader>
                 <TableBody>
                   <TableRow v-for="staff in selected.staff" :key="staff.id" :data-testid="`admin-pickup-staff-${staff.id}`">
                     <TableCell class="font-mono text-xs">{{ staff.staffNo }}</TableCell>
                     <TableCell class="text-xs">{{ staff.name }}</TableCell>
                     <TableCell class="text-xs">{{ staff.mobile }}</TableCell>
+                    <TableCell class="text-xs">{{ staff.operatorId || '未绑定' }}</TableCell>
                     <TableCell><Badge variant="outline">{{ staff.roleCode }}</Badge></TableCell>
                     <TableCell><StatusBadge :status="staff.status" /></TableCell>
                     <TableCell class="text-right">
@@ -457,6 +468,7 @@ onMounted(() => {
                 <Input v-model="staffForm.staffNo" placeholder="人员编号" data-testid="admin-pickup-staff-no" />
                 <Input v-model="staffForm.name" placeholder="姓名" data-testid="admin-pickup-staff-name" />
                 <Input v-model="staffForm.mobile" placeholder="手机号" data-testid="admin-pickup-staff-mobile" />
+                <Input v-model="staffForm.operatorId" inputmode="numeric" :placeholder="platformStore ? '管理员账号 ID' : '商户操作员 ID'" data-testid="admin-pickup-staff-operator" />
                 <select v-model="staffForm.roleCode" class="h-10 rounded-md border border-input bg-card px-2 text-sm" data-testid="admin-pickup-staff-role">
                   <option value="VERIFIER">VERIFIER</option>
                   <option value="MANAGER">MANAGER</option>

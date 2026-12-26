@@ -80,6 +80,16 @@ export const adminRoutes: RouteRecordRaw[] = [
         },
       },
       {
+        path: 'pickup/verify',
+        name: 'pickup-verify',
+        component: () => import('@/views/ops/PickupVerifyView.vue'),
+        meta: {
+          title: '自营门店核销',
+          requiredModule: 'mall',
+          requiredPermission: 'mall:pickup:verify',
+        },
+      },
+      {
         path: 'ops/reconcile',
         name: 'ops-reconcile',
         component: () => import('@/views/ops/ReconcileView.vue'),

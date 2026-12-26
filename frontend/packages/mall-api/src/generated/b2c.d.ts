@@ -4260,6 +4260,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mall/admin/pickup/verification/lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 平台授权核销员扫码或输入短码核对自营门店订单 */
+        post: operations["mallAdminLookupPickupVerification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/pickup/verification/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 平台授权核销员确认核销自营门店订单 */
+        post: operations["mallAdminConfirmPickupVerification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mall/admin/pickup/verification/logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询当前核销员获授权的自营门店核销日志 */
+        get: operations["mallAdminListPickupVerificationLogs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mall/admin/pickup/settings": {
         parameters: {
             query?: never;
@@ -8664,6 +8715,8 @@ export interface components {
         };
         /** @enum {string} */
         MallFulfillmentType: "DELIVERY" | "PICKUP";
+        /** @description 平台门店为 0，自营商户为 1，第三方商户为其商户 ID。 */
+        MallPickupOwnerId: string;
         /** @enum {string} */
         MallPickupStoreStatus: "ACTIVE" | "DISABLED";
         /** @enum {string} */
@@ -8679,7 +8732,7 @@ export interface components {
         MallPickupStaffView: {
             id: components["schemas"]["Id"];
             tenantId: string;
-            merchantId: components["schemas"]["Id"];
+            merchantId: components["schemas"]["MallPickupOwnerId"];
             storeId: components["schemas"]["Id"];
             staffNo: string;
             name: string;
@@ -8694,7 +8747,7 @@ export interface components {
         MallPickupStoreView: {
             id: components["schemas"]["Id"];
             tenantId: string;
-            merchantId: components["schemas"]["Id"];
+            merchantId: components["schemas"]["MallPickupOwnerId"];
             storeNo: string;
             name: string;
             contactName: string;
@@ -8721,7 +8774,7 @@ export interface components {
         MallPickupStoreSnapshotView: {
             storeId: components["schemas"]["Id"];
             storeNo: string;
-            merchantId: components["schemas"]["Id"];
+            merchantId: components["schemas"]["MallPickupOwnerId"];
             name: string;
             contactName: string;
             contactMobile: string;
@@ -19892,7 +19945,7 @@ export interface operations {
     mallGetPickupOptions: {
         parameters: {
             query?: {
-                merchantId?: components["schemas"]["Id"];
+                merchantId?: components["schemas"]["MallPickupOwnerId"];
                 spuIds?: string;
             };
             header?: never;
@@ -19908,6 +19961,81 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MallPickupOptionsView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminLookupPickupVerification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallPickupVerificationRequest"];
+            };
+        };
+        responses: {
+            /** @description 核对成功，未消费凭证。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallPickupVerificationPreviewView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminConfirmPickupVerification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MallPickupVerificationRequest"];
+            };
+        };
+        responses: {
+            /** @description 核销完成。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallOrderDetailView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mallAdminListPickupVerificationLogs: {
+        parameters: {
+            query?: {
+                storeId?: components["schemas"]["Id"];
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 仅返回授权范围内的脱敏记录。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MallPickupVerificationLogPage"];
                 };
             };
             default: components["responses"]["Error"];
@@ -19962,7 +20090,7 @@ export interface operations {
     mallAdminListPickupStores: {
         parameters: {
             query?: {
-                merchantId?: components["schemas"]["Id"];
+                merchantId?: components["schemas"]["MallPickupOwnerId"];
                 status?: components["schemas"]["MallPickupStoreStatus"];
                 page?: number;
                 pageSize?: number;

@@ -427,7 +427,10 @@ describe('Path B (mall-app-b2b2c) Full-Stack Zero-Balance Tri-Portal E2E', () =>
     // =========================================================================
     // Step 3b (G5): Merchant shop layout -> save, publish, verify shop page, rollback
     // =========================================================================
-    // Create a shop category for the layout's category jump (B2B2C only)
+    // The last catalog session belonged to Beta. Publish with Alpha's actual identity.
+    const layoutOwner = await harness.mountMerchant('/')
+    await logoutMerchantUi(layoutOwner)
+    await loginMerchantUi(layoutOwner, 'alpha_owner', 'AlphaPass123!')
     const merchantApi = getMerchantApi()
     const shopCategory = await merchantApi.createShopCategory({ name: '本店精选' })
 
@@ -452,9 +455,6 @@ describe('Path B (mall-app-b2b2c) Full-Stack Zero-Balance Tri-Portal E2E', () =>
 
     // Shop page renders the decorated layout with the live product (real-time stock)
     const shopA = await harness.mountStorefront(`/shops/${merchantIdA}`)
-    await new Promise((r) => setTimeout(r, 2000))
-    // eslint-disable-next-line no-console
-    console.log('SHOPTEXT0 ' + JSON.stringify(shopA.wrapper.text()) + ' SHOPBLOCKS ' + shopA.wrapper.findAll('[data-testid="shop-layout-blocks"]').length + ' HEADER ' + shopA.wrapper.findAll('[data-testid="shop-header-card"]').length + ' LAYOUTRESP ' + JSON.stringify(auditor.findLastResponse('storefront', 'GET', '/api/v1/mall/shops/2/home-layout')).slice(0, 400))
     await harness.waitUntil(
       () => shopA.wrapper.find('[data-testid="shop-layout-product"]').exists(),
       'shop layout product block',
@@ -471,7 +471,8 @@ describe('Path B (mall-app-b2b2c) Full-Stack Zero-Balance Tri-Portal E2E', () =>
     )
     await merchantLayout2.wrapper.get('[aria-label="组件 3 标题"]').setValue('本店热卖2')
     await merchantLayout2.wrapper.get('[data-testid="layout-save"]').trigger('click')
-    await harness.waitUntil(() => merchantLayout2.wrapper.text().includes('草稿版本 2'), 'shop layout draft v2 saved')
+    // Publishing v1 already saved draft 2. Wait for the edited draft before publishing again.
+    await harness.waitUntil(() => merchantLayout2.wrapper.text().includes('草稿版本 3'), 'shop layout draft v3 saved')
     await merchantLayout2.wrapper.get('[data-testid="layout-publish"]').trigger('click')
     await harness.waitUntil(
       () => merchantLayout2.wrapper.find('[data-testid="layout-notice"]').text().includes('已发布'),

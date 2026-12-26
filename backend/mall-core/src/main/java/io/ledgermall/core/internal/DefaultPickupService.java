@@ -125,10 +125,19 @@ public final class DefaultPickupService implements PickupService {
             List<BusinessHours> hours = normalizeHours(command.businessHours());
             StoreStatus status = command.status() == null ? StoreStatus.ACTIVE : command.status();
             long effectiveMerchant = resolveWriteMerchantScope(scope, merchantId, true);
-            return pool.withTransaction(conn -> repository.insertStore(
+            return pool.withTransaction(conn -> first(conn, """
+                            SELECT id FROM mall_merchant WHERE tenant_id = ? AND id = ? FOR SHARE
+                            """, scope.tenantId(), PickupRepository.productMerchant(effectiveMerchant))
+                    .compose(owner -> {
+                        if (owner == null || (!scope.isAdminPlatform() && effectiveMerchant <= 1L)) {
+                            return Future.failedFuture(new MallException(MallErrorCode.MERCHANT_SCOPE_DENIED,
+                                    "merchantId", "Invalid pickup store owner"));
+                        }
+                        return repository.insertStore(
                             conn, scope.tenantId(), effectiveMerchant, storeNo, name,
                             contactName, contactMobile, province, city, district, address,
-                            effectiveRegion, hours, status)
+                            effectiveRegion, hours, status);
+                    })
                     .recover(cause -> duplicateConstraint(cause, "uk_mall_pickup_store_no")
                             ? Future.failedFuture(new MallException(
                                     MallErrorCode.CONFLICT, "storeNo", "Store number already exists: " + storeNo))
@@ -211,8 +220,7 @@ public final class DefaultPickupService implements PickupService {
                                                     MallErrorCode.SPU_NOT_FOUND, "spuIds",
                                                     "SPU not found: " + spuId));
                                         }
-                                        if (store.merchantId() > 0L
-                                                && !Objects.equals(spuMerchantId, store.merchantId())) {
+                                        if (spuMerchantId != PickupRepository.productMerchant(store.merchantId())) {
                                             return Future.failedFuture(new MallException(
                                                     MallErrorCode.PICKUP_ITEM_NOT_SUPPORTED, "spuIds",
                                                     "SPU " + spuId + " does not belong to store merchant "
@@ -227,6 +235,21 @@ public final class DefaultPickupService implements PickupService {
                                 });
                     }));
         });
+    }
+
+    private Future<Void> validateStaffBinding(io.vertx.sqlclient.SqlConnection conn, MallScope scope,
+                                              long owner, Long operatorId, StaffStatus status) {
+        if (owner > 1L) return Future.succeededFuture();
+        if (!scope.isAdminPlatform() || scope.merchantId() != null) {
+            return Future.failedFuture(new MallException(MallErrorCode.MERCHANT_SCOPE_DENIED,
+                    "storeId", "Only platform admins may authorize self-operated staff"));
+        }
+        if (operatorId == null || status == StaffStatus.DISABLED) return Future.succeededFuture();
+        return first(conn, "SELECT id FROM sys_user WHERE id = ? AND enabled AND deleted_at IS NULL FOR SHARE",
+                operatorId).map(row -> {
+                    require(row != null, "operatorId", "Active admin account required");
+                    return null;
+                });
     }
 
     @Override
@@ -252,8 +275,9 @@ public final class DefaultPickupService implements PickupService {
                                     "Pickup store not found: " + storeId));
                         }
                         requireStoreWritable(scope, store);
-                        return repository.insertStaff(conn, scope.tenantId(), store.merchantId(), storeId,
-                                        staffNo, name, mobile, role, operatorId, status)
+                        return validateStaffBinding(conn, scope, store.merchantId(), operatorId, status)
+                                .compose(v -> repository.insertStaff(conn, scope.tenantId(), store.merchantId(),
+                                        storeId, staffNo, name, mobile, role, operatorId, status))
                                 .recover(cause -> duplicateConstraint(cause, "uk_mall_pickup_staff_no")
                                         ? Future.failedFuture(new MallException(
                                                 MallErrorCode.CONFLICT, "staffNo",
@@ -296,8 +320,9 @@ public final class DefaultPickupService implements PickupService {
                                     "Pickup staff version conflict: expected " + version
                                             + ", current " + existing.version()));
                         }
-                        return repository.updateStaff(conn, scope.tenantId(), staffId, version + 1,
-                                name, mobile, role, operatorId, status);
+                        return validateStaffBinding(conn, scope, existing.merchantId(), operatorId, status)
+                                .compose(v -> repository.updateStaff(conn, scope.tenantId(), staffId, version + 1,
+                                        name, mobile, role, operatorId, status));
                     }));
         });
     }
@@ -319,7 +344,8 @@ public final class DefaultPickupService implements PickupService {
                                     MallErrorCode.MERCHANT_SCOPE_DENIED, "staffId",
                                     "Cannot manage pickup staff of another merchant"));
                         }
-                        return repository.disableStaff(conn, scope.tenantId(), staffId, existing.version() + 1);
+                        return validateStaffBinding(conn, scope, existing.merchantId(), null, StaffStatus.DISABLED)
+                                .compose(v -> repository.disableStaff(conn, scope.tenantId(), staffId, existing.version() + 1));
                     }));
         });
     }
@@ -358,8 +384,7 @@ public final class DefaultPickupService implements PickupService {
                                                 continue;
                                             }
                                             if (requiredSpuMerchant != null
-                                                    && store.merchantId() > 0L
-                                                    && !Objects.equals(store.merchantId(), requiredSpuMerchant)) {
+                                                    && PickupRepository.productMerchant(store.merchantId()) != requiredSpuMerchant) {
                                                 continue;
                                             }
                                             if (!normalizedSpus.isEmpty()
@@ -447,12 +472,10 @@ public final class DefaultPickupService implements PickupService {
             Attempt attempt = new Attempt("LOOKUP", scope, code, storeId);
             return resolveVerification(scope, code, storeId, attempt)
                     .compose(resolved -> buildPreview(scope.tenantId(), resolved, attempt)
-                            .compose(preview -> repository.insertVerifyLog(pool, scope.tenantId(),
+                            .compose(preview -> repository.insertVerifyLog(pool, scope,
                                             resolved.credential.storeId(), resolved.binding.staffId(),
-                                            scope.operatorId(), resolved.credential.orderNo(),
-                                            resolved.credential.id(), "LOOKUP", "SUCCESS", null,
-                                            attempt.channel)
-                                    .recover(ignored -> Future.succeededFuture())
+                                            resolved.credential.orderNo(), resolved.credential.id(),
+                                            "LOOKUP", "SUCCESS", null, attempt.channel)
                                     .map(preview)))
                     .recover(cause -> failWithLog(attempt, cause));
         });
@@ -466,14 +489,7 @@ public final class DefaultPickupService implements PickupService {
                     .compose(resolved -> orderService.completePickupOrder(scope,
                                     resolved.credential.orderNo(), resolved.credential.id(),
                                     resolved.credential.storeId(), resolved.binding.staffId(),
-                                    scope.operatorId())
-                            .compose(detail -> repository.insertVerifyLog(pool, scope.tenantId(),
-                                            resolved.credential.storeId(), resolved.binding.staffId(),
-                                            scope.operatorId(), resolved.credential.orderNo(),
-                                            resolved.credential.id(), "CONFIRM", "SUCCESS", null,
-                                            attempt.channel)
-                                    .recover(ignored -> Future.succeededFuture())
-                                    .map(detail)))
+                                    attempt.channel))
                     .recover(cause -> failWithLog(attempt, cause));
         });
     }
@@ -483,15 +499,13 @@ public final class DefaultPickupService implements PickupService {
             MallScope scope, Long storeId, int page, int pageSize) {
         return checked(() -> {
             require(scope != null, "scope", "scope is required");
-            require(scope.merchantId() != null, "scope", "Merchant scope is required");
-            require(scope.operatorId() != null, "operatorId", "operatorId is required");
+            PickupRepository.requireVerifier(scope);
             require(page >= 1, "page", "page must be >= 1");
             require(pageSize >= 1 && pageSize <= 100, "pageSize", "pageSize must be between 1 and 100");
             if (storeId != null) {
                 require(storeId > 0L, "storeId", "storeId must be positive");
             }
-            return repository.findActiveStaffBindings(pool, scope.tenantId(), scope.merchantId(),
-                            scope.operatorId())
+            return repository.findActiveStaffBindings(pool, scope)
                     .compose(bindings -> {
                         List<Long> authorized = bindings.stream().map(PickupRepository.StaffBinding::storeId)
                                 .distinct().toList();
@@ -506,15 +520,14 @@ public final class DefaultPickupService implements PickupService {
                                     "Operator is not authorized for pickup store " + storeId));
                         }
                         List<Long> scoped = storeId == null ? authorized : List.of(storeId);
-                        return repository.listVerifyLogs(pool, scope.tenantId(), scoped, page, pageSize);
+                        return repository.listVerifyLogs(pool, scope, scoped, page, pageSize);
                     });
         });
     }
 
     private static final class Attempt {
         final String action;
-        final String tenantId;
-        final Long operatorId;
+        final MallScope scope;
         String channel;
         Long storeId;
         Long staffId;
@@ -523,8 +536,7 @@ public final class DefaultPickupService implements PickupService {
 
         Attempt(String action, MallScope scope, String rawCode, Long requestedStoreId) {
             this.action = action;
-            this.tenantId = scope == null ? null : scope.tenantId();
-            this.operatorId = scope == null ? null : scope.operatorId();
+            this.scope = scope;
             this.channel = rawCode != null && SHORT_CODE_RE.matcher(rawCode.strip()).matches()
                     ? "SHORT_CODE" : "QR";
             this.storeId = requestedStoreId == null ? 0L : requestedStoreId;
@@ -540,8 +552,8 @@ public final class DefaultPickupService implements PickupService {
         long storeId = attempt.storeId == null ? 0L : attempt.storeId;
         String channel = attempt.channel == null ? "QR" : attempt.channel;
         String action = attempt.action == null ? "LOOKUP" : attempt.action;
-        String tenantId = attempt.tenantId == null ? "default" : attempt.tenantId;
-        return repository.insertVerifyLog(pool, tenantId, storeId, attempt.staffId, attempt.operatorId,
+        if (attempt.scope == null) return Future.failedFuture(cause);
+        return repository.insertVerifyLog(pool, attempt.scope, storeId, attempt.staffId,
                         attempt.orderNo, attempt.credentialId, action, "FAILED", reason, channel)
                 .recover(ignored -> Future.succeededFuture())
                 .compose(ignored -> Future.failedFuture(cause));
@@ -551,8 +563,7 @@ public final class DefaultPickupService implements PickupService {
                                                        Long requestedStoreId, Attempt attempt) {
         return checked(() -> {
             require(scope != null, "scope", "scope is required");
-            require(scope.merchantId() != null, "scope", "Merchant scope is required for verification");
-            require(scope.operatorId() != null, "operatorId", "operatorId is required");
+            PickupRepository.requireVerifier(scope);
             if (requestedStoreId != null) {
                 require(requestedStoreId > 0L, "storeId", "storeId must be positive");
             }
@@ -561,7 +572,7 @@ public final class DefaultPickupService implements PickupService {
             Attempt ctx = attempt;
             ctx.channel = channel;
             String tenantId = scope.tenantId();
-            return repository.findActiveStaffBindings(pool, tenantId, scope.merchantId(), scope.operatorId())
+            return repository.findActiveStaffBindings(pool, scope)
                     .compose(bindings -> {
                         if (bindings.isEmpty()) {
                             return Future.failedFuture(new MallException(
@@ -578,7 +589,7 @@ public final class DefaultPickupService implements PickupService {
                                     MallErrorCode.PICKUP_STAFF_NOT_AUTHORIZED, "storeId",
                                     "Operator is not authorized for pickup store " + requestedStoreId));
                         }
-                        return repository.countFailedLogsSince(pool, tenantId, scope.operatorId(),
+                        return repository.countFailedLogsSince(pool, scope,
                                         Instant.now().minusSeconds(VERIFY_FAILURE_WINDOW_SECONDS))
                                 .compose(failedCount -> {
                                     if (failedCount >= VERIFY_FAILURE_LIMIT) {
@@ -595,20 +606,12 @@ public final class DefaultPickupService implements PickupService {
                                                             MallErrorCode.PICKUP_CREDENTIAL_INVALID, "code",
                                                             "Pickup verification credential is invalid"));
                                                 }
-                                                ctx.credentialId = credential.id();
-                                                ctx.orderNo = credential.orderNo();
-                                                ctx.storeId = credential.storeId();
                                                 PickupRepository.StaffBinding binding = byStore.get(credential.storeId());
-                                                if (binding == null) {
-                                                    return repository.incrementCredentialAttempts(
-                                                                    pool, tenantId, credential.id())
-                                                            .compose(ignored -> Future.failedFuture(new MallException(
-                                                                    MallErrorCode.PICKUP_STAFF_NOT_AUTHORIZED,
-                                                                    "storeId",
-                                                                    "Operator is not authorized for pickup store "
-                                                                            + credential.storeId())));
+                                                if (binding == null || !searchStores.contains(credential.storeId())) {
+                                                    return Future.failedFuture(new MallException(
+                                                            MallErrorCode.PICKUP_STAFF_NOT_AUTHORIZED,
+                                                            "storeId", "Credential outside authorized store scope"));
                                                 }
-                                                ctx.staffId = binding.staffId();
                                                 attempt.channel = channel;
                                                 attempt.storeId = credential.storeId();
                                                 attempt.staffId = binding.staffId();
@@ -642,6 +645,7 @@ public final class DefaultPickupService implements PickupService {
                                                                 pool, tenantId, credential.orderNo())
                                                         .compose(order -> {
                                                             if (order == null
+                                                                    || !PickupRepository.ownsOrder(scope, order)
                                                                     || order.fulfillmentType() != FulfillmentType.PICKUP
                                                                     || order.status()
                                                                             != OrderStatus.PICKUP_PENDING_VERIFY

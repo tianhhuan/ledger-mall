@@ -1,5 +1,6 @@
 package io.ledgermall.extension;
 
+import io.adminplatform.api.ApiException;
 import io.adminplatform.api.AuthPrincipal;
 import io.ledgermall.core.model.MallScope;
 import io.ledgermall.core.model.PickupModels;
@@ -27,6 +28,9 @@ final class MallPickupHandlers {
         return Map.ofEntries(
                 Map.entry("mallGetPickupOptions", this::getPublicOptions),
                 Map.entry("mallIssuePickupCredential", this::issuePickupCredential),
+                Map.entry("mallAdminLookupPickupVerification", this::adminLookup),
+                Map.entry("mallAdminConfirmPickupVerification", this::adminConfirm),
+                Map.entry("mallAdminListPickupVerificationLogs", this::adminLogs),
                 Map.entry("mallAdminGetPickupSetting", this::adminGetSetting),
                 Map.entry("mallAdminUpdatePickupSetting", this::adminUpdateSetting),
                 Map.entry("mallAdminListPickupStores", this::adminListStores),
@@ -56,9 +60,43 @@ final class MallPickupHandlers {
                 .map(MallCoreJson::pickupOptions);
     }
 
+    private static MallScope adminScope(RoutingContext ctx, AuthPrincipal principal) {
+        MallScope trusted = MallHttpSupport.adminScope(principal);
+        if (!trusted.isAdminPlatform() || !trusted.tenantId().equals(MallHttpSupport.resolveTenant(ctx, principal))) {
+            throw new ApiException(403, "MALL_MERCHANT_SCOPE_DENIED", "Invalid platform pickup scope");
+        }
+        return trusted;
+    }
+
+    private Future<JsonObject> adminLookup(RoutingContext ctx) {
+        MallScope scope = adminScope(ctx, MallHttpSupport.requireAdminPrincipal(ctx));
+        JsonObject body = MallHttpSupport.body(ctx);
+        return pickupService.lookupPickupVerification(scope, body.getString("code"),
+                        MallHttpSupport.parseOptionalId(body.getString("storeId"), "storeId"))
+                .map(MallCoreJson::pickupVerificationPreview);
+    }
+
+    private Future<JsonObject> adminConfirm(RoutingContext ctx) {
+        MallScope scope = adminScope(ctx, MallHttpSupport.requireAdminPrincipal(ctx));
+        JsonObject body = MallHttpSupport.body(ctx);
+        return pickupService.confirmPickupVerification(scope, body.getString("code"),
+                        MallHttpSupport.parseOptionalId(body.getString("storeId"), "storeId"))
+                .map(MallJson::orderDetail);
+    }
+
+    private Future<JsonObject> adminLogs(RoutingContext ctx) {
+        MallScope scope = adminScope(ctx, MallHttpSupport.requireAdminPrincipal(ctx));
+        Map<String, Object> params = MallHttpSupport.parameters(ctx);
+        return pickupService.listPickupVerificationLogs(scope,
+                        MallHttpSupport.parseOptionalId((String) params.get("storeId"), "storeId"),
+                        ((Number) params.getOrDefault("page", 1)).intValue(),
+                        ((Number) params.getOrDefault("pageSize", 20)).intValue())
+                .map(MallCoreJson::pickupVerifyLogPage);
+    }
+
     private Future<JsonObject> adminGetSetting(RoutingContext ctx) {
         AuthPrincipal principal = MallHttpSupport.requireAdminPrincipal(ctx);
-        return pickupService.getSetting(MallHttpSupport.adminScope(ctx, principal))
+        return pickupService.getSetting(adminScope(ctx, principal))
                 .map(MallCoreJson::pickupSetting);
     }
 
@@ -71,7 +109,7 @@ final class MallPickupHandlers {
         }
         boolean enabled = Boolean.TRUE.equals(body.getBoolean("enabled"));
         Long version = body.getValue("version") == null ? null : body.getLong("version");
-        return pickupService.updateSetting(MallHttpSupport.adminScope(ctx, principal), enabled, version)
+        return pickupService.updateSetting(adminScope(ctx, principal), enabled, version)
                 .map(MallCoreJson::pickupSetting);
     }
 
@@ -83,7 +121,7 @@ final class MallPickupHandlers {
                 PickupModels.StoreStatus.class, "status", null);
         int page = ((Number) params.getOrDefault("page", 1)).intValue();
         int pageSize = ((Number) params.getOrDefault("pageSize", 20)).intValue();
-        return pickupService.listStores(MallHttpSupport.adminScope(ctx, principal), merchantId, status, page, pageSize)
+        return pickupService.listStores(adminScope(ctx, principal), merchantId, status, page, pageSize)
                 .map(MallCoreJson::pickupStorePage);
     }
 
@@ -92,7 +130,7 @@ final class MallPickupHandlers {
         JsonObject body = MallHttpSupport.body(ctx);
         Long merchantId = MallHttpSupport.parseOptionalNonNegativeId(
                 body == null ? null : body.getString("merchantId"), "merchantId");
-        return pickupService.createStore(MallHttpSupport.adminScope(ctx, principal), merchantId,
+        return pickupService.createStore(adminScope(ctx, principal), merchantId,
                         PickupRequests.parseStoreCommand(body))
                 .map(MallCoreJson::pickupStore);
     }
@@ -100,7 +138,7 @@ final class MallPickupHandlers {
     private Future<JsonObject> adminGetStore(RoutingContext ctx) {
         AuthPrincipal principal = MallHttpSupport.requireAdminPrincipal(ctx);
         long storeId = MallHttpSupport.parsePositiveId(ctx.pathParam("storeId"));
-        return pickupService.getStore(MallHttpSupport.adminScope(ctx, principal), storeId)
+        return pickupService.getStore(adminScope(ctx, principal), storeId)
                 .map(MallCoreJson::pickupStore);
     }
 
@@ -109,7 +147,7 @@ final class MallPickupHandlers {
         long storeId = MallHttpSupport.parsePositiveId(ctx.pathParam("storeId"));
         JsonObject body = MallHttpSupport.body(ctx);
         long version = requirePositiveVersion(body);
-        return pickupService.updateStore(MallHttpSupport.adminScope(ctx, principal), storeId, version,
+        return pickupService.updateStore(adminScope(ctx, principal), storeId, version,
                         PickupRequests.parseStoreCommand(body))
                 .map(MallCoreJson::pickupStore);
     }
@@ -119,7 +157,7 @@ final class MallPickupHandlers {
         long storeId = MallHttpSupport.parsePositiveId(ctx.pathParam("storeId"));
         JsonObject body = MallHttpSupport.body(ctx);
         List<Long> spuIds = MallHttpSupport.parseRequiredIdList(body, "spuIds");
-        return pickupService.replaceStoreProducts(MallHttpSupport.adminScope(ctx, principal), storeId, spuIds)
+        return pickupService.replaceStoreProducts(adminScope(ctx, principal), storeId, spuIds)
                 .map(MallCoreJson::pickupStore);
     }
 
@@ -127,7 +165,7 @@ final class MallPickupHandlers {
         AuthPrincipal principal = MallHttpSupport.requireAdminPrincipal(ctx);
         long storeId = MallHttpSupport.parsePositiveId(ctx.pathParam("storeId"));
         JsonObject body = MallHttpSupport.body(ctx);
-        return pickupService.createStaff(MallHttpSupport.adminScope(ctx, principal), storeId,
+        return pickupService.createStaff(adminScope(ctx, principal), storeId,
                         PickupRequests.parseStaffCommand(body))
                 .map(MallCoreJson::pickupStaff);
     }
@@ -137,7 +175,7 @@ final class MallPickupHandlers {
         long staffId = MallHttpSupport.parsePositiveId(ctx.pathParam("staffId"));
         JsonObject body = MallHttpSupport.body(ctx);
         long version = requirePositiveVersion(body);
-        return pickupService.updateStaff(MallHttpSupport.adminScope(ctx, principal), staffId, version,
+        return pickupService.updateStaff(adminScope(ctx, principal), staffId, version,
                         PickupRequests.parseStaffCommand(body))
                 .map(MallCoreJson::pickupStaff);
     }
@@ -145,7 +183,7 @@ final class MallPickupHandlers {
     private Future<JsonObject> adminDisableStaff(RoutingContext ctx) {
         AuthPrincipal principal = MallHttpSupport.requireAdminPrincipal(ctx);
         long staffId = MallHttpSupport.parsePositiveId(ctx.pathParam("staffId"));
-        return pickupService.disableStaff(MallHttpSupport.adminScope(ctx, principal), staffId)
+        return pickupService.disableStaff(adminScope(ctx, principal), staffId)
                 .map(MallCoreJson::pickupStaff);
     }
 

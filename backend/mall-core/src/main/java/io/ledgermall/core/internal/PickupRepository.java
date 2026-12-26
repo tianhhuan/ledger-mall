@@ -1,5 +1,10 @@
 package io.ledgermall.core.internal;
 
+import io.ledgermall.core.error.MallErrorCode;
+import io.ledgermall.core.error.MallException;
+import io.ledgermall.core.model.MallChannel;
+import io.ledgermall.core.model.MallOrder;
+import io.ledgermall.core.model.MallScope;
 import io.ledgermall.core.model.PageResult;
 import io.ledgermall.core.model.PickupModels;
 import io.ledgermall.core.model.PickupModels.BusinessHours;
@@ -130,7 +135,7 @@ final class PickupRepository {
             Future<List<Store>> chain = Future.succeededFuture(new ArrayList<>());
             for (Row row : rs) {
                 Store base = mapStore(row);
-                chain = chain.compose(list -> loadRelations(client, tenantId, base).map(enriched -> {
+                chain = chain.compose(list -> loadRelations(client, tenantId, base, false).map(enriched -> {
                     list.add(enriched);
                     return list;
                 }));
@@ -211,8 +216,12 @@ final class PickupRepository {
     }
 
     Future<Store> loadRelations(SqlClient client, String tenantId, Store base) {
+        return loadRelations(client, tenantId, base, true);
+    }
+
+    private Future<Store> loadRelations(SqlClient client, String tenantId, Store base, boolean includeStaff) {
         return Future.all(findProductSpuIds(client, tenantId, base.id()),
-                        findStaffByStore(client, tenantId, base.id()))
+                        includeStaff ? findStaffByStore(client, tenantId, base.id()) : Future.succeededFuture(List.of()))
                 .map(all -> new Store(
                         base.id(), base.tenantId(), base.merchantId(), base.storeNo(), base.name(),
                         base.contactName(), base.contactMobile(), base.provinceName(), base.cityName(),
@@ -373,14 +382,6 @@ final class PickupRepository {
                 """, tenantId, orderNo).mapEmpty();
     }
 
-    Future<Void> incrementCredentialAttempts(SqlClient client, String tenantId, long credentialId) {
-        return query(client, """
-                UPDATE mall_pickup_credential
-                SET attempts = attempts + 1, updated_at = UTC_TIMESTAMP(3)
-                WHERE tenant_id = ? AND id = ? AND status = 'ACTIVE'
-                """, tenantId, credentialId).mapEmpty();
-    }
-
     Future<Void> markCredentialExpired(SqlClient client, String tenantId, long credentialId) {
         return query(client, """
                 UPDATE mall_pickup_credential
@@ -389,41 +390,81 @@ final class PickupRepository {
                 """, tenantId, credentialId).mapEmpty();
     }
 
-    Future<List<StaffBinding>> findActiveStaffBindings(SqlClient client, String tenantId,
-                                                       long merchantId, long operatorId) {
-        return query(client, """
-                SELECT st.id AS staff_id, st.store_id
-                FROM mall_pickup_staff st
-                JOIN mall_pickup_store s ON s.tenant_id = st.tenant_id AND s.id = st.store_id
-                WHERE st.tenant_id = ? AND st.merchant_id = ? AND st.operator_id = ?
-                  AND st.status = 'ACTIVE'
-                ORDER BY st.id ASC
-                """, tenantId, merchantId, operatorId)
+    // Store owner 0 is the platform; merchant 1 is the self-operated catalog in both paths.
+    static long productMerchant(long storeOwner) {
+        return storeOwner == 0L ? 1L : storeOwner;
+    }
+
+    static void requireVerifier(MallScope scope) {
+        if (scope.operatorId() == null || !(scope.isAdminPlatform() && scope.merchantId() == null
+                || scope.channel() == MallChannel.MERCHANT_PORTAL && scope.merchantId() != null
+                    && scope.merchantId() > 1L)) {
+            throw new MallException(MallErrorCode.PICKUP_STAFF_NOT_AUTHORIZED, "scope", "Invalid verifier scope");
+        }
+    }
+
+    static boolean ownsOrder(MallScope scope, MallOrder order) {
+        Long owner = order.pickupStoreMerchantId();
+        return owner != null && productMerchant(owner) == order.merchantId()
+                && (scope.isAdminPlatform() ? owner <= 1L : owner.equals(scope.merchantId()));
+    }
+
+    private static final String ACTIVE_BINDING = """
+            SELECT st.id AS staff_id, st.store_id
+            FROM mall_pickup_staff st
+            JOIN mall_pickup_store s ON s.tenant_id = st.tenant_id AND s.id = st.store_id
+              AND s.merchant_id = st.merchant_id
+            WHERE st.tenant_id = ? AND st.operator_id = ? AND st.status = 'ACTIVE' AND s.status = 'ACTIVE'
+            """;
+
+    Future<List<StaffBinding>> findActiveStaffBindings(SqlClient client, MallScope scope) {
+        requireVerifier(scope);
+        String owners = scope.isAdminPlatform() ? " AND st.merchant_id IN (0, 1)" : " AND st.merchant_id = ?";
+        Tuple args = Tuple.of(scope.tenantId(), scope.operatorId());
+        if (!scope.isAdminPlatform()) args.addLong(scope.merchantId());
+        return client.preparedQuery(ACTIVE_BINDING + owners + " ORDER BY st.id ASC").execute(args)
                 .map(rs -> rows(rs, row -> new StaffBinding(
                         row.getLong("staff_id"), row.getLong("store_id"))));
     }
 
-    Future<Void> insertVerifyLog(SqlClient client, String tenantId, long storeId, Long staffId,
-                                 Long operatorId, String orderNo, Long credentialId,
+    Future<Void> lockVerifier(SqlConnection conn, MallScope scope, MallOrder order, long staffId) {
+        requireVerifier(scope);
+        if (!ownsOrder(scope, order)) {
+            return Future.failedFuture(new MallException(MallErrorCode.PICKUP_STAFF_NOT_AUTHORIZED,
+                    "storeId", "Pickup order outside verifier scope"));
+        }
+        return first(conn, ACTIVE_BINDING + " AND st.merchant_id = ? AND st.store_id = ? AND st.id = ? FOR SHARE",
+                scope.tenantId(), scope.operatorId(), order.pickupStoreMerchantId(), order.pickupStoreId(), staffId)
+                .map(row -> {
+                    if (row == null) throw new MallException(MallErrorCode.PICKUP_STAFF_NOT_AUTHORIZED,
+                            "staffId", "Pickup verification authorization is no longer active");
+                    return null;
+                });
+    }
+
+    Future<Void> insertVerifyLog(SqlClient client, MallScope scope, long storeId, Long staffId,
+                                 String orderNo, Long credentialId,
                                  String action, String result, String reasonCode, String channel) {
         return query(client, """
                 INSERT INTO mall_pickup_verify_log
-                    (tenant_id, store_id, staff_id, operator_id, order_no, credential_id,
+                    (tenant_id, store_id, staff_id, operator_id, actor_merchant_id, order_no, credential_id,
                      action, result, reason_code, channel, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(3))
-                """, tenantId, storeId, staffId, operatorId, orderNo, credentialId,
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(3))
+                """, scope.tenantId(), storeId, staffId, scope.operatorId(), scope.merchantId(), orderNo, credentialId,
                 action, result, reasonCode, channel).mapEmpty();
     }
 
-    Future<Long> countFailedLogsSince(SqlClient client, String tenantId, long operatorId, Instant since) {
+    Future<Long> countFailedLogsSince(SqlClient client, MallScope scope, Instant since) {
         return first(client, """
                 SELECT COUNT(*) AS c
                 FROM mall_pickup_verify_log
-                WHERE tenant_id = ? AND operator_id = ? AND result = 'FAILED' AND created_at >= ?
-                """, tenantId, operatorId, utc(since)).map(row -> row == null ? 0L : row.getLong("c"));
+                WHERE tenant_id = ? AND actor_merchant_id <=> ? AND operator_id = ?
+                  AND result = 'FAILED' AND created_at >= ?
+                """, scope.tenantId(), scope.merchantId(), scope.operatorId(), utc(since))
+                .map(row -> row == null ? 0L : row.getLong("c"));
     }
 
-    Future<PageResult<PickupModels.VerifyLog>> listVerifyLogs(SqlClient client, String tenantId,
+    Future<PageResult<PickupModels.VerifyLog>> listVerifyLogs(SqlClient client, MallScope scope,
                                                               List<Long> storeIds,
                                                               int page, int pageSize) {
         if (storeIds.isEmpty()) {
@@ -431,9 +472,10 @@ final class PickupRepository {
         }
         String marks = String.join(",", java.util.Collections.nCopies(storeIds.size(), "?"));
         List<Object> baseArgs = new ArrayList<>();
-        baseArgs.add(tenantId);
+        baseArgs.add(scope.tenantId());
+        baseArgs.add(scope.merchantId());
         baseArgs.addAll(storeIds);
-        String where = " WHERE tenant_id = ? AND store_id IN (" + marks + ")";
+        String where = " WHERE tenant_id = ? AND actor_merchant_id <=> ? AND store_id IN (" + marks + ")";
         List<Object> dataArgs = new ArrayList<>(baseArgs);
         dataArgs.add(pageSize);
         dataArgs.add((page - 1) * pageSize);
