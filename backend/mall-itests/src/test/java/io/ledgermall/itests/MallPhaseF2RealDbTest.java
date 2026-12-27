@@ -201,6 +201,7 @@ final class MallPhaseF2RealDbTest {
             String tpl4 = createTemplate(env, adminToken, "F2_TPL_RACE", 2, 1);
             String group3 = createGroup(env, adminToken, "F2并发组", List.of(mA, mB, mC));
             String verifyToken = register(env, "13900134004", "F2会员D");
+            String mD = memberId(env, verifyToken);
             JsonObject racePreview = new JsonObject(assertStatus(200, send(env, "POST",
                     "/api/v1/mall/admin/member-coupon-grants/preview", adminToken,
                     new JsonObject().put("templateId", tpl4).put("targetType", "MEMBERS")
@@ -216,14 +217,38 @@ final class MallPhaseF2RealDbTest {
             });
             HttpResponse<String> activeClaim = send(env, "POST", "/api/v1/mall/coupons/" + tpl4 + "/claim",
                     verifyToken, null, null);
-            assertEquals(201, activeClaim.statusCode(), activeClaim.body());
             HttpResponse<String> batchResp = batchFuture.get();
             assertEquals(201, batchResp.statusCode(), batchResp.body());
             String raceBatch = new JsonObject(batchResp.body()).getJsonObject("batch").getString("batchNo");
-            waitTerminal(env, adminToken, raceBatch);
+            JsonObject raceResult = waitTerminal(env, adminToken, raceBatch);
+            JsonObject raceSummary = raceResult.getJsonObject("batch");
+            // The asynchronous worker may take both slots before D's HTTP request reaches MySQL.
+            // Derive the only valid HTTP result from the committed grant rows, not thread timing.
+            long activeIssued = countRows(env,
+                    "SELECT COUNT(*) AS c FROM mall_user_coupon WHERE template_id = ? AND member_id = ?",
+                    Long.parseLong(tpl4), Long.parseLong(mD));
+            assertTrue(activeIssued == 0L || activeIssued == 1L);
+            assertEquals("PARTIAL_FAILED", raceSummary.getString("status"));
+            assertEquals(2L - activeIssued, raceSummary.getLong("successCount"));
+            assertEquals(1L + activeIssued, raceSummary.getLong("failedCount"));
+            assertEquals(0, raceSummary.getInteger("skippedCount"));
+            for (Object raw : raceResult.getJsonArray("items")) {
+                JsonObject item = (JsonObject) raw;
+                if ("FAILED".equals(item.getString("status"))) {
+                    assertEquals("MALL_COUPON_QUOTA_EXCEEDED", item.getString("reasonCode"));
+                } else {
+                    assertEquals("SUCCESS", item.getString("status"));
+                }
+            }
+            if (activeIssued == 1L) {
+                assertEquals(201, activeClaim.statusCode(), activeClaim.body());
+            } else {
+                assertStatus(409, activeClaim);
+                assertEquals("MALL_COUPON_QUOTA_EXCEEDED", new JsonObject(activeClaim.body()).getString("errorCode"));
+            }
             long raceIssued = countRows(env, "SELECT COUNT(*) AS c FROM mall_user_coupon WHERE template_id = ?",
                     Long.parseLong(tpl4));
-            assertTrue(raceIssued <= 2L, "shared total quota must not be exceeded: " + raceIssued);
+            assertEquals(2L, raceIssued, "the shared quota must be filled exactly once");
             assertEquals(raceIssued, countRows(env,
                     "SELECT issued_qty AS c FROM mall_coupon_template WHERE id = ?", Long.parseLong(tpl4)));
             for (String memberId : List.of(mA, mB, mC)) {
@@ -231,6 +256,14 @@ final class MallPhaseF2RealDbTest {
                         "SELECT COUNT(*) AS c FROM mall_user_coupon WHERE template_id = ? AND member_id = ?",
                         Long.parseLong(tpl4), Long.parseLong(memberId)) <= 1L);
             }
+            // Keep deterministic active-claim success and rejection coverage regardless of who won the race.
+            String single = createTemplate(env, adminToken, "F2_TPL_SINGLE", 1, 1);
+            String claimPath = "/api/v1/mall/coupons/" + single + "/claim";
+            assertStatus(201, send(env, "POST", claimPath, verifyToken, null, null));
+            HttpResponse<String> exhausted = assertStatus(409, send(env, "POST", claimPath, aToken, null, null));
+            assertEquals("MALL_COUPON_QUOTA_EXCEEDED", new JsonObject(exhausted.body()).getString("errorCode"));
+            assertEquals(1L, countRows(env, "SELECT COUNT(*) AS c FROM mall_user_coupon WHERE template_id = ?",
+                    Long.parseLong(single)));
             // Issued coupon visible via member my-coupons API (used by storefront & miniapp)
             JsonObject myCoupons = new JsonObject(assertStatus(200, send(env, "GET",
                     "/api/v1/mall/coupons/mine", aToken, null, null)).body());
