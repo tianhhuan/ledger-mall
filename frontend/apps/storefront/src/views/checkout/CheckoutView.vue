@@ -185,12 +185,14 @@ const effectivePointsToUse = computed(() => {
   return Number.isFinite(raw) && raw > 0 ? raw : 0
 })
 
+let previewRevision = 0
 async function runPreview() {
+  const current = ++previewRevision
   previewLoading.value = true
   errorMessage.value = ''
   try {
     const couponNos = activeCouponNos.value
-    preview.value = await api.previewOrder({
+    const result = await api.previewOrder({
       fromCart: true,
       couponNo: couponNos.length === 1 ? couponNos[0] : null,
       couponNos: couponNos.length > 0 ? couponNos : undefined,
@@ -200,10 +202,12 @@ async function runPreview() {
         : {}),
       receiverRegionCode: addressForm.receiverRegionCode.trim() || null,
     })
+    if (current === previewRevision) preview.value = result
   } catch (error) {
+    if (current !== previewRevision) return
     errorMessage.value = error instanceof Error ? error.message : '订单试算失败'
   } finally {
-    previewLoading.value = false
+    if (current === previewRevision) previewLoading.value = false
   }
 }
 
@@ -309,6 +313,7 @@ function selectPickupStore(storeId: string) {
 }
 
 async function handlePlaceOrder() {
+  if (previewLoading.value || errorMessage.value || !preview.value) return
   submitError.value = ''
   if (isPickup.value && !pickupStoreId.value) {
     submitError.value = '请选择自提门店'
@@ -878,7 +883,7 @@ onMounted(() => {
 
             <IdempotentButton
               class="hidden h-11 w-full md:inline-flex"
-              :disabled="previewLoading"
+              :disabled="previewLoading || !!errorMessage"
               data-testid="place-order-btn"
               :action="handlePlaceOrder"
             >
@@ -902,7 +907,7 @@ onMounted(() => {
         </div>
         <IdempotentButton
           class="h-10 px-5"
-          :disabled="previewLoading"
+          :disabled="previewLoading || !!errorMessage"
           data-testid="mobile-place-order-btn"
           :action="handlePlaceOrder"
         >

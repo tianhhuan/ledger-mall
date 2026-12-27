@@ -10,6 +10,7 @@ import Coupons from '../../apps/miniapp/src/pages/member/coupons.vue'
 import OrderDetail from '../../apps/miniapp/src/pages/orders/detail.vue'
 import { formatCents } from '@ledgermall/api'
 import { nodeHttpFetch, type E2eHarness } from './harness'
+import { capturePickupCanvas } from '../pickupCanvas'
 
 // Only adapt the host APIs: the pages, generated client, HTTP service and DB are real.
 function transport(harness: E2eHarness) {
@@ -168,6 +169,31 @@ export async function smokeDiscovery(harness: E2eHarness) {
   } finally {
     events.unload()
     list.unmount()
+    vi.unstubAllGlobals()
+  }
+}
+
+export async function smokePickupCredential(harness: E2eHarness, orderNo: string) {
+  const { uni } = installUni(transport(harness))
+  const canvas = capturePickupCanvas(uni)
+  const token = harness.storage.getItem('lm_member_access_token')
+  if (!token) throw new Error('Missing member session')
+  miniappApi.tokenStore.setSession({ accessToken: token })
+  const { wrapper, events } = mountPage(OrderDetail, { orderNo })
+  try {
+    await harness.waitUntil(() => canvas.draws() === 1, 'miniapp pickup QR drawn')
+    const first = canvas.decode()
+    if (!first) throw new Error('Initial pickup QR could not be decoded')
+    await wrapper.get('.pickup-refresh').trigger('tap')
+    await harness.waitUntil(() => canvas.draws() === 2, 'miniapp pickup QR rotated')
+    const current = canvas.decode()
+    const shortCode = wrapper.get('.pickup-code').text().match(/\d{6}/)?.[0]
+    if (!current || current === first || !shortCode) throw new Error('Pickup rotation failed')
+    expect(wrapper.find('[data-testid="mini-pickup-countdown"]').exists()).toBe(true)
+    return { first, current, shortCode }
+  } finally {
+    events.unload()
+    wrapper.unmount()
     vi.unstubAllGlobals()
   }
 }

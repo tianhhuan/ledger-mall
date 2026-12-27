@@ -104,6 +104,7 @@ describe('Phase I1 门店自提 Web/小程序与管理端冒烟', () => {
     createRealmTokenStore('member', storage).setSession({ accessToken: 'member-token' })
     let placedBody: Record<string, unknown> | null = null
     const previewBodies: Array<Record<string, unknown>> = []
+    let finishDelivery: ((response: Response) => void) | undefined
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = reqUrl(input)
       const method = reqMethod(input, init)
@@ -119,6 +120,7 @@ describe('Phase I1 门店自提 Web/小程序与管理端冒烟', () => {
       if (url.includes('/api/v1/mall/orders/preview') && method === 'POST') {
         const body = await reqBody(input, init)
         previewBodies.push(body)
+        if (previewBodies.length === 2) return new Promise<Response>(resolve => { finishDelivery = resolve })
         return jsonResponse(previewResponse(body.fulfillmentType === 'PICKUP'))
       }
       if (url.includes('/api/v1/mall/orders') && !url.includes('/preview') && method === 'POST') {
@@ -147,12 +149,19 @@ describe('Phase I1 门店自提 Web/小程序与管理端冒烟', () => {
     await flushPromises()
     expect(wrapper.get('[data-testid="checkout-fulfillment-card"]').text()).toContain('履约方式')
     expect(wrapper.get('[data-testid="checkout-fulfillment-pickup"]').attributes('disabled')).toBeUndefined()
+    // A delayed delivery quote must never replace the newer, shipping-free pickup quote.
+    await wrapper.get('[data-testid="checkout-fulfillment-delivery"]').trigger('click')
+    await flushPromises()
     await wrapper.get('[data-testid="checkout-fulfillment-pickup"]').trigger('click')
     for (let i = 0; i < 5; i += 1) await flushPromises()
     expect(wrapper.get('[data-testid="checkout-pickup-stores-card"]').text()).toContain('A店自提点')
     expect(wrapper.get('[data-testid="checkout-pickup-store-S1"]').text()).toContain('文三路 99 号')
     const pickupPreview = previewBodies.find((b) => b.fulfillmentType === 'PICKUP')
     expect(pickupPreview).toMatchObject({ fulfillmentType: 'PICKUP', pickupStoreId: 'S1' })
+    if (!finishDelivery) throw new Error('Delivery quote was not requested')
+    finishDelivery(jsonResponse(previewResponse(false)))
+    await flushPromises()
+    expect(wrapper.get('[data-testid="checkout-pay-amount"]').text()).toBe('¥30.00')
     const previewResponseText = wrapper.text()
     expect(previewResponseText).toContain('¥30.00')
     const replaceSpy = vi.spyOn(router, 'replace').mockResolvedValue(undefined)

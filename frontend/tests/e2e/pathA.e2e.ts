@@ -10,7 +10,7 @@ import {
   nodeHttpFetch,
   setMoneyInput,
 } from './harness'
-import { smokeArticles, smokeDiscovery, smokeHomeLayout, smokeMemberCheckout, smokeMemberOrderJourney } from './miniapp'
+import { smokeArticles, smokeDiscovery, smokeHomeLayout, smokeMemberCheckout, smokeMemberOrderJourney, smokePickupCredential } from './miniapp'
 
 describe('Path A (mall-app-b2c) Full-Stack Tri-Portal E2E', () => {
   let harness: E2eHarness | null = null
@@ -1021,7 +1021,13 @@ describe('Path A (mall-app-b2c) Full-Stack Tri-Portal E2E', () => {
     await harness.waitUntil(() => buyer.wrapper.find('[data-testid="pay-success-banner"]').exists(), 'pickup paid')
     const closed = await adminApi.updatePickupSetting({ enabled: false, version: (await adminApi.getPickupSetting()).version })
     expect(closed.enabled).toBe(false)
-    const credential = await sfBApi.issuePickupCredential(pickupNo)
+    const credential = await smokePickupCredential(harness, pickupNo)
+    await expect(adminApi.lookupPickupVerification({ code: credential.first })).rejects.toMatchObject({
+      status: 409, errorCode: 'MALL_PICKUP_CREDENTIAL_INVALID',
+    })
+    const scanned = await adminApi.lookupPickupVerification({ code: credential.current })
+    expect(scanned.orderNo).toBe(pickupNo)
+    expect(scanned.storeId).toBe(shop.id)
     const verifier = await harness.mountAdmin('/pickup/verify')
     const verify = (id: string) => verifier.wrapper.find(`[data-testid="admin-verify-${id}"]`)
     await harness.waitUntil(() => verify('code').exists(), 'admin verification')

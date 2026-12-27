@@ -1,9 +1,10 @@
-import { onShow, onUnload } from '@dcloudio/uni-app'
+import { onHide, onShow, onUnload } from '@dcloudio/uni-app'
 import { ref } from 'vue'
 import { miniappApi as api } from '../api/uniClient'
 
 // Keep the native page and its route parameters alive across authentication.
-export function useMemberPage(load: (current: () => boolean) => Promise<void>, reset: () => void, locked = () => false) {
+export function useMemberPage(load: (current: () => boolean) => Promise<void>, reset: () => void,
+                              locked = () => false, dispose?: () => void) {
   const signedIn = ref(false)
   const busy = ref(false)
   const error = ref('')
@@ -43,6 +44,12 @@ export function useMemberPage(load: (current: () => boolean) => Promise<void>, r
     if (!locked()) return run(load, true)
   }
   onShow(reload)
-  onUnload(() => { revision++ })
+  function deactivate() {
+    revision++
+    busy.value = false
+    dispose?.()
+  }
+  if (dispose) onHide(deactivate)
+  onUnload(deactivate)
   return { signedIn, busy, error, reload, run }
 }
