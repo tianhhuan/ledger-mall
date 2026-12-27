@@ -249,8 +249,13 @@ final class MallSliceS2RealDbTest {
                             .put("content", "重复评价")));
 
             // Wait for outbox delayed auto-review (2s) -> itemWhiteId gets auto 5-star, itemBlackId keeps manual 4-star!
+            // The outbox dispatcher marks the event DONE in a separate transaction after the handler commits,
+            // so also wait for DONE instead of asserting it right after the review rows appear.
             waitUntil(() -> countRows(env, "SELECT COUNT(*) AS c FROM mall_product_review WHERE order_no = '"
                     + paidOrderNo + "'") == 2L, 12_000L);
+            waitUntil(() -> "DONE".equals(queryString(env,
+                    "SELECT status FROM sys_outbox_event WHERE biz_key = ?", "ORDER_AUTO_REVIEW:" + paidOrderNo)),
+                    12_000L);
             String outboxStatus = queryString(env,
                     "SELECT status FROM sys_outbox_event WHERE biz_key = ?", "ORDER_AUTO_REVIEW:" + paidOrderNo);
             assertEquals("DONE", outboxStatus);
