@@ -142,3 +142,149 @@ jobs:
           IT_REDIS_URL: redis://127.0.0.1:6379/15
           MYSQL_POOL_SIZE: 2
         run: mvn -B -f backend/pom.xml -am -pl mall-itests test
+
+  e2e-fullstack-b2c:
+    name: Full-Stack E2E (B2C)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root_password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -proot_password --silent"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=15
+      redis:
+        image: redis:7.4-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checkout ledger-gate v1.8.0
+        uses: actions/checkout@v4
+        with:
+          repository: tianhhuan/ledger-gate
+          ref: v1.8.0
+          path: .ledger-gate
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: backend/pom.xml
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install ledger-gate into local Maven repository
+        run: |
+          mvn -B -f .ledger-gate/backend/pom.xml -DskipTests install
+          rm -rf .ledger-gate
+      - name: Install frontend dependencies
+        run: npm --prefix frontend ci
+      - name: Install Playwright Chromium
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+      - name: Package fat jars
+        run: mvn -B -f backend/pom.xml package -DskipTests
+      - name: Run B2C full-stack E2E
+        env:
+          IT_MYSQL_HOST: 127.0.0.1
+          IT_MYSQL_PORT: 3306
+          IT_MYSQL_ADMIN_USER: root
+          IT_MYSQL_ADMIN_PASSWORD: root_password
+          IT_REDIS_URL: redis://127.0.0.1:6379/15
+          MYSQL_POOL_SIZE: 2
+        run: ./scripts/e2e-full-stack.sh --path b2c --keep-logs
+      - name: Upload failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-b2c-failure-logs
+          path: frontend/data/e2e-logs-*/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  e2e-fullstack-b2b2c:
+    name: Full-Stack E2E (B2B2C)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root_password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -proot_password --silent"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=15
+      redis:
+        image: redis:7.4-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checkout ledger-gate v1.8.0
+        uses: actions/checkout@v4
+        with:
+          repository: tianhhuan/ledger-gate
+          ref: v1.8.0
+          path: .ledger-gate
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: backend/pom.xml
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install ledger-gate into local Maven repository
+        run: |
+          mvn -B -f .ledger-gate/backend/pom.xml -DskipTests install
+          rm -rf .ledger-gate
+      - name: Install frontend dependencies
+        run: npm --prefix frontend ci
+      - name: Install Playwright Chromium
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+      - name: Package fat jars
+        run: mvn -B -f backend/pom.xml package -DskipTests
+      - name: Run B2B2C full-stack E2E
+        env:
+          IT_MYSQL_HOST: 127.0.0.1
+          IT_MYSQL_PORT: 3306
+          IT_MYSQL_ADMIN_USER: root
+          IT_MYSQL_ADMIN_PASSWORD: root_password
+          IT_REDIS_URL: redis://127.0.0.1:6379/15
+          MYSQL_POOL_SIZE: 2
+        run: ./scripts/e2e-full-stack.sh --path b2b2c --keep-logs
+      - name: Upload failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-b2b2c-failure-logs
+          path: frontend/data/e2e-logs-*/
+          if-no-files-found: ignore
+          retention-days: 7
