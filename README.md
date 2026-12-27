@@ -145,6 +145,24 @@
 
 ---
 
+## 3.5 运维与部署文档
+
+- `deploy/ops.md`：依赖/开关/权限参考、双路径部署升级、备份恢复与回滚、小程序发布、CI/E2E 复跑、故障排查流程。
+- `deploy/reconcile.md`：账本对账步骤、差异定位流程与脱敏差异示例。
+- `deploy/pickup.md`：门店自提与核销（含小程序开发者工具冒烟步骤）。
+- `deploy/b2c.env.example` / `deploy/b2b2c.env.example`：两路径环境变量模板（含全部可选依赖占位与默认值）。
+- CI（`.github/workflows/ci.yml`）：契约、后端单测、前端质量、RealDb 集成与 B2C/B2B2C 双路径全栈 E2E 六项检查，对 PR 与主干推送自动运行。
+
+## 3.6 前端四端构建
+
+```bash
+cd frontend && npm run build:all    # admin + merchant + storefront + miniapp(mp-weixin)
+```
+
+小程序产物 `frontend/apps/miniapp/dist/build/mp-weixin`；发布与 IDE 冒烟步骤见 `deploy/ops.md` 第 3 节，真机与真实渠道验收待验清单见 #48。
+
+---
+
 ## 4. 生产部署检查清单
 
 - [ ] **密钥与域隔离**：`APP_JWT_SECRET`、`APP_MODULE_MALL_JWT_SECRET`、`APP_MODULE_MALL_MERCHANT_JWT_SECRET` 均不少于 32 字节且**严禁相同**；`APP_MODULE_MALL_MERCHANT_CRYPTO_KEY` 使用独立的 32 字节 Base64 AES-GCM 密钥。
