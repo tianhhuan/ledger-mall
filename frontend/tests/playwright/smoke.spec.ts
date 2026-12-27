@@ -107,6 +107,7 @@ async function apiJson<T>(
 
 test.describe.serial('Core Tri-Portal Browser Smoke Suite', () => {
   test('Admin + Merchant + Storefront end-to-end browser smoke with 0 console/page errors', async ({ page }) => {
+    test.setTimeout(300_000)
     const env = getSmokeEnv()
     const guard = attachBrowserErrorGuards(page)
 
@@ -141,6 +142,7 @@ test.describe.serial('Core Tri-Portal Browser Smoke Suite', () => {
     let spuId = ''
     let merchantId = ''
     let storeCouponCode = ''
+    let mToken = ''
 
     if (env.path === 'b2b2c') {
       // Login as active Merchant B (beta_owner) via API to create multi-spec SPU + store coupon
@@ -152,7 +154,7 @@ test.describe.serial('Core Tri-Portal Browser Smoke Suite', () => {
           body: { username: 'beta_owner', password: 'BetaPass123!' },
         },
       )
-      const mToken = mLogin.accessToken
+      mToken = mLogin.accessToken
       const mMe = await apiJson<{ merchant: { merchantId: string } }>(
         env.apiUrl,
         '/api/v1/mall/merchant/me',
@@ -424,6 +426,124 @@ test.describe.serial('Core Tri-Portal Browser Smoke Suite', () => {
       await page.goto(`${env.merchantUrl}/withdrawals`)
       await expect(page.getByRole('heading', { name: /提现/ })).toBeVisible()
     }
+
+    // =========================================================================
+    // 4. Pickup Verification Browser Leg (both paths):
+    //    enable pickup + store/products/staff via API -> buyer checks out with
+    //    store pickup in the browser -> credential card with short code ->
+    //    verifier confirms by short code -> buyer order completed.
+    // =========================================================================
+    const pickupSetting = await apiJson<{ enabled: boolean; version: number }>(
+      env.apiUrl, '/api/v1/mall/admin/pickup/settings', { token: adminToken })
+    await apiJson(env.apiUrl, '/api/v1/mall/admin/pickup/settings', {
+      method: 'PUT',
+      token: adminToken,
+      body: { enabled: true, version: pickupSetting.version },
+    })
+    const pickupHours = Array.from({ length: 7 }, (_, i) => ({
+      dayOfWeek: i + 1, openTime: '09:00', closeTime: '18:00', closed: false,
+    }))
+    const pickupStoreBody = {
+      storeNo: `PW_STORE_${suffix}`,
+      name: `浏览器自提点 ${suffix}`,
+      contactName: '店长',
+      contactMobile: '13800000000',
+      provinceName: '浙江省',
+      cityName: '杭州市',
+      districtName: '西湖区',
+      detailAddress: '文一西路 100 号',
+      regionCode: '330106',
+      businessHours: pickupHours,
+      status: 'ACTIVE',
+    }
+    let verifyBase: string
+    if (env.path === 'b2b2c') {
+      const store = await apiJson<{ id: string }>(env.apiUrl, '/api/v1/mall/merchant/pickup/stores', {
+        method: 'POST',
+        token: mToken,
+        body: pickupStoreBody,
+      })
+      await apiJson(env.apiUrl, `/api/v1/mall/merchant/pickup/stores/${store.id}/products`, {
+        method: 'PUT',
+        token: mToken,
+        body: { spuIds: [spuId] },
+      })
+      const mMeOp = await apiJson<{ operator: { id: string } }>(env.apiUrl, '/api/v1/mall/merchant/me', {
+        token: mToken,
+      })
+      await apiJson(env.apiUrl, `/api/v1/mall/merchant/pickup/stores/${store.id}/staff`, {
+        method: 'POST',
+        token: mToken,
+        body: {
+          staffNo: `PW_STAFF_${suffix}`,
+          name: '浏览器核销员',
+          mobile: '13800000001',
+          roleCode: 'VERIFIER',
+          operatorId: mMeOp.operator.id,
+        },
+      })
+      verifyBase = env.merchantUrl
+    } else {
+      const store = await apiJson<{ id: string }>(env.apiUrl, '/api/v1/mall/admin/pickup/stores', {
+        method: 'POST',
+        token: adminToken,
+        body: pickupStoreBody,
+      })
+      await apiJson(env.apiUrl, `/api/v1/mall/admin/pickup/stores/${store.id}/products`, {
+        method: 'PUT',
+        token: adminToken,
+        body: { spuIds: [spuId] },
+      })
+      await apiJson(env.apiUrl, `/api/v1/mall/admin/pickup/stores/${store.id}/staff`, {
+        method: 'POST',
+        token: adminToken,
+        body: {
+          staffNo: `PW_STAFF_${suffix}`,
+          name: '浏览器核销员',
+          mobile: '13800000001',
+          roleCode: 'VERIFIER',
+          operatorId: '1',
+        },
+      })
+      verifyBase = env.adminUrl
+    }
+
+    // Buyer adds another SKU to cart and switches checkout to store pickup.
+    // Fresh navigation leaves the default spec selection (黑色/128G) in place;
+    // do not click a single spec option or the matrix may select a non-existent combination.
+    await page.goto(`${env.storefrontUrl}/products/${spuId}`)
+    await page.getByTestId('add-to-cart-btn').click()
+    await expect(page.getByTestId('cart-badge')).toHaveText('1')
+    await page.goto(`${env.storefrontUrl}/checkout`)
+    await page.getByTestId('checkout-fulfillment-pickup').click()
+    await expect(page.getByTestId('checkout-pickup-stores-card')).toBeVisible()
+    await page.getByTestId('place-order-btn').click()
+    await page.waitForURL('**/pay/**')
+    const pickupSubOrder = page.locator('[data-testid^="pay-suborder-"]').first()
+    const pickupOrderNo = (await pickupSubOrder.getAttribute('data-testid'))!.replace('pay-suborder-', '')
+    await page.getByTestId('mock-pay-secret-input').fill(env.mockPaySecret)
+    await page.getByTestId('mock-pay-callback-btn').click()
+    await expect(page.getByTestId('pay-success-banner')).toBeVisible()
+
+    // Buyer order detail shows the pickup credential card with a 6-digit short code.
+    await page.goto(`${env.storefrontUrl}/orders/${pickupOrderNo}`)
+    await expect(page.getByTestId('pickup-credential-card')).toBeVisible()
+    const shortCode = (await page.getByTestId('pickup-short-code').textContent())!.trim()
+    expect(shortCode).toMatch(/^\d{6}$/)
+
+    // Verifier confirms by short code on the admin (b2c) / merchant (b2b2c) verify page.
+    const realm = env.path === 'b2b2c' ? 'merchant' : 'admin'
+    await page.goto(`${verifyBase}/pickup/verify`)
+    await page.getByTestId(`${realm}-verify-code`).fill(shortCode)
+    await page.getByTestId(`${realm}-verify-lookup-btn`).click()
+    await expect(page.getByTestId(`${realm}-verify-preview`)).toContainText(pickupOrderNo)
+    await page.getByTestId(`${realm}-verify-confirm-btn`).click()
+    await expect(page.getByTestId(`${realm}-verify-success`)).toContainText(pickupOrderNo)
+
+    // Buyer order is completed and no longer exposes a credential.
+    await page.goto(`${env.storefrontUrl}/orders/${pickupOrderNo}`)
+    await expect(page.getByTestId('detail-order-status')).toContainText('已完成')
+    await expect(page.getByTestId('pickup-credential-card')).toHaveCount(0)
 
     guard.assertClean()
   })
