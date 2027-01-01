@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { ArrowUpDown, Flame, Package, Search, Sparkles, Store, X } from '@lucide/vue'
 import {
@@ -25,7 +25,7 @@ import type {
   SpuSortOrder,
   SpuView,
 } from '@/api/storefrontClient'
-import type { MallLayoutView } from '@ledgermall/api'
+import { safeInternalPath, type MallLayoutView } from '@ledgermall/api'
 import { getStorefrontApi, useMemberAuthStore } from '@/stores/auth'
 import HomeLayoutBlocks from './HomeLayoutBlocks.vue'
 
@@ -196,7 +196,20 @@ async function fetchCategories() {
   }
 }
 
+function resetPageAndFetch() {
+  if (page.value !== 1) {
+    page.value = 1
+    // watch(page) will trigger fetchSpus(false)
+    return
+  }
+  void fetchSpus(false)
+}
+
+let spuRequestSeq = 0
+let suggestRequestSeq = 0
+
 async function fetchSpus(append = false) {
+  const seq = ++spuRequestSeq
   if (append) {
     loadingMore.value = true
   } else {
@@ -217,20 +230,25 @@ async function fetchSpus(append = false) {
     }
     if (typeof api.searchSpus === 'function') {
       const res = await api.searchSpus(query)
+      if (seq !== spuRequestSeq) return
       spus.value = append ? [...spus.value, ...(res?.items ?? [])] : (res?.items ?? [])
       total.value = res?.total ?? 0
       facets.value = res?.facets ?? { categories: [], merchants: [], guarantees: [] }
     } else {
       const res = await api.listSpus(query)
+      if (seq !== spuRequestSeq) return
       spus.value = append ? [...spus.value, ...(res?.items ?? [])] : (res?.items ?? [])
       total.value = res?.total ?? 0
       facets.value = { categories: [], merchants: [], guarantees: [] }
     }
   } catch (error) {
+    if (seq !== spuRequestSeq) return
     errorMessage.value = error instanceof Error ? error.message : '加载商品列表失败'
   } finally {
-    loading.value = false
-    loadingMore.value = false
+    if (seq === spuRequestSeq) {
+      loading.value = false
+      loadingMore.value = false
+    }
   }
 }
 
@@ -238,6 +256,7 @@ const hasMoreSpus = computed(() => spus.value.length < total.value)
 
 function loadMoreSpus() {
   if (loadingMore.value || !hasMoreSpus.value) return
+  loadingMore.value = true
   page.value += 1
   void fetchSpus(true)
 }
@@ -247,31 +266,43 @@ watch(keywordInput, (val) => {
   if (suggestTimer) clearTimeout(suggestTimer)
   const kw = val.trim()
   if (!kw || typeof api.suggestSpus !== 'function') {
+    suggestRequestSeq++
     suggestions.value = []
     showSuggestions.value = false
     return
   }
+  const reqSeq = ++suggestRequestSeq
   suggestTimer = setTimeout(() => {
     void api
       .suggestSpus({ keyword: kw, limit: 6 })
       .then((res) => {
+        if (reqSeq !== suggestRequestSeq) return
         suggestions.value = res.items
         showSuggestions.value = res.items.length > 0
       })
       .catch(() => {
+        if (reqSeq !== suggestRequestSeq) return
         suggestions.value = []
         showSuggestions.value = false
       })
   }, 200)
 })
 
+onUnmounted(() => {
+  if (suggestTimer) {
+    clearTimeout(suggestTimer)
+    suggestTimer = null
+  }
+  spuRequestSeq++
+  suggestRequestSeq++
+})
+
 watch(activeCategoryId, () => {
-  void fetchSpus()
+  resetPageAndFetch()
 })
 
 watch(sortOrder, () => {
-  page.value = 1
-  void fetchSpus()
+  resetPageAndFetch()
 })
 
 watch(page, (nextPage, prevPage) => {
@@ -739,7 +770,7 @@ function preselectCategory(categoryId: string) {
         <RouterLink
           v-for="banner in bannerSlots"
           :key="banner.id"
-          :to="banner.spuId ? `/products/${banner.spuId}` : (banner.linkUrl && banner.linkUrl.startsWith('/') ? banner.linkUrl : '/')"
+          :to="banner.spuId ? `/products/${banner.spuId}` : (safeInternalPath(banner.linkUrl) ?? '/')"
           class="group flex items-center justify-between rounded-2xl border border-primary/20 bg-gradient-to-r from-primary/10 to-accent/20 p-4 transition-all hover:border-primary/50"
         >
           <div class="space-y-1">
@@ -755,7 +786,7 @@ function preselectCategory(categoryId: string) {
         <RouterLink
           v-for="item in kingkongSlots"
           :key="item.id"
-          :to="item.spuId ? `/products/${item.spuId}` : (item.linkUrl && item.linkUrl.startsWith('/') ? item.linkUrl : '/')"
+          :to="item.spuId ? `/products/${item.spuId}` : (safeInternalPath(item.linkUrl) ?? '/')"
           class="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card px-3.5 py-2 text-xs font-medium text-foreground shadow-sm hover:border-primary/40 hover:text-primary"
         >
           <Sparkles class="size-3.5 text-primary" />
@@ -767,7 +798,7 @@ function preselectCategory(categoryId: string) {
         <RouterLink
           v-for="feat in featuredSlots"
           :key="feat.id"
-          :to="feat.spuId ? `/products/${feat.spuId}` : (feat.linkUrl && feat.linkUrl.startsWith('/') ? feat.linkUrl : '/')"
+          :to="feat.spuId ? `/products/${feat.spuId}` : (safeInternalPath(feat.linkUrl) ?? '/')"
           class="rounded-xl border border-border bg-card p-3.5 hover:border-primary/40"
         >
           <div class="text-xs font-semibold text-foreground">{{ feat.title }}</div>

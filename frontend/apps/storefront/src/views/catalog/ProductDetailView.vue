@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, shallowRef, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { ArrowLeft, Check, ChevronRight, Copy, Heart, MessageSquareText, Minus, Package, Plus, Share2, ShieldCheck, ShoppingCart, Star, Store, Ticket } from '@lucide/vue'
-import { ApiError } from '@ledgermall/api'
+import { ApiError, safeHttpUrl } from '@ledgermall/api'
 import {
   Badge,
   Button,
@@ -649,16 +649,17 @@ onMounted(() => {
             </div>
             <p class="text-sm text-foreground">{{ rev.content || '买家未填写文字评价。' }}</p>
             <div v-if="(rev.images ?? []).length > 0" class="flex flex-wrap gap-2">
-              <a
-                v-for="(imgUrl, idx) in rev.images ?? []"
-                :key="idx"
-                :href="imgUrl"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="block size-16 overflow-hidden rounded-lg border border-border bg-muted"
-              >
-                <img :src="imgUrl" :alt="`评价图片 ${idx + 1}`" class="h-full w-full object-cover">
-              </a>
+              <template v-for="(imgUrl, idx) in rev.images ?? []" :key="idx">
+                <a
+                  v-if="safeHttpUrl(imgUrl)"
+                  :href="safeHttpUrl(imgUrl)"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="block size-16 overflow-hidden rounded-lg border border-border bg-muted"
+                >
+                  <img :src="safeHttpUrl(imgUrl)" :alt="`评价图片 ${idx + 1}`" class="h-full w-full object-cover">
+                </a>
+              </template>
             </div>
             <div
               v-if="rev.merchantReply"

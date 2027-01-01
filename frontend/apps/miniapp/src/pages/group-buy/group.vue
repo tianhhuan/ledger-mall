@@ -62,6 +62,7 @@
 import { computed, ref } from 'vue'
 import { onLoad, onShareAppMessage, onUnload } from '@dcloudio/uni-app'
 import {
+  ApiError,
   createIdempotencyKey,
   createServerClock,
   formatCents,
@@ -218,7 +219,9 @@ async function submitOrder(mode: 'join' | 'open') {
       uni.redirectTo({ url: '/pages/group-buy/mine' })
     }
   } catch (err) {
-    idempotencyKey = createIdempotencyKey('gb')
+    if (err instanceof ApiError && err.status >= 400 && err.status < 500) {
+      idempotencyKey = createIdempotencyKey('gb')
+    }
     uni.showToast({ title: err instanceof Error ? err.message : '拼团下单失败', icon: 'none' })
   } finally {
     submitting.value = false

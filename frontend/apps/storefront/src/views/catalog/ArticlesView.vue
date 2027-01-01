@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
-import type { B2b2cComponents } from '@ledgermall/api'
+import { safeHttpUrl, type B2b2cComponents } from '@ledgermall/api'
 import { getStorefrontApi } from '@/stores/auth'
 
 type Article = B2b2cComponents['schemas']['MallArticle']
@@ -60,8 +60,9 @@ onUnmounted(() => {
     <article v-else-if="detail" class="space-y-4 whitespace-pre-wrap break-words">
       <h1 class="text-2xl font-bold">{{ detail.title }}</h1>
       <template v-for="(b,i) in detail.blocks" :key="i">
-        <img v-if="b.tag === 'img'" :src="b.url" :alt="b.text" class="max-w-full rounded-lg" />
-        <a v-else-if="b.tag === 'a'" :href="b.url" target="_blank" rel="noopener noreferrer" class="block text-primary underline">{{ b.text }}</a>
+        <img v-if="b.tag === 'img' && safeHttpUrl(b.url)" :src="safeHttpUrl(b.url)" :alt="b.text" class="max-w-full rounded-lg" />
+        <a v-else-if="b.tag === 'a' && safeHttpUrl(b.url)" :href="safeHttpUrl(b.url)" target="_blank" rel="noopener noreferrer" class="block text-primary underline">{{ b.text }}</a>
+        <p v-else-if="b.tag === 'a'">{{ b.text }}</p>
         <h2 v-else-if="b.tag === 'h2'" class="text-lg font-bold">{{ b.text }}</h2>
         <strong v-else-if="b.tag === 'strong'" class="block">{{ b.text }}</strong>
         <p v-else>{{ b.text }}</p>

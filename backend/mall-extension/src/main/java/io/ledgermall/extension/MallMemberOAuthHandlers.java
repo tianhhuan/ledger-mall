@@ -214,7 +214,7 @@ final class MallMemberOAuthHandlers {
 
     private Future<OAuthIdentity> consumeBindTicket(String tenantId, String ticket) {
         String key = redisKey(tenantId, ticket);
-        return redis.send(Request.cmd(io.vertx.redis.client.Command.GET).arg(key)).compose(resp -> {
+        return redis.send(Request.cmd(io.vertx.redis.client.Command.GETDEL).arg(key)).compose(resp -> {
             if (resp == null) {
                 return Future.failedFuture(new MallException(
                         MallErrorCode.INVALID_ARGUMENT, "bindTicket", "WeChat bindTicket is invalid or expired"));
@@ -227,8 +227,7 @@ final class MallMemberOAuthHandlers {
                     json.getString("unionId"),
                     json.getString("nickname"),
                     json.getString("avatarUrl"));
-            return redis.send(Request.cmd(io.vertx.redis.client.Command.DEL).arg(key))
-                    .map(identity);
+            return Future.succeededFuture(identity);
         });
     }
 

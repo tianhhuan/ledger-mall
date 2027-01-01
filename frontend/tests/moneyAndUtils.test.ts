@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import {
+  ApiError,
   formatCents,
   formatUtcDateTime,
   maskBankAccount,
   parseYuanToCents,
   parseYuanToCentsBigInt,
+  safeCssBgImage,
+  safeHttpUrl,
+  safeInternalPath,
+  shouldRotateIdempotencyKey,
 } from '@ledgermall/api'
 
 describe('Financial & time pure utilities', () => {
@@ -55,5 +60,29 @@ describe('Financial & time pure utilities', () => {
     expect(maskBankAccount('')).toBe('—')
     expect(maskBankAccount('6222021234567890123')).toBe('6222 *********** 0123')
     expect(maskBankAccount('123456')).toBe('12**56')
+  })
+
+  it('validates safe HTTP URLs, CSS background URLs, and internal paths', () => {
+    expect(safeHttpUrl('https://example.com/a?b=1')).toBe('https://example.com/a?b=1')
+    expect(safeHttpUrl('http://127.0.0.1:9000/img.png')).toBe('http://127.0.0.1:9000/img.png')
+    expect(safeHttpUrl('/articles/1')).toBe('/articles/1')
+    expect(safeHttpUrl('javascript:alert(1)')).toBeUndefined()
+    expect(safeHttpUrl('data:text/html,<script>alert(1)</script>')).toBeUndefined()
+    expect(safeHttpUrl('//evil.example/phish')).toBeUndefined()
+    expect(safeHttpUrl('/\\evil.example')).toBeUndefined()
+
+    expect(safeCssBgImage('https://cdn.example/banner.jpg')).toBe('url("https://cdn.example/banner.jpg")')
+    expect(safeCssBgImage('javascript:alert(1)')).toBeUndefined()
+
+    expect(safeInternalPath('/products/123')).toBe('/products/123')
+    expect(safeInternalPath('//evil.example')).toBeUndefined()
+    expect(safeInternalPath('https://evil.example')).toBeUndefined()
+  })
+
+  it('rotates idempotency keys only on confirmed 4xx ApiError responses', () => {
+    expect(shouldRotateIdempotencyKey(new ApiError('bad', { status: 400 }))).toBe(true)
+    expect(shouldRotateIdempotencyKey(new ApiError('conflict', { status: 409 }))).toBe(true)
+    expect(shouldRotateIdempotencyKey(new ApiError('bad gateway', { status: 502 }))).toBe(false)
+    expect(shouldRotateIdempotencyKey(new Error('network timeout'))).toBe(false)
   })
 })

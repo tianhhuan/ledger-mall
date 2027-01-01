@@ -27,6 +27,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   click: [event: MouseEvent]
+  error: [error: unknown]
 }>()
 
 const internalBusy = ref(false)
@@ -43,6 +44,8 @@ async function handleClick(event: MouseEvent) {
   internalBusy.value = true
   try {
     await props.action()
+  } catch (err) {
+    emit('error', err)
   } finally {
     internalBusy.value = false
   }

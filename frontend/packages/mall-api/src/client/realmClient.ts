@@ -144,6 +144,8 @@ export function createRealmClient<Paths extends {}>(options: CreateRealmClientOp
 export interface DownloadCsvOptions {
   url: string
   tokenStore: CreateRealmClientOptions['tokenStore']
+  realm?: CreateRealmClientOptions['realm']
+  onUnauthorized?: CreateRealmClientOptions['onUnauthorized']
   fetch?: typeof globalThis.fetch
   defaultFilename?: string
 }
@@ -159,6 +161,14 @@ export async function downloadCsvWithAuth(options: DownloadCsvOptions): Promise<
   }
   const res = await fetchImpl(options.url, { method: 'GET', headers })
   if (!res.ok) {
+    if (res.status === 401) {
+      options.tokenStore.clear()
+      options.onUnauthorized?.({
+        realm: options.realm ?? 'admin',
+        status: res.status,
+        url: options.url,
+      })
+    }
     let body: unknown = undefined
     try {
       body = await res.json()

@@ -12,7 +12,7 @@ import {
   Store,
   Wallet,
 } from '@lucide/vue'
-import { ApiError } from '@ledgermall/api'
+import { ApiError, safeHttpUrl } from '@ledgermall/api'
 import {
   Badge,
   Button,
@@ -91,10 +91,11 @@ const qrCodeDataUri = computed(() => {
 const redirectActionUrl = computed(() => {
   if (!payUrl.value || qrCodeDataUri.value) return null
   if (tradeType.value === 'H5' || tradeType.value === 'WAP' || tradeType.value === 'PC') {
-    return payUrl.value
+    return safeHttpUrl(payUrl.value) ?? null
   }
   return null
 })
+const showPaymentDebugParams = import.meta.env.DEV || mockPayEnabled
 const isRealOnlineChannel = computed(
   () => payChannel.value === 'WECHAT_PAY' || payChannel.value === 'ALIPAY',
 )
@@ -442,8 +443,10 @@ onUnmounted(() => {
                 {{ jsapiInvoking ? '正在拉起微信支付...' : '立即微信支付 (JSAPI)' }}
               </Button>
             </div>
-            <p class="text-xs font-medium text-foreground">客户端拉起参数（JSAPI / SDK Payment Params）</p>
-            <pre class="overflow-x-auto rounded bg-muted/60 p-3 font-mono text-xs">{{ JSON.stringify(paymentParams, null, 2) }}</pre>
+            <template v-if="showPaymentDebugParams">
+              <p class="text-xs font-medium text-foreground">客户端拉起参数（JSAPI / SDK Payment Params）</p>
+              <pre class="overflow-x-auto rounded bg-muted/60 p-3 font-mono text-xs">{{ JSON.stringify(paymentParams, null, 2) }}</pre>
+            </template>
           </div>
         </CardContent>
       </Card>

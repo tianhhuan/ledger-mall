@@ -1,5 +1,7 @@
 package io.ledgermall.core.internal;
 
+import io.ledgermall.core.error.MallErrorCode;
+import io.ledgermall.core.error.MallException;
 import io.ledgermall.core.model.PageResult;
 import io.ledgermall.core.model.SeckillActivity;
 import io.ledgermall.core.model.SeckillActivityStatus;
@@ -140,7 +142,7 @@ final class SeckillRepository {
                                    int onceLimit, int userTotalLimit, int sortOrder, SeckillItemStatus status) {
         var now = now();
         return first(conn, """
-                        SELECT id FROM mall_seckill_item
+                        SELECT id, total_stock, remaining_stock FROM mall_seckill_item
                         WHERE tenant_id = ? AND activity_id = ? AND sku_id = ?
                         FOR UPDATE
                         """, tenantId, activityId, skuId)
@@ -159,6 +161,15 @@ final class SeckillRepository {
                                 .compose(res -> findItemById(conn, tenantId, insertedId(res)));
                     }
                     long itemId = existing.getLong("id");
+                    int oldTotal = existing.getInteger("total_stock");
+                    int oldRemaining = existing.getInteger("remaining_stock");
+                    int used = Math.max(0, oldTotal - oldRemaining);
+                    if (totalStock < used) {
+                        return Future.failedFuture(new MallException(
+                                MallErrorCode.INVALID_ARGUMENT, "totalStock",
+                                "totalStock cannot be lower than consumed/reserved stock " + used));
+                    }
+                    int nextRemaining = totalStock - used;
                     return query(conn, """
                                     UPDATE mall_seckill_item
                                     SET seckill_price_cents = ?,
@@ -171,7 +182,7 @@ final class SeckillRepository {
                                         version = version + 1,
                                         updated_at = UTC_TIMESTAMP(3)
                                     WHERE tenant_id = ? AND id = ?
-                                    """, seckillPriceCents, totalStock, totalStock,
+                                    """, seckillPriceCents, totalStock, nextRemaining,
                                     onceLimit, userTotalLimit, sortOrder, status.name(), tenantId, itemId)
                             .compose(ignored -> findItemById(conn, tenantId, itemId));
                 });

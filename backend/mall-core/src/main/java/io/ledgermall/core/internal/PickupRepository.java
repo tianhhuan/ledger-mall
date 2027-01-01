@@ -355,7 +355,7 @@ final class PickupRepository {
                        short_code_salt, status, attempts, max_attempts, expires_at, used_at,
                        used_by_staff_id, used_by_operator_id, created_at
                 FROM mall_pickup_credential
-                WHERE tenant_id = ? AND status = 'ACTIVE' AND store_id IN (""" + marks + """
+                WHERE tenant_id = ? AND status = 'ACTIVE' AND expires_at > UTC_TIMESTAMP(3) AND store_id IN (""" + marks + """
                 )
                 ORDER BY id DESC
                 """, params.toArray()).map(rs -> rows(rs, PickupRepository::mapCredential));

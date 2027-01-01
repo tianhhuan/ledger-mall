@@ -37,4 +37,16 @@ final class MallRiskControlUnitTest {
         assertEquals("MALL_RATE_LIMITED", api.code());
         assertEquals(17L, ex.retryAfterSeconds());
     }
+
+    @Test
+    void resolveClientIpIgnoresSpoofedForwardedHeadersFromUntrustedPeer() {
+        assertEquals("203.0.113.5",
+                MallHttpHandlers.resolveClientIp("203.0.113.5", "198.51.100.99", "198.51.100.88"));
+        assertEquals("198.51.100.20",
+                MallHttpHandlers.resolveClientIp("127.0.0.1", "1.2.3.4, 198.51.100.20, 10.0.0.5", null));
+        assertEquals("198.51.100.77",
+                MallHttpHandlers.resolveClientIp("172.18.0.2", null, "198.51.100.77"));
+        assertEquals("10.0.1.5",
+                MallHttpHandlers.resolveClientIp("127.0.0.1", "10.0.1.5, 10.0.1.6", null));
+    }
 }

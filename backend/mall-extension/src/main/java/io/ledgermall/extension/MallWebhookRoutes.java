@@ -88,15 +88,17 @@ final class MallWebhookRoutes {
                                             scope.tenantId(), rec.id(), "PROCESSED", null))
                                     .recover(err -> channelOpsService.markCallbackProcessed(
                                                     scope.tenantId(), rec.id(), "FAILED", err.getMessage())
-                                            .compose(v -> Future.failedFuture(err)));
+                                            .compose(v -> Future.failedFuture(new PostVerifyWebhookException(err))));
                         }))
                 .onSuccess(ignored -> replyWechat(ctx, 200, "SUCCESS", "成功"))
                 .onFailure(err -> {
-                    LOG.warn("WeChat Pay webhook processing failed: {}", err.getMessage());
-                    channelOpsService.recordFailedCallback(
-                            scope.tenantId(), WechatPayV3Gateway.CHANNEL_CODE, "PAY",
-                            "SIGNATURE_FAILED", headers, rawBody, err.getMessage());
-                    replyWechat(ctx, 400, "FAIL", err.getMessage());
+                    Throwable cause = err instanceof PostVerifyWebhookException ? err.getCause() : err;
+                    LOG.warn("WeChat Pay webhook processing failed: {}", cause.getMessage());
+                    if (!(err instanceof PostVerifyWebhookException)) {
+                        recordFailedWebhook(scope.tenantId(), WechatPayV3Gateway.CHANNEL_CODE, "PAY",
+                                headers, rawBody, cause.getMessage());
+                    }
+                    replyWechat(ctx, 400, "FAIL", cause.getMessage());
                 });
     }
 
@@ -126,15 +128,17 @@ final class MallWebhookRoutes {
                                             scope.tenantId(), rec.id(), "PROCESSED", null))
                                     .recover(err -> channelOpsService.markCallbackProcessed(
                                                     scope.tenantId(), rec.id(), "FAILED", err.getMessage())
-                                            .compose(v -> Future.failedFuture(err)));
+                                            .compose(v -> Future.failedFuture(new PostVerifyWebhookException(err))));
                         }))
                 .onSuccess(ignored -> replyWechat(ctx, 200, "SUCCESS", "成功"))
                 .onFailure(err -> {
-                    LOG.warn("WeChat Refund webhook processing failed: {}", err.getMessage());
-                    channelOpsService.recordFailedCallback(
-                            scope.tenantId(), WechatPayV3Gateway.CHANNEL_CODE, "REFUND",
-                            "SIGNATURE_FAILED", headers, rawBody, err.getMessage());
-                    replyWechat(ctx, 400, "FAIL", err.getMessage());
+                    Throwable cause = err instanceof PostVerifyWebhookException ? err.getCause() : err;
+                    LOG.warn("WeChat Refund webhook processing failed: {}", cause.getMessage());
+                    if (!(err instanceof PostVerifyWebhookException)) {
+                        recordFailedWebhook(scope.tenantId(), WechatPayV3Gateway.CHANNEL_CODE, "REFUND",
+                                headers, rawBody, cause.getMessage());
+                    }
+                    replyWechat(ctx, 400, "FAIL", cause.getMessage());
                 });
     }
 
@@ -152,9 +156,8 @@ final class MallWebhookRoutes {
         // CRITICAL: Strictly execute rsaCheckV1 BEFORE inspecting refund_fee or dispatching business logic!
         if (!AlipayRsa2Crypto.rsaCheckV1(params, alipayConfig.alipayPublicKey())) {
             LOG.warn("Alipay webhook rejected by rsaCheckV1");
-            channelOpsService.recordFailedCallback(
-                    scope.tenantId(), AlipayRsa2Gateway.CHANNEL_CODE, "PAY",
-                    "SIGNATURE_FAILED", headers, rawBody, "Alipay rsaCheckV1 failed");
+            recordFailedWebhook(scope.tenantId(), AlipayRsa2Gateway.CHANNEL_CODE, "PAY",
+                    headers, rawBody, "Alipay rsaCheckV1 failed");
             replyAlipay(ctx, 400, "failure");
             return;
         }
@@ -222,6 +225,26 @@ final class MallWebhookRoutes {
                 .setStatusCode(status)
                 .putHeader("Content-Type", "application/json;charset=UTF-8")
                 .end(new JsonObject().put("code", code).put("message", message).encode());
+    }
+
+    private static final int MAX_FAILED_BODY_CHARS = 8_192;
+
+    private void recordFailedWebhook(String tenantId, String channelCode, String notifyType,
+                                     Map<String, String> headers, String rawBody, String errorMessage) {
+        String truncatedBody = rawBody != null && rawBody.length() > MAX_FAILED_BODY_CHARS
+                ? rawBody.substring(0, MAX_FAILED_BODY_CHARS) + "...[truncated]"
+                : rawBody;
+        channelOpsService.recordFailedCallback(
+                        tenantId, channelCode, notifyType,
+                        "SIGNATURE_FAILED", headers, truncatedBody, errorMessage)
+                .onFailure(logErr -> LOG.warn("Failed to persist rejected {} {} webhook log: {}",
+                        channelCode, notifyType, logErr.getMessage()));
+    }
+
+    private static final class PostVerifyWebhookException extends RuntimeException {
+        PostVerifyWebhookException(Throwable cause) {
+            super(cause == null ? "webhook processing failed" : cause.getMessage(), cause);
+        }
     }
 
     private static void replyAlipay(RoutingContext ctx, int status, String body) {
