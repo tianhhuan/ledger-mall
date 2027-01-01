@@ -112,6 +112,52 @@ final class PaymentChannelsProtocolTest {
     }
 
     @Test
+    void wechatV3VerifySignatureRejectsStaleOrInvalidTimestamps(@TempDir Path tempDir) throws Exception {
+        Path mchPriv = tempDir.resolve("mch_key_ts.pem");
+        Path wxPub = tempDir.resolve("wx_pub_ts.pem");
+        Files.writeString(mchPriv, toPem("PRIVATE KEY", mchKeyPair.getPrivate().getEncoded()));
+        Files.writeString(wxPub, toPem("PUBLIC KEY", wxPubKeyPair.getPublic().getEncoded()));
+
+        Map<String, String> env = Map.of(
+                "APP_MODULE_MALL_WECHAT_MCH_ID", "1900001099",
+                "APP_MODULE_MALL_WECHAT_APP_ID", "wx1234567890abcdef",
+                "APP_MODULE_MALL_WECHAT_MCH_SERIAL_NO", "MCHSERIAL001",
+                "APP_MODULE_MALL_WECHAT_MCH_PRIVATE_KEY_PATH", mchPriv.toString(),
+                "APP_MODULE_MALL_WECHAT_API_V3_KEY", new String(API_V3_KEY, StandardCharsets.UTF_8),
+                "APP_MODULE_MALL_WECHAT_PUBLIC_KEY_ID", "PUB_KEY_ID_TS",
+                "APP_MODULE_MALL_WECHAT_PUBLIC_KEY_PATH", wxPub.toString());
+        WechatPayConfig cfg = PaymentChannelConfigLoader.loadWechatConfig(env::get);
+
+        Instant now = Instant.ofEpochSecond(1_750_000_000L);
+        String body = "{\"id\":\"evt_ts\"}";
+        String nonce = "nonce-ts-1";
+
+        String freshTs = Long.toString(now.getEpochSecond() - 60);
+        String freshSig = WechatPayV3Crypto.signSha256WithRsa(
+                freshTs + "\n" + nonce + "\n" + body + "\n", wxPubKeyPair.getPrivate());
+        assertTrue(WechatPayV3Crypto.verifySignature(Map.of(
+                WechatPayV3Crypto.HEADER_TIMESTAMP, freshTs,
+                WechatPayV3Crypto.HEADER_NONCE, nonce,
+                WechatPayV3Crypto.HEADER_SIGNATURE, freshSig,
+                WechatPayV3Crypto.HEADER_SERIAL, "PUB_KEY_ID_TS"), body, cfg, now));
+
+        String staleTs = Long.toString(now.getEpochSecond() - 301);
+        String staleSig = WechatPayV3Crypto.signSha256WithRsa(
+                staleTs + "\n" + nonce + "\n" + body + "\n", wxPubKeyPair.getPrivate());
+        assertFalse(WechatPayV3Crypto.verifySignature(Map.of(
+                WechatPayV3Crypto.HEADER_TIMESTAMP, staleTs,
+                WechatPayV3Crypto.HEADER_NONCE, nonce,
+                WechatPayV3Crypto.HEADER_SIGNATURE, staleSig,
+                WechatPayV3Crypto.HEADER_SERIAL, "PUB_KEY_ID_TS"), body, cfg, now));
+
+        assertFalse(WechatPayV3Crypto.verifySignature(Map.of(
+                WechatPayV3Crypto.HEADER_TIMESTAMP, "not-a-timestamp",
+                WechatPayV3Crypto.HEADER_NONCE, nonce,
+                WechatPayV3Crypto.HEADER_SIGNATURE, freshSig,
+                WechatPayV3Crypto.HEADER_SERIAL, "PUB_KEY_ID_TS"), body, cfg, now));
+    }
+
+    @Test
     void wechatV3FullProtocolFlowWithDualTrackVerificationGcmAndBill() throws Exception {
         AtomicInteger refundMode = new AtomicInteger(0); // 0=PROCESSING, 1=500 UNKNOWN, 2=400 FAILED
         HttpServer mockServer = vertx.createHttpServer().requestHandler(req -> req.bodyHandler(buf -> {

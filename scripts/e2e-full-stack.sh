@@ -394,6 +394,8 @@ with socket.create_connection((host, port), timeout=5) as s:
     send_cmd(s, "SELECT", str(db))
     read_resp(f)
     if op == "flush":
+        if int(db) != 15:
+            raise RuntimeError(f"Refusing to FLUSHDB on non-test Redis DB {db} (expected DB 15)")
         send_cmd(s, "FLUSHDB")
         print(read_resp(f))
     elif op == "dbsize":

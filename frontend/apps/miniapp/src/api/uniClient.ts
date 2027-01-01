@@ -296,6 +296,15 @@ export function createMiniappClient(options: CreateMiniappClientOptions = {}) {
     },
   })
 
+  function handleDirect401(sentToken: string | null) {
+    const currentToken = tokenStore.getAccessToken()
+    if (currentToken && sentToken !== currentToken) {
+      throw new Error('账号已切换，请重试')
+    }
+    tokenStore.clear()
+    options.onUnauthorized?.()
+  }
+
   async function memberB2cRequest<T>(path: string, method: 'GET' | 'POST' = 'GET'): Promise<T> {
     const token = tokenStore.getAccessToken()
     const headers: Record<string, string> = {
@@ -303,7 +312,11 @@ export function createMiniappClient(options: CreateMiniappClientOptions = {}) {
       'X-Tenant-Id': tenantId,
     }
     if (token) headers.Authorization = `Bearer ${token}`
-    const res = await uniFetch(`${baseUrl.replace(/\/+$/, '')}${path}`, { method, headers })
+    const url = `${baseUrl.replace(/\/+$/, '')}${path}`
+    const res = await uniFetch(url, { method, headers })
+    if (res.status === 401) {
+      handleDirect401(token)
+    }
     const text = await res.text()
     let parsed: unknown = null
     if (text) {
@@ -574,6 +587,9 @@ export function createMiniappClient(options: CreateMiniappClientOptions = {}) {
       if (token) headers.Authorization = `Bearer ${token}`
       const url = `${baseUrl.replace(/\/+$/, '')}/api/v1/mall/media/stream-upload?bizFolder=${encodeURIComponent(bizFolder)}`
       const res = await uniFetch(url, { method: 'POST', headers, body: data })
+      if (res.status === 401) {
+        handleDirect401(token)
+      }
       const text = await res.text()
       let parsed: unknown = null
       if (text) {

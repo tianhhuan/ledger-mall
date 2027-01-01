@@ -2,7 +2,7 @@
 set -euo pipefail
 export LC_ALL=C
 
-repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 migrations_dir="${DB_MIGRATIONS_DIR:-$repo_root/db/migrations}"
 modules_dir="${DB_MIGRATION_MODULES_DIR:-$migrations_dir/modules}"
 database="${MYSQL_DATABASE:?MYSQL_DATABASE is required}"
@@ -36,7 +36,7 @@ case "$client" in
   compose)
     command -v docker >/dev/null 2>&1 || die 'mysql CLI and Docker Compose are unavailable'
     host="${MYSQL_HOST:-localhost}"
-    mysql_cmd=(docker compose -f "$repo_root/deploy/docker-compose.yml" exec -T -e MYSQL_PWD mysql mysql)
+    mysql_cmd=(docker compose -f "$repo_root/docker-compose.yml" exec -T -e MYSQL_PWD mysql mysql)
     ;;
 esac
 mysql_cmd+=(--batch --raw --skip-column-names --unbuffered --skip-force --skip-reconnect --default-character-set=utf8mb4

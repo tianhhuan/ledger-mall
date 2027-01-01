@@ -154,7 +154,9 @@ async function handleJoin() {
     toast.success('参团下单成功，请完成支付')
     await router.replace({ name: 'pay', params: { payOrderNo: placed.order.payOrder.payOrderNo } })
   } catch (error) {
-    idempotencyKey.value = createIdempotencyKey('gb')
+    if (error instanceof ApiError && error.status >= 400 && error.status < 500) {
+      idempotencyKey.value = createIdempotencyKey('gb')
+    }
     if (error instanceof ApiError) {
       toast.error(`${error.errorCode ? `[${error.errorCode}] ` : ''}${error.message}`)
     } else {

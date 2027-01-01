@@ -23,11 +23,13 @@ server {
     # ssl_certificate_key /etc/nginx/certs/ledgermall.key;
 
     server_name mall.example.com;
+    server_tokens off;
 
     # 基础安全响应头（注意：子 location 若使用 add_header 会覆盖 server 级 add_header，下方静态块已显式继承）
     add_header X-Content-Type-Options "nosniff" always;
     add_header X-Frame-Options "SAMEORIGIN" always;
     add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    add_header Permissions-Policy "geolocation=(), microphone=(), camera=(self)" always;
     # Content-Security-Policy 基线示例（按实际 CDN/字体/图片域收紧）：
     # add_header Content-Security-Policy "default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self';" always;
 
@@ -61,8 +63,12 @@ server {
         proxy_read_timeout 60s;
     }
 
-    # ---- 健康检查端点代理 ----
+    # ---- 健康检查端点代理（默认仅允许本机/内网探针访问，按需放开负载均衡网段） ----
     location /health/ {
+        allow 127.0.0.1;
+        allow ::1;
+        deny all;
+
         proxy_pass http://ledgermall_api;
         proxy_http_version 1.1;
         proxy_set_header Connection "";

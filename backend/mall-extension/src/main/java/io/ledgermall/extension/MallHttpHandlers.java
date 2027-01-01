@@ -223,16 +223,78 @@ final class MallHttpHandlers {
     }
 
     static String resolveClientIp(RoutingContext ctx) {
-        String forwarded = ctx.request().getHeader("X-Forwarded-For");
-        if (forwarded != null && !forwarded.isBlank()) {
-            int comma = forwarded.indexOf(',');
-            return (comma > 0 ? forwarded.substring(0, comma) : forwarded).strip();
+        String remoteIp = ctx.request().remoteAddress() == null
+                ? null
+                : ctx.request().remoteAddress().hostAddress();
+        return resolveClientIp(
+                remoteIp,
+                ctx.request().getHeader("X-Forwarded-For"),
+                ctx.request().getHeader("X-Real-IP"));
+    }
+
+    static String resolveClientIp(String remoteIp, String forwardedFor, String realIp) {
+        String peer = remoteIp == null || remoteIp.isBlank() ? null : remoteIp.strip();
+        if (peer != null && !isTrustedProxyAddress(peer)) {
+            return peer;
         }
-        String realIp = ctx.request().getHeader("X-Real-IP");
+        if (forwardedFor != null && !forwardedFor.isBlank()) {
+            String[] parts = forwardedFor.split(",");
+            String firstNonBlank = null;
+            for (int i = parts.length - 1; i >= 0; i--) {
+                String hop = parts[i].strip();
+                if (hop.isEmpty()) {
+                    continue;
+                }
+                if (firstNonBlank == null) {
+                    firstNonBlank = hop;
+                }
+                if (!isTrustedProxyAddress(hop)) {
+                    return hop;
+                }
+            }
+            // All hops are private/loopback (e.g. local proxy chain or integration test)
+            for (String part : parts) {
+                String hop = part.strip();
+                if (!hop.isEmpty()) {
+                    return hop;
+                }
+            }
+            if (firstNonBlank != null) {
+                return firstNonBlank;
+            }
+        }
         if (realIp != null && !realIp.isBlank()) {
             return realIp.strip();
         }
-        return ctx.request().remoteAddress() == null ? "unknown" : ctx.request().remoteAddress().hostAddress();
+        return peer == null ? "unknown" : peer;
+    }
+
+    private static boolean isTrustedProxyAddress(String ip) {
+        if (ip == null || ip.isBlank()) {
+            return false;
+        }
+        String normalized = ip.strip();
+        if (normalized.equals("::1") || normalized.equals("0:0:0:0:0:0:0:1") || normalized.startsWith("127.")) {
+            return true;
+        }
+        if (normalized.startsWith("10.") || normalized.startsWith("192.168.")) {
+            return true;
+        }
+        if (normalized.startsWith("172.")) {
+            String[] octets = normalized.split("\\.");
+            if (octets.length == 4) {
+                try {
+                    int second = Integer.parseInt(octets[1]);
+                    if (second >= 16 && second <= 31) {
+                        return true;
+                    }
+                } catch (NumberFormatException ignored) {
+                    return false;
+                }
+            }
+        }
+        String lower = normalized.toLowerCase(java.util.Locale.ROOT);
+        return lower.startsWith("fc") || lower.startsWith("fd") || lower.startsWith("fe80:");
     }
 
     public static Throwable mapThrowable(Throwable failure) {

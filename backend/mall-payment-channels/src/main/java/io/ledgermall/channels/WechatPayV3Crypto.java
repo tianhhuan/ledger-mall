@@ -64,7 +64,13 @@ public final class WechatPayV3Crypto {
         return Map.copyOf(map);
     }
 
+    private static final long MAX_TIMESTAMP_SKEW_SECONDS = 300L;
+
     public static boolean verifySignature(Map<String, String> headers, String rawBody, WechatPayConfig config) {
+        return verifySignature(headers, rawBody, config, Instant.now());
+    }
+
+    static boolean verifySignature(Map<String, String> headers, String rawBody, WechatPayConfig config, Instant now) {
         String timestamp = headerIgnoreCase(headers, HEADER_TIMESTAMP);
         String nonce = headerIgnoreCase(headers, HEADER_NONCE);
         String signatureBase64 = headerIgnoreCase(headers, HEADER_SIGNATURE);
@@ -72,11 +78,22 @@ public final class WechatPayV3Crypto {
         if (timestamp == null || nonce == null || signatureBase64 == null || serial == null) {
             return false;
         }
+        String trimmedTs = timestamp.strip();
+        long epochSeconds;
+        try {
+            epochSeconds = Long.parseLong(trimmedTs);
+        } catch (NumberFormatException e) {
+            return false;
+        }
+        long skew = Math.abs((now == null ? Instant.now() : now).getEpochSecond() - epochSeconds);
+        if (skew > MAX_TIMESTAMP_SKEW_SECONDS) {
+            return false;
+        }
         PublicKey verifyKey = resolveVerificationKey(serial.strip(), config);
         if (verifyKey == null) {
             return false;
         }
-        String message = timestamp.strip() + "\n" + nonce.strip() + "\n" + (rawBody == null ? "" : rawBody) + "\n";
+        String message = trimmedTs + "\n" + nonce.strip() + "\n" + (rawBody == null ? "" : rawBody) + "\n";
         return verifySha256WithRsa(message, signatureBase64.strip(), verifyKey);
     }
 

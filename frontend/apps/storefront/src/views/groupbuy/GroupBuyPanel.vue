@@ -202,7 +202,9 @@ async function handlePlace(entry: GroupEntry, group?: GroupBuyPendingGroupView) 
       params: { payOrderNo: placed.order.payOrder.payOrderNo },
     })
   } catch (error) {
-    idempotencyKey.value = createIdempotencyKey('gb')
+    if (error instanceof ApiError && error.status >= 400 && error.status < 500) {
+      idempotencyKey.value = createIdempotencyKey('gb')
+    }
     if (error instanceof ApiError) {
       toast.error(`${error.errorCode ? `[${error.errorCode}] ` : ''}${error.message}`)
     } else {

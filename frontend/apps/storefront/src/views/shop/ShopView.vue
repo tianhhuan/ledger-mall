@@ -22,7 +22,7 @@ import type {
   SpuView,
   StoreShopView,
 } from '@/api/storefrontClient'
-import type { MallLayoutView } from '@ledgermall/api'
+import { safeCssBgImage, type MallLayoutView } from '@ledgermall/api'
 import { getStorefrontApi, useMemberAuthStore } from '@/stores/auth'
 import ShopLayoutBlocks from './ShopLayoutBlocks.vue'
 
@@ -202,9 +202,9 @@ onMounted(() => {
       class="overflow-hidden rounded-2xl border border-border bg-card shadow-panel"
     >
       <div
-        v-if="shop.bannerUrl"
+        v-if="safeCssBgImage(shop.bannerUrl)"
         class="h-32 w-full bg-muted bg-cover bg-center"
-        :style="{ backgroundImage: `url(${shop.bannerUrl})` }"
+        :style="{ backgroundImage: safeCssBgImage(shop.bannerUrl) }"
       />
       <div class="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
         <div class="flex items-center gap-4">

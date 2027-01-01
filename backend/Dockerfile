@@ -42,7 +42,9 @@ RUN addgroup -S ledgermall && adduser -S -G ledgermall ledgermall \
 
 WORKDIR /app
 COPY --from=builder /build/app.jar /app/app.jar
-RUN mkdir -p /app/data/avatars && chown -R ledgermall:ledgermall /app
+RUN mkdir -p /app/data/avatars \
+    && chown root:ledgermall /app/app.jar && chmod 0440 /app/app.jar \
+    && chown -R ledgermall:ledgermall /app/data/avatars
 
 USER ledgermall
 
@@ -54,4 +56,4 @@ EXPOSE 8080
 HEALTHCHECK --interval=10s --timeout=3s --start-period=20s --retries=6 \
   CMD curl -fsS "http://127.0.0.1:${HTTP_PORT}/health/live" || exit 1
 
-ENTRYPOINT ["java", "-jar", "/app/app.jar"]
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75.0", "-XX:+ExitOnOutOfMemoryError", "-jar", "/app/app.jar"]

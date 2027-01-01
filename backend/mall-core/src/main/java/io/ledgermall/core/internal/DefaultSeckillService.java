@@ -215,7 +215,7 @@ public final class DefaultSeckillService implements SeckillService {
                     .compose(res -> {
                         long ttl = Math.max(MIN_REDIS_TTL_SECONDS,
                                 Duration.between(Instant.now(), res.activity().endAt()).getSeconds() + 86_400L);
-                        return luaPort.warmStock(scope.tenantId(), activityId, skuId, totalStock, ttl)
+                        return luaPort.warmStock(scope.tenantId(), activityId, skuId, res.item().remainingStock(), ttl)
                                 .map(res.item());
                     });
         });

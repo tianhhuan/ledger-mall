@@ -110,6 +110,8 @@ function selectItem(activityId: string, item: SeckillItemView) {
   idempotencyKey.value = createIdempotencyKey('sec')
 }
 
+const submitting = ref(false)
+
 async function handlePlaceSeckillOrder(
   activityId: string,
   item: SeckillItemView,
@@ -119,12 +121,14 @@ async function handlePlaceSeckillOrder(
     await router.push({ name: 'login', query: { redirect: route.fullPath } })
     return
   }
+  if (submitting.value) return
   if (seckillCaptchaEnabled.value && !captcha) {
     pendingSeckill.value = { activityId, item }
     captchaHint.value = ''
     captchaOpen.value = true
     return
   }
+  submitting.value = true
   submitError.value = ''
   captchaHint.value = ''
   const qty = Math.max(1, Number(orderQuantity.value || 1))
@@ -145,13 +149,16 @@ async function handlePlaceSeckillOrder(
       receiverRegionCode: addressForm.receiverRegionCode || 'DEFAULT',
       ...(captcha ?? {}),
     })
+    idempotencyKey.value = createIdempotencyKey('sec')
     captchaOpen.value = false
     pendingSeckill.value = null
     paySession.savePlacement(placed)
     toast.success(`秒杀抢购成功，请完成支付 ${placed.payOrder.payOrderNo}`)
     await router.replace({ name: 'pay', params: { payOrderNo: placed.payOrder.payOrderNo } })
   } catch (error) {
-    idempotencyKey.value = createIdempotencyKey('sec')
+    if (error instanceof ApiError && error.status >= 400 && error.status < 500) {
+      idempotencyKey.value = createIdempotencyKey('sec')
+    }
     if (error instanceof ApiError) {
       if (error.errorCode === 'MALL_CAPTCHA_REQUIRED' || error.errorCode === 'MALL_CAPTCHA_INVALID') {
         pendingSeckill.value = { activityId, item }
@@ -162,11 +169,13 @@ async function handlePlaceSeckillOrder(
       return
     }
     submitError.value = error instanceof Error ? error.message : '秒杀下单失败'
+  } finally {
+    submitting.value = false
   }
 }
 
 function handleCaptchaConfirm(captcha: { captchaId: string; captchaCode: string }) {
-  if (!pendingSeckill.value) return
+  if (!pendingSeckill.value || submitting.value) return
   void handlePlaceSeckillOrder(pendingSeckill.value.activityId, pendingSeckill.value.item, captcha)
 }
 

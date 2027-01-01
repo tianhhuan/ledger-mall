@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { ArrowLeft, Lock, MessageCircle, Phone, ShoppingBag } from '@lucide/vue'
-import { ApiError } from '@ledgermall/api'
+import { ApiError, safeHttpUrl } from '@ledgermall/api'
 import {
   Button,
   Card,
@@ -108,12 +108,13 @@ async function handleWechatOneClickLogin() {
       scope: 'snsapi_userinfo',
       state: 'login',
     })
-    if (!res.configured || !res.authorizeUrl) {
-      errorMessage.value = '当前环境未配置微信公众号 OAuth（APP_MODULE_MALL_WECHAT_MP_APP_ID）'
+    const safeUrl = safeHttpUrl(res.authorizeUrl)
+    if (!res.configured || !safeUrl) {
+      errorMessage.value = '当前环境未配置有效的微信公众号 OAuth 授权地址（APP_MODULE_MALL_WECHAT_MP_APP_ID）'
       return
     }
     if (typeof window !== 'undefined') {
-      window.location.href = res.authorizeUrl
+      window.location.href = safeUrl
     }
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '发起微信授权失败'

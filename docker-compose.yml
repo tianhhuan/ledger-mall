@@ -30,7 +30,7 @@ x-backend-env: &backend-env
   MYSQL_USER: ${MYSQL_USER:-ledger_mall}
   MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
   MYSQL_POOL_SIZE: ${MYSQL_POOL_SIZE:-12}
-  MYSQL_SSL_MODE: ${MYSQL_SSL_MODE:-DISABLED}
+  MYSQL_SSL_MODE: ${MYSQL_SSL_MODE:-PREFERRED}
   REDIS_URL: redis://:${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}@redis:6379/0
   APP_JWT_SECRET: ${APP_JWT_SECRET:?Set APP_JWT_SECRET in .env}
   APP_MODULE_MALL_JWT_SECRET: ${APP_MODULE_MALL_JWT_SECRET:?Set APP_MODULE_MALL_JWT_SECRET in .env}
@@ -85,11 +85,11 @@ services:
       MYSQL_USER: ${MYSQL_USER:-ledger_mall}
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
     ports:
-      - "${MYSQL_PORT:-3306}:3306"
+      - "127.0.0.1:${MYSQL_PORT:-3306}:3306"
     volumes:
       - mysql_data:/var/lib/mysql
     healthcheck:
-      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p\"$${MYSQL_ROOT_PASSWORD}\""]
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$${MYSQL_ROOT_PASSWORD}\" mysqladmin ping -h 127.0.0.1 -u root"]
       interval: 5s
       timeout: 5s
       retries: 20
@@ -101,11 +101,11 @@ services:
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
     ports:
-      - "${REDIS_PORT:-6379}:6379"
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
     volumes:
       - redis_data:/data
     healthcheck:
-      test: ["CMD-SHELL", "redis-cli -a \"$${REDIS_PASSWORD}\" ping | grep -q PONG"]
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$${REDIS_PASSWORD}\" redis-cli ping | grep -q PONG"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -118,8 +118,8 @@ services:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in .env}
     ports:
-      - "${MINIO_API_PORT:-9000}:9000"
-      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+      - "127.0.0.1:${MINIO_API_PORT:-9000}:9000"
+      - "127.0.0.1:${MINIO_CONSOLE_PORT:-9001}:9001"
     volumes:
       - minio_data:/data
     healthcheck:
@@ -217,7 +217,7 @@ services:
       MYSQL_DATABASE: ${MYSQL_DATABASE:-ledger_mall_b2c}
       REDIS_KEY_PREFIX: ${REDIS_KEY_PREFIX:-mall-b2c:}
     ports:
-      - "${HTTP_PORT:-8080}:8080"
+      - "127.0.0.1:${HTTP_PORT:-8080}:8080"
     volumes:
       - backend_b2c_avatars:/app/data/avatars
 
@@ -254,7 +254,7 @@ services:
       APP_MODULE_MALL_B2B2C_AUTO_SETTLE_WINDOW_HOURS: ${APP_MODULE_MALL_B2B2C_AUTO_SETTLE_WINDOW_HOURS:-24}
       APP_MODULE_MALL_B2B2C_SETTLEMENT_DELAY_DAYS: ${APP_MODULE_MALL_B2B2C_SETTLEMENT_DELAY_DAYS:-7}
     ports:
-      - "${HTTP_PORT:-8081}:8081"
+      - "127.0.0.1:${HTTP_PORT:-8081}:8081"
     volumes:
       - backend_b2b2c_avatars:/app/data/avatars
 
@@ -292,10 +292,10 @@ services:
     restart: unless-stopped
     environment:
       MEILI_ENV: production
-      MEILI_MASTER_KEY: ${MEILISEARCH_API_KEY:-CHANGE_ME_MEILISEARCH_MASTER_KEY}
+      MEILI_MASTER_KEY: ${MEILISEARCH_API_KEY:?Set MEILISEARCH_API_KEY in .env}
       MEILI_NO_ANALYTICS: "true"
     ports:
-      - "${MEILISEARCH_PORT:-7700}:7700"
+      - "127.0.0.1:${MEILISEARCH_PORT:-7700}:7700"
     volumes:
       - meilisearch_data:/meili_data
     healthcheck:
